@@ -116,6 +116,40 @@ public class FaturamentoAutomacaoJob {
     @ConfigProperty(name = "ghbam.faturamento.automacao.fechar-contas.dias-apos-alta", defaultValue = "3")
     int diasAposAlta;
 
+    // "Rodar o robo agora" da tela do faturamento: o pedido so levanta esta bandeira, e o
+    // robo atende no proximo minuto pelo mesmo caminho da madrugada (emCadaMunicipio,
+    // transacoes, auditoria). Assim a tela nao segura uma requisicao de varios minutos.
+    private final java.util.concurrent.atomic.AtomicBoolean pedidoManual =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    public void pedirExecucao() {
+        pedidoManual.set(true);
+    }
+
+    public boolean pedidoPendente() {
+        return pedidoManual.get();
+    }
+
+    // O que o robo esta autorizado a fazer neste servidor - a tela mostra, para ninguem
+    // esperar do robo algo que esta desligado.
+    public java.util.Map<String, Object> tarefasLigadas() {
+        java.util.Map<String, Object> t = new java.util.LinkedHashMap<>();
+        t.put("habilitada", habilitada);
+        t.put("abrirCompetencia", abrirCompetencia);
+        t.put("rnCobertoAih", rnCobertoAih);
+        t.put("fecharContas", fecharContas);
+        t.put("diasAposAlta", diasAposAlta);
+        return t;
+    }
+
+    @Scheduled(every = "60s", delayed = "60s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    void atenderPedidoManual() {
+        if (pedidoManual.getAndSet(false)) {
+            LOG.info("[FATURAMENTO-AUTO] execucao pedida pela tela");
+            prepararCompetenciasAgendado();
+        }
+    }
+
     @Scheduled(cron = "{ghbam.faturamento.automacao.cron:0 20 3 * * ?}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     void prepararCompetenciasAgendado() {
         // Em cada municipio (sem requisicao o banco seria sempre o padrao).

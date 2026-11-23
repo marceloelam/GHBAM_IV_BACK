@@ -60,6 +60,47 @@ public class FaturamentoDashboardController {
         AuthenticatedUser u = user();
         return producaoService.montarPainel(idcompetencia, unidadeDoDashboard(u, unidade));
     }
+    // Acompanhamento do robo do faturamento (tela unica): o que ele fez nas ultimas
+    // rodadas, tirado da auditoria (acoes AUTOMACAO_*), e o que esta ligado. So leitura.
+    @GET
+    @Path("robo")
+    public Map<String, Object> robo(@QueryParam("unidade") String unidade) {
+        AuthenticatedUser u = user();
+        String alvo = unidadeDoDashboard(u, unidade);
+        List<br.com.iv.entity.FaturamentoAuditoria> ultimas = (alvo == null || alvo.isBlank()
+                ? br.com.iv.entity.FaturamentoAuditoria.find("acao like 'AUTOMACAO%' order by criadoEm desc")
+                : br.com.iv.entity.FaturamentoAuditoria.find(
+                        "acao like 'AUTOMACAO%' and upper(unidade) = ?1 order by criadoEm desc", alvo.toUpperCase()))
+                .page(0, 15).list();
+        List<Map<String, Object>> eventos = new java.util.ArrayList<>();
+        for (br.com.iv.entity.FaturamentoAuditoria a : ultimas) {
+            Map<String, Object> e = new java.util.LinkedHashMap<>();
+            e.put("quando", a.getCriadoEm());
+            e.put("acao", a.getAcao());
+            e.put("status", a.getStatus());
+            e.put("competencia", a.getValorNovo());
+            e.put("motivo", a.getMotivo());
+            e.put("detalhes", a.getDetalhes());
+            eventos.add(e);
+        }
+        Map<String, Object> r = new java.util.LinkedHashMap<>();
+        r.put("eventos", eventos);
+        r.put("tarefas", automacaoJob.tarefasLigadas());
+        r.put("pedidoPendente", automacaoJob.pedidoPendente());
+        return r;
+    }
+
+    @jakarta.ws.rs.POST
+    @Path("robo/executar")
+    public Map<String, Object> executarRobo() {
+        user();
+        automacaoJob.pedirExecucao();
+        return Map.of("agendado", true);
+    }
+
+    @Inject
+    br.com.iv.scheduler.FaturamentoAutomacaoJob automacaoJob;
+
     // Fase 6 - visao "todas as unidades" (secao 40 do escopo).
     @GET
     @Path("unidades")
