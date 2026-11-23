@@ -98,4 +98,17 @@ class FaturamentoAihServiceTest {
 
         assertNull(resultado);
     }
+
+    // Procedimento principal vem do laudo (codprocedimento), que na base real aparece com
+    // 10 digitos, sem o zero da frente (9), com pontuacao ou vazio. 23/11/2026.
+    @Test
+    void codigoSigtapDoLaudoNormalizaOuDescarta() {
+        assertEquals("0310010039", FaturamentoAihService.codigoSigtap("0310010039"));
+        assertEquals("0310010039", FaturamentoAihService.codigoSigtap("310010039"));
+        assertEquals("0411010034", FaturamentoAihService.codigoSigtap("04.11.01.003-4"));
+        assertEquals("", FaturamentoAihService.codigoSigtap("10010039"));
+        assertEquals("", FaturamentoAihService.codigoSigtap(""));
+        assertEquals("", FaturamentoAihService.codigoSigtap(null));
+        assertEquals("", FaturamentoAihService.codigoSigtap("1234567890"));
+    }
 }

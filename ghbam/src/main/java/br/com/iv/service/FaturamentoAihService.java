@@ -304,6 +304,7 @@ public class FaturamentoAihService {
         aih.setUnidade(limitar(internacao.getUnidade(), 25));
         aih.setCnes(limitar(cnes, 15));
         aih.setCid(normalizarCid(internacao.getCid()));
+        aih.setProcedimentoPrincipal(procedimentoDoLaudo(aih.getBam()));
         // A alta usa a mesma fonte que promoverContasComAlta (Internacao.datasaida OU
         // NovoInternado.alta): olhar so datasaida fazia toda pre-AIH nascer EM_INTERNACAO,
         // porque esse campo fica quase sempre nulo, e so era corrigida depois, na
@@ -440,6 +441,11 @@ public class FaturamentoAihService {
             producoes = producaoRepository.listarParaContaAih(aih);
         }
         validarProducoesParaFechamento(producoes);
+        // Conta criada antes desta regra (ou sem laudo na criacao) nasce sem procedimento
+        // principal - e sem ele o AihExporter recusa a conta. Busca de novo no laudo.
+        if (codigoSigtap(aih.getProcedimentoPrincipal()).isBlank()) {
+            aih.setProcedimentoPrincipal(procedimentoDoLaudo(aih.getBam()));
+        }
         aih.setValorEstimado(valorDaConta(producoes));
         aih.setStatus(AihStatus.FECHADA.name());
         aih.setAtualizadoEm(LocalDateTime.now());
@@ -849,6 +855,28 @@ public class FaturamentoAihService {
                 anterior, aih.getStatus(), motivo,
                 "producao mantida em Afaturar: " + producoes + " linha(s)", user);
         return aih;
+    }
+
+    /**
+     * Procedimento principal da AIH = procedimento do laudo de autorizacao da internacao
+     * (laudoautorizacao.codprocedimento, ligado pelo BAM). Nada gravava esse campo ate
+     * 23/11/2026, e o AihExporter recusa conta sem ele: nenhuma AIH chegava ao arquivo.
+     */
+    String procedimentoDoLaudo(String bam) {
+        String digitos = texto(bam).replaceAll("\\D", "");
+        if (digitos.isEmpty() || digitos.length() > 9) return "";
+        var laudo = laudoAutorizacaoRepository.filtarPorBam(Integer.parseInt(digitos));
+        return laudo == null ? "" : codigoSigtap(laudo.getCodprocedimento());
+    }
+
+    /**
+     * Codigo SIGTAP de 10 digitos. Todo grupo comeca com 0 (01 a 08), entao 9 digitos e o
+     * mesmo codigo sem o zero da frente (planilha/numero); outro tamanho nao e codigo.
+     */
+    static String codigoSigtap(String valor) {
+        String d = valor == null ? "" : valor.replaceAll("\\D", "");
+        if (d.length() == 9) d = "0" + d;
+        return d.length() == 10 && d.startsWith("0") ? d : "";
     }
 
     private String texto(String valor) {
