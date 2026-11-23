@@ -38,8 +38,9 @@ import br.com.iv.service.SigtapImportacaoService;
 // tela com uma competencia em andamento que nao foi ele quem escolheu, e sem saber de
 // onde tinha vindo. O job prepara o mes que o operador abriu - nao decide qual e.
 //
-// O que este job NAO faz, de proposito: fechar competencia, exportar remessa, descartar
-// producao ou inventar dado que nao existe. Sao as acoes com consequencia fora do GHBAM
+// O que este job NAO faz, de proposito: fechar competencia, exportar remessa ou inventar
+// dado que nao existe. (Desde 23/11/2026, com chave propria e desligado fora do dev, ele
+// marca RN internado como coberto pela AIH e fecha conta com alta - ver abaixo.) Sao as acoes com consequencia fora do GHBAM
 // (dinheiro, prazo, auditoria) e continuam sendo decisao de uma pessoa, no painel.
 //
 // Roda de madrugada porque processa a competencia inteira. E pode ser desligado sem
@@ -95,6 +96,25 @@ public class FaturamentoAutomacaoJob {
 
     @Inject
     br.com.iv.service.FaturamentoAihService aihService;
+
+    @Inject
+    br.com.iv.service.RecemNascidoCoberturaService recemNascidoCoberturaService;
+
+    // Bloco 1 da automacao (23/11/2026). As duas chaves nascem DESLIGADAS fora do dev:
+    // sao decisoes de faturamento (tirar linha do BPA, fechar conta) que passam a ser do
+    // robo, e quem liga em producao e o responsavel pelo faturamento. Tudo fica auditado e
+    // reversivel pela tela (reverter classificacao / reabrir conta).
+    //
+    // RN cuja producao inteira cai dentro da internacao do censo vira "coberto pela AIH".
+    @ConfigProperty(name = "ghbam.faturamento.automacao.rn-coberto-aih", defaultValue = "false")
+    boolean rnCobertoAih;
+
+    // Fecha as contas com alta ha mais de N dias e procedimento principal definido.
+    @ConfigProperty(name = "ghbam.faturamento.automacao.fechar-contas", defaultValue = "false")
+    boolean fecharContas;
+
+    @ConfigProperty(name = "ghbam.faturamento.automacao.fechar-contas.dias-apos-alta", defaultValue = "3")
+    int diasAposAlta;
 
     @Scheduled(cron = "{ghbam.faturamento.automacao.cron:0 20 3 * * ?}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     void prepararCompetenciasAgendado() {
@@ -201,8 +221,8 @@ public class FaturamentoAutomacaoJob {
         }
 
         // Abre as contas hospitalares dos laudos com internacao na competencia. Criar a
-        // conta e mecanico e reversivel; FECHAR continua sendo decisao do operador, e por
-        // isso nao entra aqui.
+        // conta e mecanico e reversivel. Fechar entra logo abaixo, mas so com a chave
+        // fechar-contas ligada.
         int contas = 0;
         try {
             var preAihs = aihService.criarPreAihsDaCompetencia(idcompetencia, null, null);
@@ -212,7 +232,36 @@ public class FaturamentoAutomacaoJob {
                     e.getMessage());
         }
 
+        // RN internado: sai do BPA como coberto pela AIH (so quando o censo confirma todas
+        // as linhas). Vem antes do fechamento das contas, que nao dependem disso, mas assim
+        // a lista "precisa de voce" ja amanhece sem esses bebes.
+        Object rnMarcados = "desligado";
+        if (rnCobertoAih) {
+            try {
+                rnMarcados = recemNascidoCoberturaService.marcarCobertosPelaAih(idcompetencia, unidade)
+                        .get("bebesMarcados");
+            } catch (RuntimeException e) {
+                rnMarcados = "erro";
+                LOG.warnf("[FATURAMENTO-AUTO] %s %s: falha ao marcar RN cobertos (%s)", unidade, competencia,
+                        e.getMessage());
+            }
+        }
+
+        Object contasFechadas = "desligado";
+        if (fecharContas) {
+            try {
+                contasFechadas = aihService.fecharContasComAltaAutomaticamente(idcompetencia, unidade, diasAposAlta)
+                        .get("fechadas");
+            } catch (RuntimeException e) {
+                contasFechadas = "erro";
+                LOG.warnf("[FATURAMENTO-AUTO] %s %s: falha ao fechar contas (%s)", unidade, competencia,
+                        e.getMessage());
+            }
+        }
+
         String placar = "processadas=" + resultado.get("processados")
+                + " rnCobertosAih=" + rnMarcados
+                + " contasFechadas=" + contasFechadas
                 + " cnsCadastro=" + cns.get("corrigidas")
                 + " cnsCnes=" + cnes.getOrDefault("linhasAtualizadas", 0)
                 + " classificadas=" + pendentes.get("classificadas")

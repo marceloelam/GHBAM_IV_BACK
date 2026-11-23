@@ -1,0 +1,163 @@
+package br.com.iv.service;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+
+import org.jboss.logging.Logger;
+
+import br.com.iv.entity.Afaturar;
+import br.com.iv.entity.NovoInternado;
+import br.com.iv.enums.InstrumentoRegistro;
+import br.com.iv.repository.NovoInternadoRepository;
+
+/**
+ * Robo do faturamento: marca como "coberto pela AIH" o recem-nascido cuja producao inteira
+ * cai dentro da internacao registrada no censo. E a mesma regra do botao "Selecionar
+ * cobertos" de FaturamentoSusRecemNascidos.jsx, trazida para o servidor para rodar sozinha.
+ *
+ * Mais rigoroso que a tela de proposito: a tela aceita linha sem data ("o censo diz que
+ * esteve internado"), porque ali ha um operador olhando. O robo, sem ninguem olhando, so
+ * decide quando as duas datas existem; o resto continua na lista para a equipe.
+ *
+ * Bebe misto (parte dentro, parte depois da alta) e bebe sem registro no censo NAO sao
+ * tocados: so quem conhece o caso sabe se o retorno pertencia ao episodio do parto.
+ * Cada linha marcada fica auditada (DESCARTAR_PRODUCAO) e pode ser revertida pela tela.
+ */
+@ApplicationScoped
+public class RecemNascidoCoberturaService {
+
+    private static final Logger LOG = Logger.getLogger(RecemNascidoCoberturaService.class);
+
+    // Mesmo padrao de recemNascidoSus.js (ehRecemNascido).
+    static final Pattern NOME_RN = Pattern.compile("^(r\\.?\\s*n\\.?(\\s|\\d|$)|recem[\\s-]?nascid)",
+            Pattern.CASE_INSENSITIVE);
+
+    // Status em que o RN sem CNS aparece (com critica ou pendente de classificacao).
+    static final List<String> STATUS_VARRIDOS = List.of("PRODUCAO_COM_CRITICA", "PENDENTE_CLASSIFICACAO");
+
+    static final String MOTIVO = "Robo do faturamento: recem-nascido internado, atendimento coberto pela AIH do "
+            + "parto/internacao (RN sadio em alojamento conjunto nao gera cobranca ambulatorial propria). "
+            + "Nao entra no BPA.";
+
+    private static final Pattern ISO = Pattern.compile("^(\\d{4})-(\\d{2})-(\\d{2})");
+    private static final Pattern BR = Pattern.compile("^(\\d{2})/(\\d{2})/(\\d{4})");
+
+    @Inject
+    FaturamentoProducaoService producaoService;
+
+    @Inject
+    NovoInternadoRepository novoInternadoRepository;
+
+    public Map<String, Object> marcarCobertosPelaAih(int idcompetencia, String unidade) {
+        String sigla = normalizarUnidade(unidade);
+        List<Afaturar> linhas = Afaturar.list("idcompetencia = ?1 and status in ?2", idcompetencia, STATUS_VARRIDOS);
+
+        Map<String, List<Afaturar>> porBebe = new LinkedHashMap<>();
+        for (Afaturar linha : linhas) {
+            if (!ehRecemNascido(linha.getNomepaciente())) continue;
+            if (!sigla.isEmpty() && !sigla.equals(normalizarUnidade(linha.getUnidade()))) continue;
+            porBebe.computeIfAbsent(texto(linha.getNomepaciente()).toUpperCase(), k -> new ArrayList<>()).add(linha);
+        }
+
+        Map<Integer, NovoInternado> censo = new HashMap<>();
+        int bebesMarcados = 0, linhasMarcadas = 0, falhas = 0, deixadosParaEquipe = 0;
+        for (List<Afaturar> bebe : porBebe.values()) {
+            List<String> motivos = new ArrayList<>();
+            boolean todasCobertas = true;
+            for (Afaturar linha : bebe) {
+                NovoInternado registro = censo.computeIfAbsent(linha.getBam(), bam -> buscarCenso(bam, sigla));
+                String motivo = motivoSeCoberta(linha, registro);
+                if (motivo == null) {
+                    todasCobertas = false;
+                    break;
+                }
+                motivos.add(motivo);
+            }
+            if (!todasCobertas) {
+                deixadosParaEquipe++;
+                continue;
+            }
+            int marcadasDoBebe = 0;
+            for (int i = 0; i < bebe.size(); i++) {
+                try {
+                    producaoService.classificarManualmente(bebe.get(i).getIdafaturar(),
+                            InstrumentoRegistro.NAO_FATURAVEL, motivos.get(i), null, null);
+                    marcadasDoBebe++;
+                } catch (RuntimeException e) {
+                    falhas++;
+                    LOG.warnf("[FATURAMENTO-AUTO] RN: producao %d nao marcada (%s)", bebe.get(i).getIdafaturar(),
+                            e.getMessage());
+                }
+            }
+            if (marcadasDoBebe > 0) bebesMarcados++;
+            linhasMarcadas += marcadasDoBebe;
+        }
+
+        Map<String, Object> resultado = new LinkedHashMap<>();
+        resultado.put("bebes", porBebe.size());
+        resultado.put("bebesMarcados", bebesMarcados);
+        resultado.put("linhasMarcadas", linhasMarcadas);
+        resultado.put("deixadosParaEquipe", deixadosParaEquipe);
+        resultado.put("falhas", falhas);
+        return resultado;
+    }
+
+    private NovoInternado buscarCenso(int bam, String unidade) {
+        if (bam <= 0 || unidade.isEmpty()) return null;
+        return novoInternadoRepository.find("nbam = ?1 and unidade = ?2", bam, unidade).firstResult();
+    }
+
+    /**
+     * Motivo auditado se a linha cai dentro da internacao do censo; null quando o robo nao
+     * pode decidir (sem censo, sem data, antes da internacao ou depois da alta).
+     */
+    static String motivoSeCoberta(Afaturar linha, NovoInternado registro) {
+        if (registro == null) return null;
+        LocalDate atendimento = data(linha.getData());
+        LocalDate entrada = registro.getDiainternacao();
+        if (atendimento == null || entrada == null) return null;
+        LocalDate saida = registro.isAlta() ? registro.getDatadaacao() : null;
+        if (registro.isAlta() && saida == null) return null;
+        if (atendimento.isBefore(entrada)) return null;
+        if (saida != null && atendimento.isAfter(saida)) return null;
+        return MOTIVO + " Censo: BAM " + linha.getBam() + " internado em " + entrada
+                + (saida != null ? ", alta em " + saida : ", sem alta registrada")
+                + "; atendimento de " + atendimento + " dentro do periodo.";
+    }
+
+    static boolean ehRecemNascido(String nome) {
+        return NOME_RN.matcher(texto(nome)).find();
+    }
+
+    static LocalDate data(String valor) {
+        String t = texto(valor);
+        try {
+            Matcher iso = ISO.matcher(t);
+            if (iso.find()) return LocalDate.of(Integer.parseInt(iso.group(1)), Integer.parseInt(iso.group(2)),
+                    Integer.parseInt(iso.group(3)));
+            Matcher br = BR.matcher(t);
+            if (br.find()) return LocalDate.of(Integer.parseInt(br.group(3)), Integer.parseInt(br.group(2)),
+                    Integer.parseInt(br.group(1)));
+        } catch (RuntimeException e) {
+            return null;
+        }
+        return null;
+    }
+
+    static String normalizarUnidade(String valor) {
+        return texto(valor).split(":")[0].trim().toUpperCase();
+    }
+
+    private static String texto(String valor) {
+        return valor == null ? "" : valor.trim();
+    }
+}

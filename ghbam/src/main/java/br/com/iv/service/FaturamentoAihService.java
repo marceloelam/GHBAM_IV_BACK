@@ -496,6 +496,59 @@ public class FaturamentoAihService {
     // EM_INTERNACAO nao e falha, e espera: a internacao nao terminou, a producao ainda vai
     // crescer e fechar agora congelaria a conta pela metade. Vai contada a parte para o
     // operador saber que essas voltam no lote seguinte, depois da alta no censo.
+    /**
+     * Robo do faturamento: fecha sozinho as contas com alta, sem ninguem clicar em "Fechar".
+     * Mais cauteloso que o "Fechar todas" da tela:
+     *  - so depois de {@code diasAposAlta} dias da alta, para dar tempo de lancarem exames e
+     *    procedimentos atrasados da internacao (conta fechada nao recebe producao nova);
+     *  - so com procedimento principal (da conta ou do laudo): sem ele a conta fecharia para
+     *    ser recusada no arquivo, e o certo e a equipe completar o laudo.
+     * Usa o mesmo fecharConta do botao (classifica, valida, numera pela faixa e audita) e
+     * pode ser desfeito pelo "Reabrir".
+     */
+    public Map<String, Object> fecharContasComAltaAutomaticamente(Integer idcompetencia, String unidade,
+            int diasAposAlta) {
+        List<FaturamentoAih> aihs = aihRepository.listar(idcompetencia, unidade);
+        promoverContasComAlta(aihs);
+        LocalDateTime limite = LocalDateTime.now().minusDays(Math.max(0, diasAposAlta));
+
+        int fechadas = 0, aguardandoPrazo = 0, semProcedimento = 0, semProducaoApta = 0, falhas = 0;
+        for (FaturamentoAih aih : aihs) {
+            if (!AihStatus.PENDENTE_FATURAMENTO.name().equals(texto(aih.getStatus()))) {
+                continue;
+            }
+            if (aih.getDataAlta() == null || aih.getDataAlta().isAfter(limite)) {
+                aguardandoPrazo++;
+                continue;
+            }
+            if (codigoSigtap(aih.getProcedimentoPrincipal()).isBlank()
+                    && procedimentoDoLaudo(aih.getBam()).isBlank()) {
+                semProcedimento++;
+                continue;
+            }
+            int idaih = aih.getIdaih();
+            try {
+                QuarkusTransaction.requiringNew().call(() -> fecharConta(idaih, null));
+                fechadas++;
+            } catch (ContaSemProducaoAptaException e) {
+                semProducaoApta++;
+            } catch (RuntimeException e) {
+                falhas++;
+                org.jboss.logging.Logger.getLogger(FaturamentoAihService.class).warnf(
+                        "[FATURAMENTO-AUTO] AIH %s nao fechada automaticamente: %s", aih.getNumero(),
+                        motivoDaFalha(e));
+            }
+        }
+
+        Map<String, Object> resultado = new LinkedHashMap<>();
+        resultado.put("fechadas", fechadas);
+        resultado.put("aguardandoPrazo", aguardandoPrazo);
+        resultado.put("semProcedimento", semProcedimento);
+        resultado.put("semProducaoApta", semProducaoApta);
+        resultado.put("falhas", falhas);
+        return resultado;
+    }
+
     public Map<String, Object> fecharCompetencia(Integer idcompetencia, String unidade, AuthenticatedUser user) {
         // Quem nao e kadm fecha so a propria unidade, doa a quem doer o que a tela mandou.
         // Para o kadm vale a unidade escolhida na tela, senao o lote fecharia contas de
