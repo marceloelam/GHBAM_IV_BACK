@@ -5,7 +5,9 @@ import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.HexFormat;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -149,9 +151,69 @@ public class SessaoAtivaService {
             return false;
         }
         String tokenHash = hashToken(token);
-        return tokenAtivoCache.get(tokenHash, hash -> sessaoAtivaRepository.findByTokenHash(hash)
+        boolean ativo = tokenAtivoCache.get(tokenHash, hash -> sessaoAtivaRepository.findByTokenHash(hash)
                 .map(sessao -> Boolean.TRUE.equals(sessao.getAtiva()))
                 .orElse(false));
+        if (ativo) {
+            return true;
+        }
+        // Token recem-renovado: chamadas que ja estavam em voo com o token antigo
+        // continuam valendo por alguns segundos, desde que a sessao siga ativa.
+        TokenRenovado renovado = tokensRenovados.get(tokenHash);
+        if (renovado == null) {
+            return false;
+        }
+        if (renovado.expiraEmMillis() < System.currentTimeMillis()) {
+            tokensRenovados.remove(tokenHash);
+            return false;
+        }
+        return tokenAtivoCache.get(renovado.novoHash(), hash -> sessaoAtivaRepository.findByTokenHash(hash)
+                .map(sessao -> Boolean.TRUE.equals(sessao.getAtiva()))
+                .orElse(false));
+    }
+
+    private static final long TOLERANCIA_TOKEN_RENOVADO_MS = 2 * 60 * 1000L;
+
+    private record TokenRenovado(String novoHash, long expiraEmMillis) {
+    }
+
+    private final Map<String, TokenRenovado> tokensRenovados = new ConcurrentHashMap<>();
+
+    /** Token antigo que outra aba acabou de renovar (ainda dentro da tolerancia). */
+    public boolean tokenJaRenovado(String token) {
+        if (token == null || token.isBlank()) {
+            return false;
+        }
+        TokenRenovado renovado = tokensRenovados.get(hashToken(token));
+        return renovado != null && renovado.expiraEmMillis() >= System.currentTimeMillis();
+    }
+
+    /**
+     * Renovacao do token (POST /auth/renovar): a MESMA sessao ativa passa a
+     * apontar para o token novo. Nao cria sessao nem derruba ninguem. Devolve
+     * false se o token antigo nao corresponder a uma sessao ativa.
+     */
+    @Transactional
+    public boolean trocarToken(String tokenAntigo, String tokenNovo) {
+        if (tokenAntigo == null || tokenAntigo.isBlank() || tokenNovo == null || tokenNovo.isBlank()) {
+            return false;
+        }
+        String hashAntigo = hashToken(tokenAntigo);
+        Optional<SessaoAtiva> encontrada = sessaoAtivaRepository.findByTokenHash(hashAntigo)
+                .filter(sessao -> Boolean.TRUE.equals(sessao.getAtiva()));
+        if (encontrada.isEmpty()) {
+            return false;
+        }
+        SessaoAtiva sessao = encontrada.get();
+        String hashNovo = hashToken(tokenNovo);
+        sessao.setTokenHash(hashNovo);
+        sessao.setUltimaAtividade(LocalDateTime.now());
+        sessao.persist();
+        long agora = System.currentTimeMillis();
+        tokensRenovados.entrySet().removeIf(e -> e.getValue().expiraEmMillis() < agora);
+        tokensRenovados.put(hashAntigo, new TokenRenovado(hashNovo, agora + TOLERANCIA_TOKEN_RENOVADO_MS));
+        tokenAtivoCache.clear();
+        return true;
     }
 
     @Transactional

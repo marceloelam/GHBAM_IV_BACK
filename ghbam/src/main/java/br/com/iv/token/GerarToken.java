@@ -304,6 +304,49 @@ public class GerarToken {
         return Response.ok(body).build();
     }
 
+    /**
+     * Renova o token antes de vencer (ele dura 1h). Aceita SOMENTE um Bearer
+     * valido (assinatura e validade conferidas) de sessao ativa - nunca o
+     * cabecalho legado X-GHBAM-MATRICULA. Mantem a unidade do token atual e a
+     * mesma linha de sessao (nao derruba nem cria sessao).
+     */
+    @POST
+    @Path("/renovar")
+    public Response renovar(@HeaderParam(HttpHeaders.AUTHORIZATION) String authorization) {
+        if (authorization == null || !authorization.regionMatches(true, 0, "Bearer ", 0, 7)
+                || securityPermissionService.isAuthorizationRevokedOrInactive(authorization)) {
+            return Response.status(Response.Status.UNAUTHORIZED)
+                    .entity(Map.of("erro", "SESSAO_ENCERRADA", "mensagem", "Sua sessao foi encerrada por um novo login."))
+                    .build();
+        }
+        AuthenticatedUser atual = securityPermissionService.resolveFromAuthorization(authorization);
+        if (atual.matricula().isBlank()) {
+            return Response.status(Response.Status.UNAUTHORIZED)
+                    .entity(Map.of("mensagem", "Sessao invalida ou expirada."))
+                    .build();
+        }
+        if (sessaoAtivaService.tokenJaRenovado(authorization.substring(7).trim())) {
+            // Outra aba da mesma sessao ja renovou; ela repassa o token novo.
+            return Response.status(Response.Status.CONFLICT)
+                    .entity(Map.of("erro", "JA_RENOVADO"))
+                    .build();
+        }
+        String unidadeToken = securityPermissionService.unidadeDoAuthorization(authorization);
+        Usuario user = authService.fromAuthenticatedUser(
+                unidadeToken.isBlank() ? atual : atual.comUnidade(unidadeToken));
+        String novoToken = tokenService.gerarToken(user);
+        if (!sessaoAtivaService.trocarToken(authorization.substring(7).trim(), novoToken)) {
+            return Response.status(Response.Status.UNAUTHORIZED)
+                    .entity(Map.of("erro", "SESSAO_ENCERRADA", "mensagem", "Sua sessao foi encerrada por um novo login."))
+                    .build();
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("token", novoToken);
+        body.put("tipo", "Bearer");
+        body.put("expiraEm", 3600);
+        return Response.ok(body).build();
+    }
+
     @Inject
     br.com.iv.plataforma.municipio.MunicipioRoteamento municipioRoteamento;
 
