@@ -116,6 +116,75 @@ public class FaturamentoAutomacaoJob {
     @ConfigProperty(name = "ghbam.faturamento.automacao.fechar-contas.dias-apos-alta", defaultValue = "3")
     int diasAposAlta;
 
+    // Bloco 4: no dia N do mes seguinte o robo fecha a competencia e ja deixa as remessas
+    // geradas (BPA-I, BPA-C, APAC, RAAS). 0 = desligado, em TODOS os ambientes: fechar o
+    // mes tem consequencia fora do GHBAM (prazo do SIA), quem marca o dia e o faturamento.
+    // A trava dos recem-nascidos vale aqui tambem: com RN sem CNS/sem decisao o mes fecha,
+    // mas os arquivos ficam para quando a equipe resolver (igual a tela).
+    @ConfigProperty(name = "ghbam.faturamento.automacao.fechar-mes.dia", defaultValue = "0")
+    int fecharMesDia;
+
+    @Inject
+    br.com.iv.service.FaturamentoRemessaService remessaService;
+
+    private static final List<String> INSTRUMENTOS_REMESSA = List.of("BPA_I", "BPA_C", "APAC", "RAAS");
+
+    // So o mes que ja passou, e so a partir do dia marcado (dia 0 = desligado). Mes atrasado
+    // (ex.: julho ainda aberto em setembro) tambem fecha: o dia ja passou ha muito.
+    static boolean chegouODiaDeFechar(String competencia, java.time.LocalDate hoje, int dia) {
+        if (dia <= 0 || competencia == null || !competencia.matches("\\d{6}")) {
+            return false;
+        }
+        String mesAtual = hoje.format(AAAAMM);
+        if (competencia.compareTo(mesAtual) >= 0) {
+            return false;
+        }
+        String mesAnterior = hoje.minusMonths(1).format(AAAAMM);
+        return competencia.compareTo(mesAnterior) < 0 || hoje.getDayOfMonth() >= dia;
+    }
+
+    void fecharMesNaData(String unidade, String competencia, java.time.LocalDate hoje) {
+        if (!chegouODiaDeFechar(competencia, hoje, fecharMesDia)) {
+            return;
+        }
+        FaturamentoCompetencia aberta = competenciaRepository.buscarPorCompetenciaUnidade(competencia, unidade);
+        if (aberta == null || !statusProcessavel(aberta.getStatus())) {
+            return;
+        }
+        int id = aberta.getIdcompetencia();
+        competenciaService.fechar(id, null, unidade);
+
+        long rnPendentes = 0;
+        Object bloqueios = producaoService.montarPainel(id, unidade).get("bloqueios");
+        if (bloqueios instanceof List<?> lista) {
+            for (Object b : lista) {
+                if (b instanceof java.util.Map<?, ?> m && "PAINEL_RN".equals(String.valueOf(m.get("acao")))) {
+                    rnPendentes += ((Number) m.get("linhas")).longValue();
+                }
+            }
+        }
+        int gerados = 0;
+        if (rnPendentes == 0) {
+            for (String tipo : INSTRUMENTOS_REMESSA) {
+                try {
+                    remessaService.gerar(id, tipo, null, unidade);
+                    gerados++;
+                } catch (RuntimeException e) {
+                    // Sem producao elegivel ou layout indisponivel naquele instrumento.
+                    LOG.debugf("[FATURAMENTO-AUTO] %s %s: %s nao gerado (%s)", unidade, competencia, tipo,
+                            e.getMessage());
+                }
+            }
+        }
+        String placar = "mesFechado=" + competencia + " arquivosGerados=" + gerados + " rnPendentes=" + rnPendentes;
+        LOG.infof("[FATURAMENTO-AUTO] %s: %s", unidade, placar);
+        auditService.registrar(unidade, "AUTOMACAO_FECHAR_MES", rnPendentes == 0 ? "SUCESSO" : "ADIADO",
+                "FaturamentoCompetencia", String.valueOf(id), null, competencia,
+                rnPendentes == 0 ? null : rnPendentes + " linha(s) de recem-nascido sem CNS ou sem decisao de AIH"
+                        + " - os arquivos saem quando forem resolvidas",
+                placar, null);
+    }
+
     // "Rodar o robo agora" da tela do faturamento: o pedido so levanta esta bandeira, e o
     // robo atende no proximo minuto pelo mesmo caminho da madrugada (emCadaMunicipio,
     // transacoes, auditoria). Assim a tela nao segura uma requisicao de varios minutos.
@@ -139,6 +208,7 @@ public class FaturamentoAutomacaoJob {
         t.put("rnCobertoAih", rnCobertoAih);
         t.put("fecharContas", fecharContas);
         t.put("diasAposAlta", diasAposAlta);
+        t.put("fecharMesDia", fecharMesDia);
         return t;
     }
 
@@ -173,6 +243,7 @@ public class FaturamentoAutomacaoJob {
             String competencia = competenciaEmAndamento(unidade);
             try {
                 prepararUnidade(unidade, competencia);
+                fecharMesNaData(unidade, competencia, java.time.LocalDate.now());
             } catch (RuntimeException e) {
                 // Uma unidade com problema nao pode impedir o preparo das outras.
                 LOG.errorf(e, "[FATURAMENTO-AUTO] falha ao preparar %s da unidade %s", competencia, unidade);
