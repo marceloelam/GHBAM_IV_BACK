@@ -188,15 +188,37 @@ public class FaturamentoAutomacaoJob {
     // "Rodar o robo agora" da tela do faturamento: o pedido so levanta esta bandeira, e o
     // robo atende no proximo minuto pelo mesmo caminho da madrugada (emCadaMunicipio,
     // transacoes, auditoria). Assim a tela nao segura uma requisicao de varios minutos.
-    private final java.util.concurrent.atomic.AtomicBoolean pedidoManual =
-            new java.util.concurrent.atomic.AtomicBoolean();
+    // O pedido e da unidade de quem clicou: o robo manual so mexe nela. A madrugada segue
+    // passando por todas.
+    private final java.util.Set<String> pedidosManuais = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
-    public void pedirExecucao() {
-        pedidoManual.set(true);
+    public void pedirExecucao(String unidade) {
+        if (unidade == null || unidade.isBlank()) {
+            throw new IllegalArgumentException("Unidade do usuario nao identificada");
+        }
+        pedidosManuais.add(unidade.trim().toUpperCase());
     }
 
-    public boolean pedidoPendente() {
-        return pedidoManual.get();
+    public boolean pedidoPendente(String unidade) {
+        return unidade != null && pedidosManuais.contains(unidade.trim().toUpperCase());
+    }
+
+    // Etapa em andamento, para a tela acender a chave da tarefa e dizer o que o robo faz
+    // agora (a auditoria so registra o placar no fim). So memoria: null = parado.
+    private volatile java.util.Map<String, Object> etapaAtual;
+
+    private void etapa(String chave, String unidade, String competencia, String texto) {
+        java.util.Map<String, Object> e = new java.util.LinkedHashMap<>();
+        e.put("chave", chave);
+        e.put("unidade", unidade);
+        e.put("competencia", competencia);
+        e.put("texto", texto);
+        e.put("desde", java.time.LocalDateTime.now().toString());
+        etapaAtual = e;
+    }
+
+    public java.util.Map<String, Object> andamento() {
+        return etapaAtual;
     }
 
     // O que o robo esta autorizado a fazer neste servidor - a tela mostra, para ninguem
@@ -212,30 +234,54 @@ public class FaturamentoAutomacaoJob {
         return t;
     }
 
+    // Virtual thread: o robo leva minutos e, numa worker do Vert.x, o BlockedThreadChecker
+    // despejava "Thread blocked" a cada poucos segundos enquanto ele trabalhava.
     @Scheduled(every = "60s", delayed = "60s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    @io.smallrye.common.annotation.RunOnVirtualThread
     void atenderPedidoManual() {
-        if (pedidoManual.getAndSet(false)) {
-            LOG.info("[FATURAMENTO-AUTO] execucao pedida pela tela");
-            prepararCompetenciasAgendado();
+        for (String unidade : java.util.List.copyOf(pedidosManuais)) {
+            LOG.infof("[FATURAMENTO-AUTO] execucao pedida pela tela para a unidade %s", unidade);
+            try {
+                br.com.iv.plataforma.municipio.MunicipioRoteamento.emCadaMunicipio(FaturamentoAutomacaoJob.class,
+                        "prepararCompetencias", b -> b.prepararCompetencias(unidade));
+            } finally {
+                // So sai da fila depois de atendido: a tela mostra "na fila" ate aqui.
+                pedidosManuais.remove(unidade);
+            }
         }
     }
 
     @Scheduled(cron = "{ghbam.faturamento.automacao.cron:0 20 3 * * ?}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    @io.smallrye.common.annotation.RunOnVirtualThread
     void prepararCompetenciasAgendado() {
         // Em cada municipio (sem requisicao o banco seria sempre o padrao).
-        br.com.iv.plataforma.municipio.MunicipioRoteamento.emCadaMunicipio(FaturamentoAutomacaoJob.class, "prepararCompetencias", b -> b.prepararCompetencias());
+        br.com.iv.plataforma.municipio.MunicipioRoteamento.emCadaMunicipio(FaturamentoAutomacaoJob.class, "prepararCompetencias", b -> b.prepararCompetencias(null));
     }
 
-    void prepararCompetencias() {
+    /** {@code somenteUnidade} null = todas as unidades com CNES (madrugada). */
+    void prepararCompetencias(String somenteUnidade) {
         if (!habilitada) {
             return;
         }
+        try {
+            prepararCompetenciasComEtapas(somenteUnidade);
+        } finally {
+            etapaAtual = null;
+        }
+    }
+
+    private void prepararCompetenciasComEtapas(String somenteUnidade) {
+        etapa("inicio", somenteUnidade, null, "Começando a rodada");
         if (importarSigtap) {
+            etapa("sigtap", somenteUnidade, null, "Conferindo a tabela SIGTAP instalada");
             // CID x procedimento (V263): carrega sozinho a competencia instalada que ainda
             // nao tem. Ja carregada, nao acessa o FTP. Falha so registra log.
             sigtapImportacaoService.garantirCidsDaCompetenciaInstalada();
         }
         for (String unidade : unidadesComCnes()) {
+            if (somenteUnidade != null && !somenteUnidade.equalsIgnoreCase(String.valueOf(unidade).trim())) {
+                continue;
+            }
             // Quem manda e a competencia aberta da unidade, nao a data de hoje: o
             // faturamento acontece dentro do proprio mes da competencia, e enquanto ela
             // nao fechar e nela que se trabalha. Abrir a do mes corrente por cima de uma
@@ -243,6 +289,9 @@ public class FaturamentoAutomacaoJob {
             String competencia = competenciaEmAndamento(unidade);
             try {
                 prepararUnidade(unidade, competencia);
+                if (fecharMesDia > 0) {
+                    etapa("fecharMes", unidade, competencia, "Conferindo se hoje é o dia de fechar o mês");
+                }
                 fecharMesNaData(unidade, competencia, java.time.LocalDate.now());
             } catch (RuntimeException e) {
                 // Uma unidade com problema nao pode impedir o preparo das outras.
@@ -254,6 +303,7 @@ public class FaturamentoAutomacaoJob {
     }
 
     private void prepararUnidade(String unidade, String competencia) {
+        etapa("sigtap", unidade, competencia, "Conferindo o SIGTAP de " + competencia);
         boolean sigtapInstalado = sigtapImportacaoRepository
                 .buscarUltimaPorCompetenciaUnidade(competencia, unidade) != null;
         if (!sigtapInstalado && importarSigtap) {
@@ -291,6 +341,7 @@ public class FaturamentoAutomacaoJob {
             return;
         }
         if (aberta == null) {
+            etapa("abrir", unidade, competencia, "Abrindo o mês " + competencia);
             aberta = competenciaService.abrir(competencia, null, unidade);
             auditService.registrar(unidade, "AUTOMACAO_ABRIR_COMPETENCIA", "SUCESSO", "FaturamentoCompetencia",
                     String.valueOf(aberta.getIdcompetencia()), null, competencia, null, "abertura automatica", null);
@@ -304,20 +355,25 @@ public class FaturamentoAutomacaoJob {
 
         int idcompetencia = aberta.getIdcompetencia();
         // Vincula a producao do mes, cruza com o SIGTAP e revalida linha a linha.
+        etapa("organizar", unidade, competencia, "Juntando a produção do mês e conferindo com o SIGTAP");
         var resultado = producaoService.processarCompetencia(idcompetencia, null, unidade);
         // Puxa CNS do cadastro do paciente para o que ficou em critica por CNS.
+        etapa("organizar", unidade, competencia, "Completando o CNS dos pacientes pelo cadastro");
         var cns = producaoService.sincronizarCnsDoCadastro(idcompetencia, unidade, null);
         // O que o SIGTAP nao classificou sozinho.
+        etapa("organizar", unidade, competencia, "Classificando o que o SIGTAP não resolveu sozinho");
         var pendentes = producaoService.classificarPendentesDaCompetencia(idcompetencia, null, unidade, 5000);
 
         // Herda o CBO do cadastro do servidor. Sem isto, profissional com CBO preenchido no
         // cadastro voltava como pendencia todo mes, esperando alguem clicar num botao.
+        etapa("organizar", unidade, competencia, "Completando o CBO dos profissionais");
         var cbo = producaoService.completarCboDosProfissionais(idcompetencia, unidade, null);
 
         // Procura no CNES do DATASUS o CNS de quem nao tem numero valido no cadastro local.
         // E ida a servidor de terceiro, por isso vem depois de tudo que e local: se o
         // DATASUS estiver fora do ar, o resto do preparo ja aconteceu.
         java.util.Map<String, Object> cnes = java.util.Map.of();
+        etapa("organizar", unidade, competencia, "Buscando no CNES do DATASUS os CNS que faltam");
         try {
             cnes = producaoService.buscarCnsNoCnes(idcompetencia, unidade, null);
         } catch (RuntimeException e) {
@@ -329,6 +385,7 @@ public class FaturamentoAutomacaoJob {
         // conta e mecanico e reversivel. Fechar entra logo abaixo, mas so com a chave
         // fechar-contas ligada.
         int contas = 0;
+        etapa("organizar", unidade, competencia, "Abrindo as contas de internação (AIH)");
         try {
             var preAihs = aihService.criarPreAihsDaCompetencia(idcompetencia, null, null);
             contas = ((Number) preAihs.getOrDefault("processadas", 0)).intValue();
@@ -342,6 +399,7 @@ public class FaturamentoAutomacaoJob {
         // a lista "precisa de voce" ja amanhece sem esses bebes.
         Object rnMarcados = "desligado";
         if (rnCobertoAih) {
+            etapa("rn", unidade, competencia, "Tirando do BPA os recém-nascidos cobertos pela AIH da mãe");
             try {
                 rnMarcados = recemNascidoCoberturaService.marcarCobertosPelaAih(idcompetencia, unidade)
                         .get("bebesMarcados");
@@ -354,6 +412,7 @@ public class FaturamentoAutomacaoJob {
 
         Object contasFechadas = "desligado";
         if (fecharContas) {
+            etapa("fecharContas", unidade, competencia, "Fechando as contas com alta há " + diasAposAlta + " dias ou mais");
             try {
                 contasFechadas = aihService.fecharContasComAltaAutomaticamente(idcompetencia, unidade, diasAposAlta)
                         .get("fechadas");

@@ -81,4 +81,16 @@ public class TissConta extends PanacheEntityBase implements Serializable {
 
     @Column(precision = 14, scale = 2)
     private BigDecimal valorTotal;
+
+    // V268: lote em que a guia saiu e o que a operadora devolveu no demonstrativo.
+    private Integer idtisslote;
+
+    @Column(length = 20)
+    private String numeroguiaoperadora;
+
+    @Column(precision = 14, scale = 2)
+    private BigDecimal valorglosado;
+
+    @Column(precision = 14, scale = 2)
+    private BigDecimal valorliberado;
 }

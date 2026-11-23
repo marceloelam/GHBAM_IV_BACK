@@ -1,0 +1,73 @@
+package br.com.iv.entity;
+
+import java.time.LocalDateTime;
+
+import io.quarkus.hibernate.orm.panache.PanacheEntityBase;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import lombok.Data;
+
+/** Operadora conveniada de uma unidade, com os padroes do contrato para a guia TISS (V268). */
+@Data
+@Entity
+@Table(name = "tiss_operadora")
+public class TissOperadora extends PanacheEntityBase {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Integer idtissoperadora;
+
+    @Column(nullable = false, length = 80)
+    private String unidade;
+
+    @Column(nullable = false, length = 6)
+    private String registroans;
+
+    @Column(nullable = false, length = 120)
+    private String nome;
+
+    /** Codigo que a operadora deu ao prestador no contrato (origem do cabecalho TISS). */
+    @Column(name = "codigo_prestador", nullable = false, length = 20)
+    private String codigoPrestador;
+
+    @Column(name = "cnpj_prestador", length = 14)
+    private String cnpjPrestador;
+
+    @Column(name = "nome_prestador", length = 120)
+    private String nomePrestador;
+
+    @Column(name = "versao_tiss", nullable = false, length = 10)
+    private String versaoTiss = "4.01.00";
+
+    /** Tabela de dominio 87 (22 = TUSS procedimentos). */
+    @Column(name = "tabela_padrao", nullable = false, length = 2)
+    private String tabelaPadrao = "22";
+
+    /** Tabela 23: 1 eletivo, 2 urgencia/emergencia. */
+    @Column(name = "carater_padrao", nullable = false, length = 1)
+    private String caraterPadrao = "2";
+
+    /** Tabela 50 (tipo de atendimento). */
+    @Column(name = "tipo_atendimento_padrao", nullable = false, length = 2)
+    private String tipoAtendimentoPadrao = "11";
+
+    /** Tabela 76 (regime de atendimento). */
+    @Column(name = "regime_atendimento_padrao", nullable = false, length = 2)
+    private String regimeAtendimentoPadrao = "01";
+
+    @Column(name = "sequencial_lote", nullable = false)
+    private int sequencialLote;
+
+    @Column(nullable = false)
+    private boolean ativo = true;
+
+    @Column(name = "criado_em", nullable = false)
+    private LocalDateTime criadoEm = LocalDateTime.now();
+
+    @Column(name = "atualizado_por", length = 80)
+    private String atualizadoPor;
+}

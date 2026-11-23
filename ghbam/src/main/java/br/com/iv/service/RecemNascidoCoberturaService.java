@@ -28,8 +28,9 @@ import br.com.iv.repository.NovoInternadoRepository;
  * esteve internado"), porque ali ha um operador olhando. O robo, sem ninguem olhando, so
  * decide quando as duas datas existem; o resto continua na lista para a equipe.
  *
- * Bebe misto (parte dentro, parte depois da alta) e bebe sem registro no censo NAO sao
- * tocados: so quem conhece o caso sabe se o retorno pertencia ao episodio do parto.
+ * Bebe misto (parte dentro, parte depois da alta): marca so as linhas dentro do periodo; as
+ * de fora e o bebe sem registro no censo NAO sao tocados - so quem conhece o caso sabe se o
+ * retorno pertencia ao episodio do parto.
  * Cada linha marcada fica auditada (DESCARTAR_PRODUCAO) e pode ser revertida pela tela.
  */
 @ApplicationScoped
@@ -70,34 +71,32 @@ public class RecemNascidoCoberturaService {
 
         Map<Integer, NovoInternado> censo = new HashMap<>();
         int bebesMarcados = 0, linhasMarcadas = 0, falhas = 0, deixadosParaEquipe = 0;
+        // Linha a linha: o que cai dentro da internacao do censo esta coberto pela AIH, mesmo
+        // que o bebe tenha outra linha fora do periodo. Antes era tudo-ou-nada por bebe, e uma
+        // unica linha de retorno prendia dezenas de linhas da internacao (homologacao 07/2026:
+        // 165 de 290). So a linha fora do periodo (retorno, antes da entrada) fica para a equipe.
         for (List<Afaturar> bebe : porBebe.values()) {
-            List<String> motivos = new ArrayList<>();
-            boolean todasCobertas = true;
+            int marcadasDoBebe = 0;
+            boolean sobrouLinha = false;
             for (Afaturar linha : bebe) {
                 NovoInternado registro = censo.computeIfAbsent(linha.getBam(), bam -> buscarCenso(bam, sigla));
                 String motivo = motivoSeCoberta(linha, registro);
                 if (motivo == null) {
-                    todasCobertas = false;
-                    break;
+                    sobrouLinha = true;
+                    continue;
                 }
-                motivos.add(motivo);
-            }
-            if (!todasCobertas) {
-                deixadosParaEquipe++;
-                continue;
-            }
-            int marcadasDoBebe = 0;
-            for (int i = 0; i < bebe.size(); i++) {
                 try {
-                    producaoService.classificarManualmente(bebe.get(i).getIdafaturar(),
-                            InstrumentoRegistro.NAO_FATURAVEL, motivos.get(i), null, null);
+                    producaoService.classificarManualmente(linha.getIdafaturar(),
+                            InstrumentoRegistro.NAO_FATURAVEL, motivo, null, null);
                     marcadasDoBebe++;
                 } catch (RuntimeException e) {
                     falhas++;
-                    LOG.warnf("[FATURAMENTO-AUTO] RN: producao %d nao marcada (%s)", bebe.get(i).getIdafaturar(),
+                    sobrouLinha = true;
+                    LOG.warnf("[FATURAMENTO-AUTO] RN: producao %d nao marcada (%s)", linha.getIdafaturar(),
                             e.getMessage());
                 }
             }
+            if (sobrouLinha) deixadosParaEquipe++;
             if (marcadasDoBebe > 0) bebesMarcados++;
             linhasMarcadas += marcadasDoBebe;
         }

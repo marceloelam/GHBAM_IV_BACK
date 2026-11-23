@@ -86,16 +86,29 @@ public class FaturamentoDashboardController {
         Map<String, Object> r = new java.util.LinkedHashMap<>();
         r.put("eventos", eventos);
         r.put("tarefas", automacaoJob.tarefasLigadas());
-        r.put("pedidoPendente", automacaoJob.pedidoPendente());
+        r.put("pedidoPendente", automacaoJob.pedidoPendente(alvo));
+        // Etapa em andamento (null = parado): a tela acende a chave e mostra o texto.
+        // So a da unidade consultada (ou a da madrugada, que passa por todas).
+        Map<String, Object> andamento = automacaoJob.andamento();
+        Object unidadeEtapa = andamento == null ? null : andamento.get("unidade");
+        boolean daUnidade = andamento != null && (unidadeEtapa == null || alvo == null || alvo.isBlank()
+                || alvo.equalsIgnoreCase(String.valueOf(unidadeEtapa).trim()));
+        r.put("andamento", daUnidade ? andamento : null);
         return r;
     }
 
+    // Sempre a unidade logada (do token), nunca uma vinda da tela: o robo manual
+    // so mexe no faturamento de quem pediu.
     @jakarta.ws.rs.POST
     @Path("robo/executar")
     public Map<String, Object> executarRobo() {
-        user();
-        automacaoJob.pedirExecucao();
-        return Map.of("agendado", true);
+        AuthenticatedUser u = user();
+        String unidade = u == null ? null : u.unidade();
+        if (unidade == null || unidade.isBlank()) {
+            throw new jakarta.ws.rs.BadRequestException("Unidade do usuário não identificada.");
+        }
+        automacaoJob.pedirExecucao(unidade);
+        return Map.of("agendado", true, "unidade", unidade);
     }
 
     @Inject
