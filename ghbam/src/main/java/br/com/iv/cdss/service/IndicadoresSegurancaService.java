@@ -120,6 +120,7 @@ public class IndicadoresSegurancaService {
         long overridesPrescricao = 0;
         long cienciasCritico = 0;
         long reconciliacoes = 0;
+        long cienciasRespostaRapida = 0;
         List<Map<String, Object>> principais = new ArrayList<>();
         for (Object[] l : linhas) {
             String modulo = (String) l[0];
@@ -129,6 +130,9 @@ public class IndicadoresSegurancaService {
                 cienciasCritico += qtd;
             } else if (ReconciliacaoMedicamentosService.MODULO.equals(modulo)) {
                 reconciliacoes += qtd;
+            } else if (RespostaRapidaService.MODULO.equals(modulo)) {
+                // Ciencia do NEWS2 nao e override de prescricao (cada afericao tem codigo proprio).
+                cienciasRespostaRapida += qtd;
             } else {
                 overridesPrescricao += qtd;
                 if (principais.size() < 5) {
@@ -141,6 +145,7 @@ public class IndicadoresSegurancaService {
         m.put("principaisAlertasSobrepostos", principais);
         m.put("cienciasValorCritico", cienciasCritico);
         m.put("decisoesReconciliacao", reconciliacoes);
+        m.put("cienciasRespostaRapida", cienciasRespostaRapida);
         return m;
     }
 

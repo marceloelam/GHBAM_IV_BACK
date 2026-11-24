@@ -215,9 +215,15 @@ public class AssinaturaPendenciaService implements Serializable {
     private boolean pertenceAoUsuario(Map<String, Object> item, AuthenticatedUser user) {
         String autorRegistro = norm(item.get("autorRegistro"));
         String autorNome = norm(item.get("autorNome"));
-        return (!safe(user.crm()).isBlank() && autorRegistro.equals(norm(user.crm())))
-                || (!safe(user.corem()).isBlank() && autorRegistro.equals(norm(user.corem())))
-                || (!safe(user.nome()).isBlank() && autorNome.equals(norm(user.nome())));
+        // Compara apos normalizar: registro "-" ou "0" vira vazio e nao pode casar
+        // com documentos gravados sem registro (ex.: evolucao multidisciplinar).
+        return (registroValido(autorRegistro) && autorRegistro.equals(norm(user.crm())))
+                || (registroValido(autorRegistro) && autorRegistro.equals(norm(user.corem())))
+                || (!autorNome.isEmpty() && autorNome.equals(norm(user.nome())));
+    }
+
+    private boolean registroValido(String registroNormalizado) {
+        return !registroNormalizado.isEmpty() && !registroNormalizado.matches("0+");
     }
 
     private List<Map<String, Object>> consolidarPorProfissional(List<Map<String, Object>> pendencias) {

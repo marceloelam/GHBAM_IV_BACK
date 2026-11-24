@@ -185,6 +185,7 @@ public class DeterioracaoNews2Service {
 
         Map<String, Object> r = new LinkedHashMap<>();
         LocalDateTime quando = dataHora(a.data(), a.hora());
+        r.put("idAfericao", a.id());
         r.put("aferidoEm", quando != null ? quando.toString() : (a.data() + " " + a.hora()).trim());
         if (quando != null) {
             long horas = Duration.between(quando, agora).toHours();

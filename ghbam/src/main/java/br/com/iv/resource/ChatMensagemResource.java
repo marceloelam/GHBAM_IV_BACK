@@ -95,7 +95,7 @@ public class ChatMensagemResource {
             mensagens = chatMensagemRepository.listarSala(unidadeNormalizada, safeOrDefault(sala, "geral"), desde, LIMITE_MENSAGENS);
         }
 
-        return Response.ok(ordenarVisiveis(mensagens, usuarioMatricula)).build();
+        return Response.ok(ordenarVisiveis(semAlertaVigilanciaSeNaoCabe(mensagens), usuarioMatricula)).build();
     }
 
     /** Para o aviso em qualquer tela: privadas recebidas + urgentes da sala sem ciência (exceto as minhas). */
@@ -112,7 +112,26 @@ public class ChatMensagemResource {
                     .filter(m -> !usuarioMatricula.equals(m.getRemetenteMatricula()))
                     .forEach(lista::add);
         }
-        return Response.ok(ordenarVisiveis(lista, usuarioMatricula)).build();
+        return Response.ok(ordenarVisiveis(semAlertaVigilanciaSeNaoCabe(lista), usuarioMatricula)).build();
+    }
+
+    /** Setores que, mesmo junto com recepcao/triagem, continuam recebendo o alerta epidemiologico. */
+    private static final List<String> SETORES_ALERTA_VIGILANCIA =
+            List.of("kmedico", "kenfermagem", "kadm", "pvigilanciaepidemiologica", "pccih");
+
+    /**
+     * Alerta epidemiologico automatico nao aparece para quem e so da recepcao e/ou triagem
+     * (decisao Marcelo 24/11/2026). Quem tambem e de medico, enfermagem, adm, vigilancia ou CCIH continua vendo.
+     */
+    private List<ChatMensagem> semAlertaVigilanciaSeNaoCabe(List<ChatMensagem> mensagens) {
+        AuthenticatedUser user = usuarioDaSessao();
+        if (user == null || mensagens == null || mensagens.isEmpty()) return mensagens;
+        boolean recepcaoOuTriagem = Boolean.TRUE.equals(user.permissions().get("krecepcao"))
+                || Boolean.TRUE.equals(user.permissions().get("ktriagem"));
+        if (!recepcaoOuTriagem || user.hasAnyPermission(SETORES_ALERTA_VIGILANCIA)) return mensagens;
+        return mensagens.stream()
+                .filter(m -> !br.com.iv.scheduler.VigilanciaAlertaAutomaticoJob.REMETENTE.equals(m.getRemetenteMatricula()))
+                .toList();
     }
 
     /** Quem está conectado ao tempo real na unidade da sessão (presença que não some com a aba em segundo plano). */

@@ -69,6 +69,9 @@ public class CdssResource {
     @Inject
     br.com.iv.cdss.service.CdssRegraDoseService regraDoseService;
 
+    @Inject
+    br.com.iv.cdss.service.RespostaRapidaService respostaRapidaService;
+
     @POST
     @Path("prescricao/avaliar")
     public Response avaliarPrescricao(CdssAvaliacaoPrescricaoRequest request) {
@@ -335,6 +338,42 @@ public class CdssResource {
     public Response restaurarRegraDose(Map<String, Object> corpo, @Context ContainerRequestContext context) {
         return executar(() -> Response.ok(regraDoseService.restaurar(corpo == null ? Map.of() : corpo,
                 usuarioDaSessao(context))).build());
+    }
+
+    /** Time de Resposta Rapida: alertas de NEWS2 medio/alto dos internados da unidade da sessao. */
+    @GET
+    @Path("resposta-rapida")
+    public Response respostaRapida(@Context ContainerRequestContext context) {
+        return executar(() -> {
+            AuthenticatedUser u = usuarioDaSessao(context);
+            return Response.ok(respostaRapidaService.alertas(u == null ? null : u.unidade())).build();
+        });
+    }
+
+    @POST
+    @Path("resposta-rapida/ciencia")
+    public Response cienciaRespostaRapida(Map<String, Object> corpo, @Context ContainerRequestContext context) {
+        return executar(() -> Response.ok(respostaRapidaService.registrarCiencia(corpo, usuarioDaSessao(context))).build());
+    }
+
+    /** Ciencias de NEWS2 do dia (impressao do plantao; mesma permissao do painel do plantao). */
+    @GET
+    @Path("plantao/ciencias-news2")
+    public Response cienciasNews2DoDia(@jakarta.ws.rs.QueryParam("data") String data, @Context ContainerRequestContext context) {
+        return executar(() -> Response.ok(respostaRapidaService.cienciasDoDia(data, usuarioDaSessao(context))).build());
+    }
+
+    /** Aviso ligado/desligado pelo proprio profissional (gravado por matricula). */
+    @GET
+    @Path("resposta-rapida/preferencia")
+    public Response preferenciaRespostaRapida(@Context ContainerRequestContext context) {
+        return executar(() -> Response.ok(respostaRapidaService.preferencia(usuarioDaSessao(context))).build());
+    }
+
+    @jakarta.ws.rs.PUT
+    @Path("resposta-rapida/preferencia")
+    public Response salvarPreferenciaRespostaRapida(Map<String, Object> corpo, @Context ContainerRequestContext context) {
+        return executar(() -> Response.ok(respostaRapidaService.salvarPreferencia(corpo, usuarioDaSessao(context))).build());
     }
 
     private Response executar(java.util.function.Supplier<Response> acao) {

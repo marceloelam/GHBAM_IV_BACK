@@ -28,6 +28,11 @@ class FluxoPacientesServiceTest {
         assertEquals("EM_ESPERA", SituacaoPacienteService.classificar(false, false, false, "-", false, true, true));
         assertEquals("AGUARDANDO_MEDICO", SituacaoPacienteService.classificar(false, false, false, "-", false, false, true));
         assertEquals("AGUARDANDO_CLASSIFICACAO", SituacaoPacienteService.classificar(false, false, false, null, false, false, false));
+        // Recepcao grava cor=1/AZUL; so avaliado=1 conta como classificado em setor que tria.
+        java.util.Set<String> triam = java.util.Set.of("CLINICA MEDICA");
+        assertEquals(false, SituacaoPacienteService.classificado(0, "CLINICA MEDICA", triam));
+        assertEquals(true, SituacaoPacienteService.classificado(1, "CLINICA MEDICA", triam));
+        assertEquals(true, SituacaoPacienteService.classificado(0, "ORTOPEDIA", triam));
     }
 
     @Test

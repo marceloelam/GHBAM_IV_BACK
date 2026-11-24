@@ -7,15 +7,18 @@ import br.com.iv.entity.PedidoMedico2;
 import br.com.iv.entity.Tratamento;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import jakarta.persistence.EntityManager;
 import jakarta.transaction.Transactional;
 import java.text.SimpleDateFormat;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -31,6 +34,9 @@ public class SituacaoPacienteService {
 
     @Inject
     BamService bamService;
+
+    @Inject
+    EntityManager em;
 
     @Transactional
     public Map<String, Object> situacao(int idpaciente, String unidade) {
@@ -51,7 +57,8 @@ public class SituacaoPacienteService {
 
         List<Map<String, Object>> etapas = new ArrayList<>();
         etapa(etapas, "Chegada (BAM nº " + bam.getIdbam() + ")", data(bam.getData()), bam.getHora());
-        boolean classificado = a != null && (texto(a.getRisco()) != null || a.getCor() > 0);
+        String setorBam = bam.getRegistro() == null ? null : bam.getRegistro().getSetor();
+        boolean classificado = a != null && classificado(a.getAvaliado(), setorBam, setoresQueTriam(em, unidade));
         if (classificado) {
             etapa(etapas, "Classificação de risco" + (texto(a.getRisco()) == null ? "" : ": " + a.getRisco()), texto(a.getData()), texto(a.getHora()));
         }
@@ -119,6 +126,27 @@ public class SituacaoPacienteService {
         r.put("alerta", alerta);
         r.put("etapas", etapas);
         r.put("pendencias", pendencias);
+        return r;
+    }
+
+    /**
+     * Passou pela classificacao de risco? A recepcao ja grava cor=1/risco=AZUL ao abrir o BAM,
+     * entao cor/risco nao servem: vale avaliacao.avaliado, como na fila da triagem. Setor que
+     * nao tria (setoresunidade.triar=false) vai direto para o medico.
+     */
+    static boolean classificado(int avaliado, String setor, Set<String> setoresQueTriam) {
+        return avaliado == 1 || setor == null || !setoresQueTriam.contains(setor.trim());
+    }
+
+    /** Setores da unidade que passam pela triagem (mesma subconsulta da fila do medico). */
+    static Set<String> setoresQueTriam(EntityManager em, String unidade) {
+        Set<String> r = new HashSet<>();
+        @SuppressWarnings("unchecked")
+        List<Object> rows = em.createNativeQuery(
+                "select distinct setor from setoresunidade where triar = true and siglaunidade = :unidade")
+                .setParameter("unidade", unidade)
+                .getResultList();
+        for (Object s : rows) if (s != null) r.add(s.toString().trim());
         return r;
     }
 

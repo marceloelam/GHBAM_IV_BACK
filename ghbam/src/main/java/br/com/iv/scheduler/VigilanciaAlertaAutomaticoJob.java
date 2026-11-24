@@ -26,7 +26,8 @@ import jakarta.ws.rs.core.Response;
 public class VigilanciaAlertaAutomaticoJob {
 
     private static final Logger LOG = Logger.getLogger(VigilanciaAlertaAutomaticoJob.class);
-    private static final String REMETENTE = "SISTEMA-VIGILANCIA";
+    /** Remetente dos avisos automaticos; o chat usa para esconder o alerta de quem e so da recepcao/triagem. */
+    public static final String REMETENTE = "SISTEMA-VIGILANCIA";
 
     @ConfigProperty(name = "ghbam.vigilancia.alerta-automatico.enabled", defaultValue = "false")
     boolean ativo;

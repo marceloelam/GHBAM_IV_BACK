@@ -17,6 +17,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
@@ -58,7 +59,7 @@ public class FluxoPacientesService {
         @SuppressWarnings("unchecked")
         List<Object[]> linhas = em.createQuery(
                 "select b.idbam, b.data, b.hora, b.cor, b.ematendimento, a.cor, a.risco, a.data, a.hora, a.esperando, "
-                        + "t.tratado, t.tipo_alta, t.destino, t.data, t.hora, r.setor, r.atendidopor, p.idpaciente, p.nome, p.idade, p.sexo, p.nascimento "
+                        + "t.tratado, t.tipo_alta, t.destino, t.data, t.hora, r.setor, r.atendidopor, p.idpaciente, p.nome, p.idade, p.sexo, p.nascimento, a.avaliado "
                         + "from Bam b join b.avaliacao a join b.tratamento t join b.registro r join b.paciente p "
                         // Quem ocupa leito ou saiu dele hoje entra mesmo tendo chegado ha mais tempo que a janela.
                         + "where b.unidade = ?1 and ((b.data >= ?2 and r.eletivo = false) or b.idbam in "
@@ -72,6 +73,7 @@ public class FluxoPacientesService {
         for (Object[] l : linhas) ids.add((Integer) l[0]);
         Map<Integer, Object[]> internacoes = internacoes(ids);
         Map<Integer, Long> exames = examesPendentes(ids);
+        Set<String> setoresQueTriam = SituacaoPacienteService.setoresQueTriam(em, unidade);
 
         List<Map<String, Object>> pacientes = new ArrayList<>();
         for (Object[] l : linhas) {
@@ -80,7 +82,9 @@ public class FluxoPacientesService {
             int cor = numero(l[3]) > 0 ? numero(l[3]) : numero(l[5]);
             String risco = texto((String) l[6]);
             if (cor <= 0) cor = corDoRisco(risco);
-            boolean classificado = risco != null || cor > 0;
+            // A recepcao grava cor=1/AZUL ao abrir o BAM: sem triagem, o cartao nao pode mostrar "Azul".
+            boolean classificado = SituacaoPacienteService.classificado(numero(l[22]), (String) l[15], setoresQueTriam);
+            if (!classificado) cor = 0;
             Object[] ni = internacoes.get(idbam);
             boolean temInternacao = ni != null;
             boolean internacaoComAlta = ni != null && Boolean.TRUE.equals(ni[1]);

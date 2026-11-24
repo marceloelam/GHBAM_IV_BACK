@@ -53,6 +53,20 @@ class GeocodificacaoPacienteServiceTest {
 	}
 
 	@Test
+	void bairrosDoIbgeValemParaQualquerEstadoEJuntamComATabelaDoRj() {
+		// Outro estado: lista e coordenada do bairro vem do Censo 2022.
+		assertTrue(GeocodificacaoPacienteService.listarBairros("MG", "Belo Horizonte").contains("SAVASSI"));
+		assertEquals("bairro", GeocodificacaoPacienteService.coordenadaLocal("Savassi", "BELO HORIZONTE", "MG").precisao());
+		// RJ: IBGE + tabela local, sem repetir; bairro so do IBGE ganha coordenada.
+		java.util.List<String> rio = GeocodificacaoPacienteService.listarBairros("RJ", "Rio de Janeiro");
+		assertEquals(1, rio.stream().filter(b -> b.equals("CIDADE DE DEUS")).count());
+		assertTrue(rio.contains("BANGU"));
+		assertEquals("bairro", GeocodificacaoPacienteService.coordenadaLocal("CIDADE DE DEUS", "RIO DE JANEIRO", "RJ").precisao());
+		// Municipio sem bairros no IBGE nem na tabela: lista vazia = digitacao livre.
+		assertTrue(GeocodificacaoPacienteService.listarBairros("SP", "Sao Paulo").isEmpty());
+	}
+
+	@Test
 	void outroEstadoUsaASedeDoMunicipioPelaSiglaOuNome() {
 		GeocodificacaoPacienteService.Resultado sp = GeocodificacaoPacienteService.coordenadaLocal("SE", "São Paulo", "SP");
 		assertEquals("municipio", sp.precisao());

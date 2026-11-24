@@ -87,6 +87,7 @@ public class PlantaoEnfermagemService {
         Map<Integer, List<Map<String, Object>>> dispositivos = dispositivoService == null
                 ? Map.of() : dispositivoService.ativosPorBam(bams);
         Map<Integer, Map<String, Object>> news2 = news2PorBam(bams);
+        Map<Integer, Map<String, Object>> cienciasNews2 = RespostaRapidaService.ultimasCiencias(bams, LocalDateTime.now());
 
         List<Map<String, Object>> pacientes = new ArrayList<>();
         for (Object[] l : linhas) {
@@ -103,6 +104,7 @@ public class PlantaoEnfermagemService {
             p.put("ultimaPassagem", passagens.get(idbam));
             p.put("dispositivos", dispositivos.getOrDefault(idbam, List.of()));
             p.put("news2", news2.get(idbam));
+            p.put("cienciaNews2", cienciasNews2.get(idbam));
             try {
                 p.put("alergias", alergias(idpaciente));
                 p.put("criticosPendentes", resultadoCriticoService.listarPorBam(idbam).stream()

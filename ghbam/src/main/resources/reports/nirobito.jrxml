@@ -1,17 +1,23 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Created with Jaspersoft Studio version 6.21.5.final using JasperReports Library version 6.21.5-74d586df47b25dbd05bd0957999819196e59934a  -->
-<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd" name="internados" pageWidth="842" pageHeight="595" orientation="Landscape" columnWidth="802" leftMargin="20" rightMargin="20" topMargin="20" bottomMargin="20" uuid="f90ae1c5-b6cd-4c8c-a958-50b845e718d3">
-	<property name="com.jaspersoft.studio.data.sql.tables" value=""/>
-	<property name="com.jaspersoft.studio.unit." value="pixel"/>
-	<property name="com.jaspersoft.studio.unit.pageHeight" value="pixel"/>
-	<property name="com.jaspersoft.studio.unit.pageWidth" value="pixel"/>
-	<property name="com.jaspersoft.studio.unit.topMargin" value="pixel"/>
-	<property name="com.jaspersoft.studio.unit.bottomMargin" value="pixel"/>
-	<property name="com.jaspersoft.studio.unit.leftMargin" value="pixel"/>
-	<property name="com.jaspersoft.studio.unit.rightMargin" value="pixel"/>
-	<property name="com.jaspersoft.studio.unit.columnWidth" value="pixel"/>
-	<property name="com.jaspersoft.studio.unit.columnSpacing" value="pixel"/>
+<!-- Relatório NIR: óbitos no período (opção 5 de /base2/pesquisanir). -->
+<!-- O óbito pode ser registrado na alta do NIR (internacao.motivodaalta) ou na alta do censo -->
+<!-- (novointernado.motivosaida), que não atualiza a internacao. As duas fontes entram, sem duplicar o BAM. -->
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd" name="nirobito" pageWidth="842" pageHeight="595" orientation="Landscape" whenNoDataType="AllSectionsNoDetail" columnWidth="802" leftMargin="20" rightMargin="20" topMargin="20" bottomMargin="16" uuid="f90ae1c5-b6cd-4c8c-a958-50b845e718d3">
 	<property name="com.jaspersoft.studio.data.defaultdataadapter" value="conn"/>
+	<style name="Base" isDefault="true" fontName="SansSerif" fontSize="8" forecolor="#0F172A"/>
+	<style name="Zebra" mode="Transparent">
+		<conditionalStyle>
+			<conditionExpression><![CDATA[$V{REPORT_COUNT} % 2 == 0]]></conditionExpression>
+			<style mode="Opaque" backcolor="#F1F5F9"/>
+		</conditionalStyle>
+	</style>
+	<style name="Cabecalho" mode="Opaque" backcolor="#0F766E" forecolor="#FFFFFF" fontSize="7" isBold="true" pdfFontName="Helvetica-Bold" vTextAlign="Middle">
+		<box leftPadding="4" rightPadding="4"/>
+	</style>
+	<style name="Celula" vTextAlign="Middle">
+		<box leftPadding="4" rightPadding="4"/>
+	</style>
+	<style name="Rotulo" fontSize="7" forecolor="#64748B"/>
 	<parameter name="datainicial" class="java.lang.String"/>
 	<parameter name="datafinal" class="java.lang.String"/>
 	<parameter name="logo" class="java.lang.String"/>
@@ -20,679 +26,396 @@
 	<parameter name="prefeitura" class="java.lang.String"/>
 	<parameter name="complemento" class="java.lang.String"/>
 	<queryString language="SQL">
-		<![CDATA[SELECT distinct on(p.nome) p.nome, *, cast(I.datasaida as date ) - cast(i.datainternacao as date) as diasInternados
-FROM  pacientes p, internacao i, bam b
-	WHERE
-	p.prontuario = i.prontuario 
-	and b.paciente_idpaciente = p.idpaciente and b.unidade =  $P{ssigla} 
-and  cast(i.motivodaalta as text)  like 'OBIT%'
-	and cast(i.datasaida as date) between  cast($P{datainicial} as date ) and  cast($P{datafinal}  as date )
- 	and cast(datasaida as date) is not null 
-	order by  p.nome asc, i.motivodaalta asc, i.datasaida asc]]>
+		<![CDATA[WITH obitos AS (
+	SELECT i.bam, i.iddopaciente AS idpaciente, i.prontuario AS prontuario_internacao, i.datainternacao, i.datasaida,
+		i.motivodaalta, i.origem, i.atendente, i.medicodeualta, i.cid
+	FROM internacao i
+	WHERE upper(i.unidade) = upper($P{ssigla})
+		AND upper(trim(i.motivodaalta)) LIKE 'OBIT%'
+		AND i.datasaida BETWEEN cast($P{datainicial} AS date) AND cast($P{datafinal} AS date)
+	UNION ALL
+	SELECT * FROM (
+		SELECT DISTINCT ON (cast(n.nbam AS text)) cast(n.nbam AS text), n.pacientes_idpaciente, n.prontuario,
+			coalesce(i.datainternacao, n.diainternacao), n.datadaacao, n.motivosaida,
+			i.origem, coalesce(nullif(trim(i.atendente), ''), n.quemdeualta), i.medicodeualta,
+			coalesce(nullif(trim(i.cid), ''), n.diagnostico)
+		FROM novointernado n
+		LEFT JOIN internacao i ON i.bam = cast(n.nbam AS text)
+		WHERE upper(n.unidade) = upper($P{ssigla})
+			AND upper(trim(n.motivosaida)) LIKE 'OBIT%'
+			AND n.datadaacao BETWEEN cast($P{datainicial} AS date) AND cast($P{datafinal} AS date)
+			AND NOT EXISTS (SELECT 1 FROM internacao i2 WHERE i2.bam = cast(n.nbam AS text)
+				AND upper(trim(i2.motivodaalta)) LIKE 'OBIT%')
+		ORDER BY cast(n.nbam AS text), n.datadaacao DESC, n.idninternado DESC
+	) censo
+	UNION ALL
+	SELECT cast(b.idbam AS text), b.paciente_idpaciente, NULL, b.data,
+		to_date(substr(t.data, 1, 10), 'YYYY/MM/DD'), 'OBITO NO PRONTO ATENDIMENTO',
+		'PRONTO ATENDIMENTO', NULL, t.medicoecrm, NULL
+	FROM tratamento t
+	JOIN bam b ON b.tratamento_idtratamento = t.idtratamento
+	WHERE upper(b.unidade) = upper($P{ssigla})
+		AND lower(trim(t.tipo_alta)) = 'obito'
+		AND t.data ~ '^\d{4}/\d{2}/\d{2}'
+		AND to_date(substr(t.data, 1, 10), 'YYYY/MM/DD') BETWEEN cast($P{datainicial} AS date) AND cast($P{datafinal} AS date)
+		AND NOT EXISTS (SELECT 1 FROM internacao i3 WHERE i3.bam = cast(b.idbam AS text)
+			AND upper(trim(i3.motivodaalta)) LIKE 'OBIT%')
+		AND NOT EXISTS (SELECT 1 FROM novointernado n3 WHERE cast(n3.nbam AS text) = cast(b.idbam AS text)
+			AND upper(trim(n3.motivosaida)) LIKE 'OBIT%')
+)
+SELECT o.bam, o.datainternacao, o.datasaida, o.motivodaalta, o.origem, o.atendente, o.medicodeualta, o.cid,
+	p.nome, p.telefone, p.endereco, p.bairro, p.numero,
+	coalesce(nullif(trim(p.prontuario), ''), o.prontuario_internacao) AS prontuario,
+	o.datasaida - o.datainternacao AS diasinternados,
+	coalesce(
+		date_part('year', age(o.datasaida, CASE
+			WHEN p.nascimento ~ '^(19|20)\d{2}[-/](0[1-9]|1[0-2])[-/](0[1-9]|[12]\d|3[01])'
+				THEN cast(substr(p.nascimento, 1, 4) || '-' || substr(p.nascimento, 6, 2) || '-01' AS date) + (cast(substr(p.nascimento, 9, 2) AS int) - 1)
+			WHEN p.nascimento ~ '^(0[1-9]|[12]\d|3[01])/(0[1-9]|1[0-2])/(19|20)\d{2}'
+				THEN cast(substr(p.nascimento, 7, 4) || '-' || substr(p.nascimento, 4, 2) || '-01' AS date) + (cast(substr(p.nascimento, 1, 2) AS int) - 1)
+		END))::int,
+		p.idade) AS idade
+FROM obitos o
+LEFT JOIN pacientes p ON p.idpaciente = o.idpaciente
+ORDER BY o.datasaida ASC, p.nome ASC]]>
 	</queryString>
-	<field name="nome" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="nome"/>
-		<property name="com.jaspersoft.studio.field.label" value="nome"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="idpaciente" class="java.lang.Integer">
-		<property name="com.jaspersoft.studio.field.name" value="idpaciente"/>
-		<property name="com.jaspersoft.studio.field.label" value="idpaciente"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="bairro" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="bairro"/>
-		<property name="com.jaspersoft.studio.field.label" value="bairro"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="cep" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="cep"/>
-		<property name="com.jaspersoft.studio.field.label" value="cep"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="cns" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="cns"/>
-		<property name="com.jaspersoft.studio.field.label" value="cns"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="cpf" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="cpf"/>
-		<property name="com.jaspersoft.studio.field.label" value="cpf"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="data" class="java.sql.Date">
-		<property name="com.jaspersoft.studio.field.name" value="data"/>
-		<property name="com.jaspersoft.studio.field.label" value="data"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="ecivil" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="ecivil"/>
-		<property name="com.jaspersoft.studio.field.label" value="ecivil"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="endereco" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="endereco"/>
-		<property name="com.jaspersoft.studio.field.label" value="endereco"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="estado" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="estado"/>
-		<property name="com.jaspersoft.studio.field.label" value="estado"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="etnia" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="etnia"/>
-		<property name="com.jaspersoft.studio.field.label" value="etnia"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="hora" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="hora"/>
-		<property name="com.jaspersoft.studio.field.label" value="hora"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="idade" class="java.lang.Integer">
-		<property name="com.jaspersoft.studio.field.name" value="idade"/>
-		<property name="com.jaspersoft.studio.field.label" value="idade"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="latitude" class="java.lang.Double">
-		<property name="com.jaspersoft.studio.field.name" value="latitude"/>
-		<property name="com.jaspersoft.studio.field.label" value="latitude"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="longitude" class="java.lang.Double">
-		<property name="com.jaspersoft.studio.field.name" value="longitude"/>
-		<property name="com.jaspersoft.studio.field.label" value="longitude"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="mae" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="mae"/>
-		<property name="com.jaspersoft.studio.field.label" value="mae"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="municipio" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="municipio"/>
-		<property name="com.jaspersoft.studio.field.label" value="municipio"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="nascimento" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="nascimento"/>
-		<property name="com.jaspersoft.studio.field.label" value="nascimento"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="naturalidade" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="naturalidade"/>
-		<property name="com.jaspersoft.studio.field.label" value="naturalidade"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="numero" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="numero"/>
-		<property name="com.jaspersoft.studio.field.label" value="numero"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="pai" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="pai"/>
-		<property name="com.jaspersoft.studio.field.label" value="pai"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="profissao" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="profissao"/>
-		<property name="com.jaspersoft.studio.field.label" value="profissao"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="prontuario" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="prontuario"/>
-		<property name="com.jaspersoft.studio.field.label" value="prontuario"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="rg" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="rg"/>
-		<property name="com.jaspersoft.studio.field.label" value="rg"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="sangue" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="sangue"/>
-		<property name="com.jaspersoft.studio.field.label" value="sangue"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="sexo" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="sexo"/>
-		<property name="com.jaspersoft.studio.field.label" value="sexo"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="telefone" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="telefone"/>
-		<property name="com.jaspersoft.studio.field.label" value="telefone"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="sic" class="java.lang.Boolean">
-		<property name="com.jaspersoft.studio.field.name" value="sic"/>
-		<property name="com.jaspersoft.studio.field.label" value="sic"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="pacienteespecial" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="pacienteespecial"/>
-		<property name="com.jaspersoft.studio.field.label" value="pacienteespecial"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="tempcod" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="tempcod"/>
-		<property name="com.jaspersoft.studio.field.label" value="tempcod"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="pacientes"/>
-	</field>
-	<field name="idninternado" class="java.lang.Integer">
-		<property name="com.jaspersoft.studio.field.name" value="idninternado"/>
-		<property name="com.jaspersoft.studio.field.label" value="idninternado"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="internacao"/>
-	</field>
-	<field name="atendente" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="atendente"/>
-		<property name="com.jaspersoft.studio.field.label" value="atendente"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="internacao"/>
-	</field>
-	<field name="bam" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="bam"/>
-		<property name="com.jaspersoft.studio.field.label" value="bam"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="internacao"/>
-	</field>
-	<field name="cid" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="cid"/>
-		<property name="com.jaspersoft.studio.field.label" value="cid"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="internacao"/>
-	</field>
-	<field name="datainternacao" class="java.sql.Date">
-		<property name="com.jaspersoft.studio.field.name" value="datainternacao"/>
-		<property name="com.jaspersoft.studio.field.label" value="datainternacao"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="internacao"/>
-	</field>
-	<field name="datasaida" class="java.sql.Date">
-		<property name="com.jaspersoft.studio.field.name" value="datasaida"/>
-		<property name="com.jaspersoft.studio.field.label" value="datasaida"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="internacao"/>
-	</field>
-	<field name="iddopaciente" class="java.lang.Integer">
-		<property name="com.jaspersoft.studio.field.name" value="iddopaciente"/>
-		<property name="com.jaspersoft.studio.field.label" value="iddopaciente"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="internacao"/>
-	</field>
-	<field name="local" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="local"/>
-		<property name="com.jaspersoft.studio.field.label" value="local"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="internacao"/>
-	</field>
-	<field name="medicodeualta" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="medicodeualta"/>
-		<property name="com.jaspersoft.studio.field.label" value="medicodeualta"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="internacao"/>
-	</field>
-	<field name="medicoqueinternou" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="medicoqueinternou"/>
-		<property name="com.jaspersoft.studio.field.label" value="medicoqueinternou"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="internacao"/>
-	</field>
-	<field name="motivodaalta" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="motivodaalta"/>
-		<property name="com.jaspersoft.studio.field.label" value="motivodaalta"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="internacao"/>
-	</field>
-	<field name="ndocumento" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="ndocumento"/>
-		<property name="com.jaspersoft.studio.field.label" value="ndocumento"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="internacao"/>
-	</field>
-	<field name="obs" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="obs"/>
-		<property name="com.jaspersoft.studio.field.label" value="obs"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="internacao"/>
-	</field>
-	<field name="origem" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="origem"/>
-		<property name="com.jaspersoft.studio.field.label" value="origem"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="internacao"/>
-	</field>
-	<field name="procedencia" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="procedencia"/>
-		<property name="com.jaspersoft.studio.field.label" value="procedencia"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="internacao"/>
-	</field>
-	<field name="tpdocumento" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="tpdocumento"/>
-		<property name="com.jaspersoft.studio.field.label" value="tpdocumento"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="internacao"/>
-	</field>
-	<field name="unidade" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="unidade"/>
-		<property name="com.jaspersoft.studio.field.label" value="unidade"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="internacao"/>
-	</field>
-	<field name="idbam" class="java.lang.Integer">
-		<property name="com.jaspersoft.studio.field.name" value="idbam"/>
-		<property name="com.jaspersoft.studio.field.label" value="idbam"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="bam"/>
-	</field>
-	<field name="controle" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="controle"/>
-		<property name="com.jaspersoft.studio.field.label" value="controle"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="bam"/>
-	</field>
-	<field name="cor" class="java.lang.Integer">
-		<property name="com.jaspersoft.studio.field.name" value="cor"/>
-		<property name="com.jaspersoft.studio.field.label" value="cor"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="bam"/>
-	</field>
-	<field name="daralta" class="java.lang.Boolean">
-		<property name="com.jaspersoft.studio.field.name" value="daralta"/>
-		<property name="com.jaspersoft.studio.field.label" value="daralta"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="bam"/>
-	</field>
-	<field name="datadaalta" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="datadaalta"/>
-		<property name="com.jaspersoft.studio.field.label" value="datadaalta"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="bam"/>
-	</field>
-	<field name="ematendimento" class="java.lang.Boolean">
-		<property name="com.jaspersoft.studio.field.name" value="ematendimento"/>
-		<property name="com.jaspersoft.studio.field.label" value="ematendimento"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="bam"/>
-	</field>
-	<field name="internar" class="java.lang.Boolean">
-		<property name="com.jaspersoft.studio.field.name" value="internar"/>
-		<property name="com.jaspersoft.studio.field.label" value="internar"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="bam"/>
-	</field>
-	<field name="natendente" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="natendente"/>
-		<property name="com.jaspersoft.studio.field.label" value="natendente"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="bam"/>
-	</field>
-	<field name="printtriagem" class="java.lang.Integer">
-		<property name="com.jaspersoft.studio.field.name" value="printtriagem"/>
-		<property name="com.jaspersoft.studio.field.label" value="printtriagem"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="bam"/>
-	</field>
-	<field name="receita" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="receita"/>
-		<property name="com.jaspersoft.studio.field.label" value="receita"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="bam"/>
-	</field>
-	<field name="avaliacao_idavaliacao" class="java.lang.Integer">
-		<property name="com.jaspersoft.studio.field.name" value="avaliacao_idavaliacao"/>
-		<property name="com.jaspersoft.studio.field.label" value="avaliacao_idavaliacao"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="bam"/>
-	</field>
-	<field name="paciente_idpaciente" class="java.lang.Integer">
-		<property name="com.jaspersoft.studio.field.name" value="paciente_idpaciente"/>
-		<property name="com.jaspersoft.studio.field.label" value="paciente_idpaciente"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="bam"/>
-	</field>
-	<field name="prontuario_idprontuario" class="java.lang.Integer">
-		<property name="com.jaspersoft.studio.field.name" value="prontuario_idprontuario"/>
-		<property name="com.jaspersoft.studio.field.label" value="prontuario_idprontuario"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="bam"/>
-	</field>
-	<field name="registro_idregistro" class="java.lang.Integer">
-		<property name="com.jaspersoft.studio.field.name" value="registro_idregistro"/>
-		<property name="com.jaspersoft.studio.field.label" value="registro_idregistro"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="bam"/>
-	</field>
-	<field name="servidor_idservidor" class="java.lang.Integer">
-		<property name="com.jaspersoft.studio.field.name" value="servidor_idservidor"/>
-		<property name="com.jaspersoft.studio.field.label" value="servidor_idservidor"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="bam"/>
-	</field>
-	<field name="tratamento_idtratamento" class="java.lang.Integer">
-		<property name="com.jaspersoft.studio.field.name" value="tratamento_idtratamento"/>
-		<property name="com.jaspersoft.studio.field.label" value="tratamento_idtratamento"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="bam"/>
-	</field>
-	<field name="prioridade" class="java.lang.Integer">
-		<property name="com.jaspersoft.studio.field.name" value="prioridade"/>
-		<property name="com.jaspersoft.studio.field.label" value="prioridade"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="bam"/>
-	</field>
-	<field name="comentariotranferencia" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="comentariotranferencia"/>
-		<property name="com.jaspersoft.studio.field.label" value="comentariotranferencia"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="bam"/>
-	</field>
-	<field name="transferido" class="java.lang.Boolean">
-		<property name="com.jaspersoft.studio.field.name" value="transferido"/>
-		<property name="com.jaspersoft.studio.field.label" value="transferido"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="bam"/>
-	</field>
-	<field name="transorigem" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="transorigem"/>
-		<property name="com.jaspersoft.studio.field.label" value="transorigem"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="bam"/>
-	</field>
-	<field name="diasinternados" class="java.lang.Integer">
-		<property name="com.jaspersoft.studio.field.name" value="diasinternados"/>
-		<property name="com.jaspersoft.studio.field.label" value="diasinternados"/>
-	</field>
-	<variable name="dias" class="java.lang.String">
-		<variableExpression><![CDATA[new Date()]]></variableExpression>
+	<field name="bam" class="java.lang.String"/>
+	<field name="datainternacao" class="java.sql.Date"/>
+	<field name="datasaida" class="java.sql.Date"/>
+	<field name="motivodaalta" class="java.lang.String"/>
+	<field name="origem" class="java.lang.String"/>
+	<field name="atendente" class="java.lang.String"/>
+	<field name="medicodeualta" class="java.lang.String"/>
+	<field name="cid" class="java.lang.String"/>
+	<field name="nome" class="java.lang.String"/>
+	<field name="telefone" class="java.lang.String"/>
+	<field name="endereco" class="java.lang.String"/>
+	<field name="bairro" class="java.lang.String"/>
+	<field name="numero" class="java.lang.String"/>
+	<field name="prontuario" class="java.lang.String"/>
+	<field name="diasinternados" class="java.lang.Integer"/>
+	<field name="idade" class="java.lang.Integer"/>
+	<variable name="totalObitos" class="java.lang.Integer" calculation="Count">
+		<variableExpression><![CDATA[$F{bam}]]></variableExpression>
 	</variable>
-	<variable name="nome1" class="java.lang.Integer" resetType="Group" resetGroup="Group1" calculation="Count">
-		<variableExpression><![CDATA[$F{nome}]]></variableExpression>
+	<variable name="mediaDias" class="java.lang.Double" calculation="Average">
+		<variableExpression><![CDATA[$F{diasinternados} == null ? null : Double.valueOf($F{diasinternados}.doubleValue())]]></variableExpression>
 	</variable>
-	<variable name="nome2" class="java.lang.Integer" calculation="Count">
-		<variableExpression><![CDATA[$F{nome}]]></variableExpression>
+	<variable name="mediaIdade" class="java.lang.Double" calculation="Average">
+		<variableExpression><![CDATA[$F{idade} == null ? null : Double.valueOf($F{idade}.doubleValue())]]></variableExpression>
 	</variable>
-	<variable name="dataAtual" class="java.util.Date">
-		<variableExpression><![CDATA[new Date()]]></variableExpression>
+	<variable name="mesmoDia" class="java.lang.Integer" calculation="Sum">
+		<variableExpression><![CDATA[$F{diasinternados} != null && $F{diasinternados}.intValue() <= 0 ? Integer.valueOf(1) : Integer.valueOf(0)]]></variableExpression>
+		<initialValueExpression><![CDATA[Integer.valueOf(0)]]></initialValueExpression>
 	</variable>
-	<group name="Group1">
-		<groupExpression><![CDATA[$F{motivodaalta}]]></groupExpression>
-		<groupHeader>
-			<band height="19">
-				<textField>
-					<reportElement x="2" y="1" width="273" height="16" uuid="965f6fda-d2bc-4c16-8722-5bd725b2ebbd"/>
-					<textElement verticalAlignment="Middle">
-						<font isBold="true"/>
-					</textElement>
-					<textFieldExpression><![CDATA[$F{motivodaalta}]]></textFieldExpression>
-				</textField>
-			</band>
-		</groupHeader>
-		<groupFooter>
-			<band height="20">
-				<textField>
-					<reportElement x="562" y="3" width="221" height="15" uuid="1bc69e7a-acfe-47c0-93a5-7a853d391e5e">
-						<property name="com.jaspersoft.studio.unit.height" value="px"/>
-					</reportElement>
-					<textElement textAlignment="Right"/>
-					<textFieldExpression><![CDATA["Total  de pacientes : " + $V{nome1}]]></textFieldExpression>
-				</textField>
-			</band>
-		</groupFooter>
-	</group>
 	<background>
 		<band splitType="Stretch"/>
 	</background>
 	<title>
-		<band height="99" splitType="Stretch">
+		<band height="122" splitType="Stretch">
+			<image hAlign="Center" vAlign="Middle" onErrorType="Blank">
+				<reportElement x="0" y="0" width="110" height="56"/>
+				<imageExpression><![CDATA[$P{logo} == null || $P{logo}.isEmpty() ? null : new java.io.ByteArrayInputStream(org.apache.commons.codec.binary.Base64.decodeBase64($P{logo}.getBytes()))]]></imageExpression>
+			</image>
 			<staticText>
-				<reportElement x="7" y="58" width="779" height="13" uuid="6bbce828-6635-4596-91f3-b91edacee8ef"/>
-				<textElement textAlignment="Center" verticalAlignment="Middle">
-					<font size="10" isBold="true"/>
-				</textElement>
-				<text><![CDATA[SAÍDA - TEMPO DE INTERNAÇÃO]]></text>
+				<reportElement style="Rotulo" x="122" y="2" width="380" height="12"/>
+				<text><![CDATA[Estado do Rio de Janeiro]]></text>
 			</staticText>
-			<textField pattern="dd/MM/yyyy  &apos; - &apos;  HH:mm">
-				<reportElement x="630" y="75" width="171" height="15" uuid="6b038807-8b24-45a1-ae71-b4d86d0a3ce2">
-					<property name="com.jaspersoft.studio.unit.height" value="px"/>
-				</reportElement>
-				<textElement textAlignment="Right" verticalAlignment="Middle">
-					<font size="8"/>
-				</textElement>
-				<textFieldExpression><![CDATA[new java.util.Date()]]></textFieldExpression>
-			</textField>
-			<staticText>
-				<reportElement x="303" y="79" width="50" height="14" uuid="60cecbcf-c71e-4e2a-8f56-a2834d6096bd">
-					<property name="com.jaspersoft.studio.unit.height" value="cm"/>
-				</reportElement>
-				<text><![CDATA[Período :]]></text>
-			</staticText>
-			<staticText>
-				<reportElement x="420" y="78" width="12" height="14" uuid="3561de39-7f9d-4cd3-b7d2-85e20bffd806">
-					<property name="com.jaspersoft.studio.unit.height" value="cm"/>
-				</reportElement>
-				<text><![CDATA[a]]></text>
-			</staticText>
-			<textField pattern="dd/MM/yyyy">
-				<reportElement x="350" y="79" width="72" height="14" uuid="1d5a7b35-a486-4caa-b50e-54672a2bbbe9">
-					<property name="com.jaspersoft.studio.unit.height" value="cm"/>
-				</reportElement>
-				<textFieldExpression><![CDATA[$P{datainicial}.substring(8,10) + "/" + $P{datainicial}.substring(5,7)+"/"+$P{datafinal}.substring(0,4)]]></textFieldExpression>
-			</textField>
-			<textField pattern="dd/MM/yyyy">
-				<reportElement x="435" y="78" width="72" height="14" uuid="0b39ec97-17e1-4163-a990-748c096777a0">
-					<property name="com.jaspersoft.studio.unit.height" value="cm"/>
-				</reportElement>
-				<textFieldExpression><![CDATA[$P{datafinal}.substring(8,10) + "/" + $P{datafinal}.substring(5,7)+"/"+$P{datafinal}.substring(0,4)]]></textFieldExpression>
-			</textField>
-			<textField>
-				<reportElement x="180" y="38" width="450" height="20" uuid="8a36af96-448b-4954-ab62-944a5f83bd44"/>
+			<textField isBlankWhenNull="true">
+				<reportElement x="122" y="15" width="380" height="15"/>
 				<textElement>
-					<font size="12" isBold="true"/>
-				</textElement>
-				<textFieldExpression><![CDATA[$P{hospital}]]></textFieldExpression>
-			</textField>
-			<textField>
-				<reportElement x="180" y="18" width="430" height="20" uuid="a4282d6d-6e83-47db-96e8-a2577f91b7ff"/>
-				<textElement>
-					<font size="12" isBold="true"/>
+					<font size="10" isBold="true" pdfFontName="Helvetica-Bold"/>
 				</textElement>
 				<textFieldExpression><![CDATA[$P{prefeitura}]]></textFieldExpression>
 			</textField>
-			<staticText>
-				<reportElement x="180" y="0" width="419" height="20" uuid="145173f6-8b90-4563-a079-673fc0a30257"/>
+			<textField isBlankWhenNull="true">
+				<reportElement x="122" y="31" width="380" height="18" forecolor="#0F766E"/>
 				<textElement>
-					<font size="12" isBold="true"/>
+					<font size="12" isBold="true" pdfFontName="Helvetica-Bold"/>
 				</textElement>
-				<text><![CDATA[Estado do Rio de Janeiro
-]]></text>
-			</staticText>
-			<image hAlign="Center" vAlign="Middle" onErrorType="Blank">
-				<reportElement stretchType="RelativeToTallestObject" x="1" y="3" width="149" height="68" uuid="7b3e7ea3-1114-462f-b128-1f2fadf7ecd2"/>
-				<imageExpression><![CDATA[new ByteArrayInputStream(org.apache.commons.codec.binary.Base64.decodeBase64($P{logo}.getBytes()))]]></imageExpression>
-			</image>
-		</band>
-	</title>
-	<detail>
-		<band height="75">
-			<textField pattern="dd/MM/yyyy">
-				<reportElement x="4" y="19" width="67" height="15" uuid="1d06eca9-efe9-4c8a-a223-d9956afeda25">
-					<property name="com.jaspersoft.studio.unit.height" value="px"/>
-				</reportElement>
-				<textElement textAlignment="Center" verticalAlignment="Middle">
-					<font size="8"/>
-				</textElement>
-				<textFieldExpression><![CDATA[$F{datasaida}]]></textFieldExpression>
-			</textField>
-			<textField>
-				<reportElement x="657" y="19" width="140" height="15" uuid="6178ed25-965f-419c-9a72-8d8294201f97">
-					<property name="com.jaspersoft.studio.unit.height" value="px"/>
-				</reportElement>
-				<textElement textAlignment="Center" verticalAlignment="Middle">
-					<font size="8"/>
-				</textElement>
-				<textFieldExpression><![CDATA[$F{medicodeualta}]]></textFieldExpression>
-			</textField>
-			<textField>
-				<reportElement x="73" y="19" width="277" height="15" uuid="289ffa8c-b5e2-40c6-b889-e12fe0755836">
-					<property name="com.jaspersoft.studio.unit.height" value="px"/>
-					<property name="com.jaspersoft.studio.unit.width" value="px"/>
-				</reportElement>
-				<textElement verticalAlignment="Middle">
-					<font size="8"/>
-				</textElement>
-				<textFieldExpression><![CDATA[$F{nome} + " ( " +$F{idade} +" anos )"]]></textFieldExpression>
+				<textFieldExpression><![CDATA[$P{hospital}]]></textFieldExpression>
 			</textField>
 			<staticText>
-				<reportElement x="7" y="36" width="57" height="15" uuid="15dc65f4-478b-4e24-ae9b-710aab484a22">
-					<property name="com.jaspersoft.studio.unit.height" value="px"/>
-				</reportElement>
-				<textElement textAlignment="Center" verticalAlignment="Middle">
-					<font size="10" isBold="true"/>
+				<reportElement x="502" y="0" width="300" height="20" forecolor="#0F766E"/>
+				<textElement textAlignment="Right">
+					<font size="15" isBold="true" pdfFontName="Helvetica-Bold"/>
 				</textElement>
-				<text><![CDATA[Prontuário]]></text>
-			</staticText>
-			<staticText>
-				<reportElement x="71" y="36" width="57" height="15" uuid="4b2dd235-b8f1-435b-863b-091724eedd42">
-					<property name="com.jaspersoft.studio.unit.height" value="px"/>
-				</reportElement>
-				<textElement textAlignment="Center" verticalAlignment="Middle">
-					<font size="10" isBold="true"/>
-				</textElement>
-				<text><![CDATA[BAM]]></text>
+				<text><![CDATA[Óbitos no período]]></text>
 			</staticText>
 			<textField>
-				<reportElement x="69" y="53" width="59" height="15" uuid="ec9d323f-4c32-4e57-8153-99031dc1bae8">
-					<property name="com.jaspersoft.studio.unit.height" value="px"/>
-				</reportElement>
-				<textElement textAlignment="Center" verticalAlignment="Middle">
-					<font size="8"/>
+				<reportElement x="502" y="22" width="300" height="13"/>
+				<textElement textAlignment="Right">
+					<font size="9"/>
 				</textElement>
-				<textFieldExpression><![CDATA[$F{bam}]]></textFieldExpression>
+				<textFieldExpression><![CDATA["Período: " + $P{datainicial}.substring(8,10) + "/" + $P{datainicial}.substring(5,7) + "/" + $P{datainicial}.substring(0,4)
++ " a " + $P{datafinal}.substring(8,10) + "/" + $P{datafinal}.substring(5,7) + "/" + $P{datafinal}.substring(0,4)]]></textFieldExpression>
 			</textField>
-			<textField>
-				<reportElement x="130" y="53" width="377" height="15" uuid="fd8b0088-725d-45cb-93d5-050aa33ddd5c">
-					<property name="com.jaspersoft.studio.unit.height" value="px"/>
-				</reportElement>
-				<textElement verticalAlignment="Middle">
-					<font size="8"/>
-				</textElement>
-				<textFieldExpression><![CDATA[$F{endereco} + ", " + $F{bairro}]]></textFieldExpression>
-			</textField>
-			<staticText>
-				<reportElement x="130" y="36" width="377" height="15" uuid="c580b9c7-3ac1-4278-9a64-7b922a113847">
-					<property name="com.jaspersoft.studio.unit.height" value="px"/>
-				</reportElement>
-				<textElement textAlignment="Center" verticalAlignment="Middle">
-					<font size="10" isBold="true"/>
-				</textElement>
-				<text><![CDATA[Endereço]]></text>
-			</staticText>
-			<textField>
-				<reportElement x="354" y="19" width="105" height="15" uuid="0cace1c6-08c8-4179-9980-fb28c58b94de">
-					<property name="com.jaspersoft.studio.unit.height" value="px"/>
-				</reportElement>
-				<textElement textAlignment="Center" verticalAlignment="Middle">
-					<font size="8"/>
-				</textElement>
-				<textFieldExpression><![CDATA[$F{origem}]]></textFieldExpression>
-			</textField>
-			<textField>
-				<reportElement x="462" y="19" width="193" height="15" uuid="ef793777-8aae-4d28-8534-010255bb5d19">
-					<property name="com.jaspersoft.studio.unit.height" value="px"/>
-				</reportElement>
-				<textElement textAlignment="Center" verticalAlignment="Middle">
-					<font size="8"/>
-				</textElement>
-				<textFieldExpression><![CDATA[$F{atendente}]]></textFieldExpression>
-			</textField>
-			<staticText>
-				<reportElement x="2" y="1" width="65" height="15" uuid="75fabb65-9b75-4d24-9390-4f208205e8b5">
-					<property name="com.jaspersoft.studio.unit.height" value="px"/>
-				</reportElement>
-				<textElement textAlignment="Center" verticalAlignment="Middle">
-					<font size="10" isBold="true"/>
-				</textElement>
-				<text><![CDATA[Data Saída]]></text>
-			</staticText>
-			<staticText>
-				<reportElement x="659" y="0" width="140" height="15" uuid="0be5a531-f054-412d-955a-2b7194faf48a">
-					<property name="com.jaspersoft.studio.unit.height" value="px"/>
-				</reportElement>
-				<textElement textAlignment="Center" verticalAlignment="Middle">
-					<font size="10" isBold="true"/>
-				</textElement>
-				<text><![CDATA[Médico que atestou]]></text>
-			</staticText>
-			<staticText>
-				<reportElement x="69" y="1" width="280" height="15" uuid="564f7f05-6583-46e2-8e85-26e0c9fb70e8">
-					<property name="com.jaspersoft.studio.unit.height" value="px"/>
-				</reportElement>
-				<textElement textAlignment="Center" verticalAlignment="Middle">
-					<font size="10" isBold="true"/>
-				</textElement>
-				<text><![CDATA[Paciente]]></text>
-			</staticText>
-			<staticText>
-				<reportElement x="459" y="1" width="195" height="15" uuid="dc76e3b4-e51f-415a-aeed-4577208fe7b9">
-					<property name="com.jaspersoft.studio.unit.height" value="px"/>
-				</reportElement>
-				<textElement textAlignment="Center" verticalAlignment="Middle">
-					<font size="10" isBold="true"/>
-				</textElement>
-				<text><![CDATA[Funcionário do NIR]]></text>
-			</staticText>
-			<staticText>
-				<reportElement x="352" y="1" width="107" height="15" uuid="b9b2ee5d-6428-4247-851c-34cb4d1e1676">
-					<property name="com.jaspersoft.studio.unit.height" value="px"/>
-				</reportElement>
-				<textElement textAlignment="Center" verticalAlignment="Middle">
-					<font size="10" isBold="true"/>
-				</textElement>
-				<text><![CDATA[Origem]]></text>
-			</staticText>
-			<staticText>
-				<reportElement x="510" y="36" width="80" height="15" uuid="c2cf2926-975d-4216-ac6a-3b63b66bfe8f">
-					<property name="com.jaspersoft.studio.unit.height" value="px"/>
-				</reportElement>
-				<textElement textAlignment="Center" verticalAlignment="Middle">
-					<font size="10" isBold="true"/>
-				</textElement>
-				<text><![CDATA[Data Entrada]]></text>
-			</staticText>
-			<staticText>
-				<reportElement x="590" y="36" width="64" height="15" uuid="ef8eaf47-2ba9-4915-9382-df39b08a1053">
-					<property name="com.jaspersoft.studio.unit.height" value="px"/>
-				</reportElement>
-				<textElement textAlignment="Center" verticalAlignment="Middle">
-					<font size="10" isBold="true"/>
-				</textElement>
-				<text><![CDATA[DHI]]></text>
-			</staticText>
-			<textField>
-				<reportElement x="591" y="55" width="65" height="11" uuid="d6dca773-1c5e-46b4-9c22-c227dbb407ac"/>
-				<textElement textAlignment="Center">
-					<font size="8"/>
-				</textElement>
-				<textFieldExpression><![CDATA[$F{diasinternados}]]></textFieldExpression>
-			</textField>
-			<textField pattern="dd/MM/yyyy">
-				<reportElement x="510" y="55" width="80" height="11" uuid="c1c3017b-ea95-4232-b62a-e0fb63b7a7ba"/>
-				<textElement textAlignment="Center">
-					<font size="8"/>
-				</textElement>
-				<textFieldExpression><![CDATA[$F{datainternacao}]]></textFieldExpression>
-			</textField>
-			<textField>
-				<reportElement x="660" y="51" width="137" height="17" isPrintWhenDetailOverflows="true" uuid="39c1b849-916a-4fb7-8025-478af41f694e"/>
-				<textElement textAlignment="Center">
-					<font size="8"/>
-				</textElement>
-				<textFieldExpression><![CDATA[$F{telefone}]]></textFieldExpression>
-			</textField>
-			<staticText>
-				<reportElement x="658" y="35" width="143" height="13" uuid="c867b2ef-2633-4bd4-ae29-4ac36ea5daec"/>
-				<textElement textAlignment="Center">
-					<font isBold="true"/>
-				</textElement>
-				<text><![CDATA[Telefones ]]></text>
-			</staticText>
-			<textField>
-				<reportElement x="5" y="52" width="62" height="14" uuid="a3685333-f54d-4eaa-ac39-950868ba7a19"/>
-				<textElement verticalAlignment="Middle">
-					<font size="8"/>
-				</textElement>
-				<textFieldExpression><![CDATA[$F{prontuario}]]></textFieldExpression>
+			<textField isBlankWhenNull="true">
+				<reportElement style="Rotulo" x="502" y="36" width="300" height="12"/>
+				<textElement textAlignment="Right"/>
+				<textFieldExpression><![CDATA[$P{ssigla} == null ? null : "Unidade: " + $P{ssigla}]]></textFieldExpression>
 			</textField>
 			<line>
-				<reportElement x="2" y="15" width="799" height="2" uuid="54a7f650-51a0-441b-90cd-6c5243df7874"/>
-			</line>
-			<line>
-				<reportElement x="2" y="49" width="799" height="2" uuid="e0a42fea-5678-4630-876f-f31f52db8b7c"/>
+				<reportElement x="0" y="62" width="802" height="1" forecolor="#0F766E"/>
 				<graphicElement>
-					<pen lineColor="#F0F0F0"/>
+					<pen lineWidth="1.5" lineColor="#0F766E"/>
 				</graphicElement>
 			</line>
-			<line>
-				<reportElement x="4" y="73" width="799" height="2" uuid="3c2c6e9d-0f71-4af2-8c0d-961565d19dee"/>
-			</line>
-		</band>
-	</detail>
-	<columnFooter>
-		<band height="18">
-			<textField>
-				<reportElement x="524" y="3" width="261" height="15" uuid="47b33b88-e8d9-4e81-aa36-452c8f815129">
-					<property name="com.jaspersoft.studio.unit.height" value="px"/>
-				</reportElement>
-				<textElement textAlignment="Right"/>
-				<textFieldExpression><![CDATA["Total geral de pacientes : " + $V{nome2}]]></textFieldExpression>
+			<rectangle radius="6">
+				<reportElement mode="Opaque" x="0" y="72" width="194" height="42" backcolor="#F0FDFA"/>
+				<graphicElement>
+					<pen lineWidth="0.75" lineColor="#99F6E4"/>
+				</graphicElement>
+			</rectangle>
+			<staticText>
+				<reportElement style="Rotulo" x="12" y="77" width="175" height="11"/>
+				<text><![CDATA[TOTAL DE ÓBITOS]]></text>
+			</staticText>
+			<textField evaluationTime="Report">
+				<reportElement x="12" y="88" width="175" height="22" forecolor="#0F766E"/>
+				<textElement>
+					<font size="16" isBold="true" pdfFontName="Helvetica-Bold"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$V{totalObitos}]]></textFieldExpression>
+			</textField>
+			<rectangle radius="6">
+				<reportElement mode="Opaque" x="203" y="72" width="194" height="42" backcolor="#F8FAFC"/>
+				<graphicElement>
+					<pen lineWidth="0.75" lineColor="#CBD5E1"/>
+				</graphicElement>
+			</rectangle>
+			<staticText>
+				<reportElement style="Rotulo" x="215" y="77" width="175" height="11"/>
+				<text><![CDATA[PERMANÊNCIA MÉDIA]]></text>
+			</staticText>
+			<textField evaluationTime="Report">
+				<reportElement x="215" y="88" width="175" height="22"/>
+				<textElement>
+					<font size="16" isBold="true" pdfFontName="Helvetica-Bold"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$V{mediaDias} == null ? "—" : new java.text.DecimalFormat("#,##0.0", new java.text.DecimalFormatSymbols(new java.util.Locale("pt", "BR"))).format($V{mediaDias}) + " dias"]]></textFieldExpression>
+			</textField>
+			<rectangle radius="6">
+				<reportElement mode="Opaque" x="406" y="72" width="194" height="42" backcolor="#F8FAFC"/>
+				<graphicElement>
+					<pen lineWidth="0.75" lineColor="#CBD5E1"/>
+				</graphicElement>
+			</rectangle>
+			<staticText>
+				<reportElement style="Rotulo" x="418" y="77" width="175" height="11"/>
+				<text><![CDATA[IDADE MÉDIA NO ÓBITO]]></text>
+			</staticText>
+			<textField evaluationTime="Report">
+				<reportElement x="418" y="88" width="175" height="22"/>
+				<textElement>
+					<font size="16" isBold="true" pdfFontName="Helvetica-Bold"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$V{mediaIdade} == null ? "—" : new java.text.DecimalFormat("#,##0.0", new java.text.DecimalFormatSymbols(new java.util.Locale("pt", "BR"))).format($V{mediaIdade}) + " anos"]]></textFieldExpression>
+			</textField>
+			<rectangle radius="6">
+				<reportElement mode="Opaque" x="608" y="72" width="194" height="42" backcolor="#F8FAFC"/>
+				<graphicElement>
+					<pen lineWidth="0.75" lineColor="#CBD5E1"/>
+				</graphicElement>
+			</rectangle>
+			<staticText>
+				<reportElement style="Rotulo" x="620" y="77" width="175" height="11"/>
+				<text><![CDATA[ÓBITOS NO DIA DA INTERNAÇÃO]]></text>
+			</staticText>
+			<textField evaluationTime="Report">
+				<reportElement x="620" y="88" width="175" height="22"/>
+				<textElement>
+					<font size="16" isBold="true" pdfFontName="Helvetica-Bold"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$V{mesmoDia}]]></textFieldExpression>
 			</textField>
 		</band>
-	</columnFooter>
+	</title>
+	<columnHeader>
+		<band height="20" splitType="Stretch">
+			<staticText>
+				<reportElement style="Cabecalho" x="0" y="0" width="26" height="20"/>
+				<textElement textAlignment="Center"/>
+				<text><![CDATA[Nº]]></text>
+			</staticText>
+			<staticText>
+				<reportElement style="Cabecalho" x="26" y="0" width="62" height="20"/>
+				<textElement textAlignment="Center"/>
+				<text><![CDATA[DATA ÓBITO]]></text>
+			</staticText>
+			<staticText>
+				<reportElement style="Cabecalho" x="88" y="0" width="220" height="20"/>
+				<text><![CDATA[PACIENTE]]></text>
+			</staticText>
+			<staticText>
+				<reportElement style="Cabecalho" x="308" y="0" width="40" height="20"/>
+				<textElement textAlignment="Center"/>
+				<text><![CDATA[IDADE]]></text>
+			</staticText>
+			<staticText>
+				<reportElement style="Cabecalho" x="348" y="0" width="70" height="20"/>
+				<textElement textAlignment="Center"/>
+				<text><![CDATA[PRONTUÁRIO]]></text>
+			</staticText>
+			<staticText>
+				<reportElement style="Cabecalho" x="418" y="0" width="60" height="20"/>
+				<textElement textAlignment="Center"/>
+				<text><![CDATA[BAM]]></text>
+			</staticText>
+			<staticText>
+				<reportElement style="Cabecalho" x="478" y="0" width="62" height="20"/>
+				<textElement textAlignment="Center"/>
+				<text><![CDATA[ENTRADA]]></text>
+			</staticText>
+			<staticText>
+				<reportElement style="Cabecalho" x="540" y="0" width="36" height="20"/>
+				<textElement textAlignment="Center"/>
+				<text><![CDATA[DIAS]]></text>
+			</staticText>
+			<staticText>
+				<reportElement style="Cabecalho" x="576" y="0" width="80" height="20"/>
+				<text><![CDATA[ORIGEM]]></text>
+			</staticText>
+			<staticText>
+				<reportElement style="Cabecalho" x="656" y="0" width="46" height="20"/>
+				<textElement textAlignment="Center"/>
+				<text><![CDATA[CID]]></text>
+			</staticText>
+			<staticText>
+				<reportElement style="Cabecalho" x="702" y="0" width="100" height="20"/>
+				<text><![CDATA[MÉDICO DA ALTA]]></text>
+			</staticText>
+		</band>
+	</columnHeader>
+	<detail>
+		<band height="30" splitType="Prevent">
+			<frame>
+				<reportElement style="Zebra" stretchType="RelativeToBandHeight" x="0" y="0" width="802" height="30"/>
+				<box>
+					<bottomPen lineWidth="0.5" lineColor="#E2E8F0"/>
+				</box>
+				<textField>
+					<reportElement style="Celula" x="0" y="2" width="26" height="14" forecolor="#64748B"/>
+					<textElement textAlignment="Center"/>
+					<textFieldExpression><![CDATA[$V{REPORT_COUNT}]]></textFieldExpression>
+				</textField>
+				<textField pattern="dd/MM/yyyy" isBlankWhenNull="true">
+					<reportElement style="Celula" x="26" y="2" width="62" height="14"/>
+					<textElement textAlignment="Center">
+						<font isBold="true" pdfFontName="Helvetica-Bold"/>
+					</textElement>
+					<textFieldExpression><![CDATA[$F{datasaida}]]></textFieldExpression>
+				</textField>
+				<textField textAdjust="ScaleFont" isBlankWhenNull="true">
+					<reportElement style="Celula" x="88" y="2" width="220" height="14"/>
+					<textElement>
+						<font isBold="true" pdfFontName="Helvetica-Bold"/>
+					</textElement>
+					<textFieldExpression><![CDATA[$F{nome}]]></textFieldExpression>
+				</textField>
+				<textField isBlankWhenNull="true">
+					<reportElement style="Celula" x="308" y="2" width="40" height="14"/>
+					<textElement textAlignment="Center"/>
+					<textFieldExpression><![CDATA[$F{idade} == null ? null : $F{idade} + " a"]]></textFieldExpression>
+				</textField>
+				<textField isBlankWhenNull="true">
+					<reportElement style="Celula" x="348" y="2" width="70" height="14"/>
+					<textElement textAlignment="Center"/>
+					<textFieldExpression><![CDATA[$F{prontuario}]]></textFieldExpression>
+				</textField>
+				<textField isBlankWhenNull="true">
+					<reportElement style="Celula" x="418" y="2" width="60" height="14"/>
+					<textElement textAlignment="Center"/>
+					<textFieldExpression><![CDATA[$F{bam}]]></textFieldExpression>
+				</textField>
+				<textField pattern="dd/MM/yyyy" isBlankWhenNull="true">
+					<reportElement style="Celula" x="478" y="2" width="62" height="14"/>
+					<textElement textAlignment="Center"/>
+					<textFieldExpression><![CDATA[$F{datainternacao}]]></textFieldExpression>
+				</textField>
+				<textField isBlankWhenNull="true">
+					<reportElement style="Celula" x="540" y="2" width="36" height="14"/>
+					<textElement textAlignment="Center"/>
+					<textFieldExpression><![CDATA[$F{diasinternados}]]></textFieldExpression>
+				</textField>
+				<textField textAdjust="ScaleFont" isBlankWhenNull="true">
+					<reportElement style="Celula" x="576" y="2" width="80" height="14"/>
+					<textFieldExpression><![CDATA[$F{origem}]]></textFieldExpression>
+				</textField>
+				<textField textAdjust="ScaleFont" isBlankWhenNull="true">
+					<reportElement style="Celula" x="656" y="2" width="46" height="14"/>
+					<textElement textAlignment="Center"/>
+					<textFieldExpression><![CDATA[$F{cid}]]></textFieldExpression>
+				</textField>
+				<textField textAdjust="ScaleFont" isBlankWhenNull="true">
+					<reportElement style="Celula" x="702" y="2" width="100" height="14"/>
+					<textFieldExpression><![CDATA[$F{medicodeualta}]]></textFieldExpression>
+				</textField>
+				<textField textAdjust="ScaleFont">
+					<reportElement style="Celula" x="88" y="16" width="714" height="12" forecolor="#64748B"/>
+					<textElement>
+						<font size="7"/>
+					</textElement>
+					<textFieldExpression><![CDATA["Endereço: "
++ ($F{endereco} == null || $F{endereco}.trim().isEmpty() ? "não informado" : $F{endereco}.trim())
++ ($F{numero} == null || $F{numero}.trim().isEmpty() ? "" : ", " + $F{numero}.trim())
++ ($F{bairro} == null || $F{bairro}.trim().isEmpty() ? "" : " - " + $F{bairro}.trim())
++ "   ·   Tel.: " + ($F{telefone} == null || $F{telefone}.trim().isEmpty() ? "não informado" : $F{telefone}.trim())
++ ($F{atendente} == null || $F{atendente}.trim().isEmpty() ? "" : "   ·   Registro: " + $F{atendente}.trim())]]></textFieldExpression>
+				</textField>
+			</frame>
+		</band>
+	</detail>
+	<pageFooter>
+		<band height="20" splitType="Stretch">
+			<line>
+				<reportElement x="0" y="3" width="802" height="1" forecolor="#E2E8F0"/>
+				<graphicElement>
+					<pen lineWidth="0.75" lineColor="#CBD5E1"/>
+				</graphicElement>
+			</line>
+			<textField pattern="dd/MM/yyyy HH:mm">
+				<reportElement style="Rotulo" x="0" y="6" width="300" height="12"/>
+				<textFieldExpression><![CDATA["Emitido em " + new java.text.SimpleDateFormat("dd/MM/yyyy 'às' HH:mm").format(new java.util.Date())]]></textFieldExpression>
+			</textField>
+			<textField>
+				<reportElement style="Rotulo" x="602" y="6" width="160" height="12"/>
+				<textElement textAlignment="Right"/>
+				<textFieldExpression><![CDATA["Página " + $V{PAGE_NUMBER} + " de"]]></textFieldExpression>
+			</textField>
+			<textField evaluationTime="Report">
+				<reportElement style="Rotulo" x="762" y="6" width="40" height="12"/>
+				<textFieldExpression><![CDATA[" " + $V{PAGE_NUMBER}]]></textFieldExpression>
+			</textField>
+		</band>
+	</pageFooter>
+	<summary>
+		<band height="52" splitType="Prevent">
+			<rectangle radius="6">
+				<reportElement mode="Opaque" x="0" y="10" width="802" height="38" backcolor="#F0FDFA"/>
+				<graphicElement>
+					<pen lineWidth="0.75" lineColor="#99F6E4"/>
+				</graphicElement>
+			</rectangle>
+			<textField>
+				<reportElement x="12" y="15" width="520" height="14"/>
+				<textElement verticalAlignment="Middle">
+					<font size="8"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$V{totalObitos}.intValue() == 0 ? "Nenhum óbito encontrado no período para esta unidade." : "Inclui óbitos da alta do NIR, da alta do censo de leitos e do desfecho do pronto atendimento, sem repetir o mesmo BAM."]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement style="Rotulo" x="12" y="30" width="520" height="13"/>
+				<textElement verticalAlignment="Middle"/>
+				<text><![CDATA[Idade calculada na data do óbito. Dias = data do óbito menos data de entrada (internação ou BAM do pronto atendimento).]]></text>
+			</staticText>
+			<textField>
+				<reportElement x="540" y="14" width="250" height="30" forecolor="#0F766E"/>
+				<textElement textAlignment="Right" verticalAlignment="Middle">
+					<font size="13" isBold="true" pdfFontName="Helvetica-Bold"/>
+				</textElement>
+				<textFieldExpression><![CDATA["Total de óbitos listados: " + $V{totalObitos}]]></textFieldExpression>
+			</textField>
+		</band>
+	</summary>
 </jasperReport>

@@ -2374,7 +2374,7 @@ FROM public.bam
 				<textElement>
 					<font size="9"/>
 				</textElement>
-				<textFieldExpression><![CDATA[$F{ctiperiodo}]]></textFieldExpression>
+				<textFieldExpression><![CDATA[$F{periodo}]]></textFieldExpression>
 			</textField>
 			<textField>
 				<reportElement x="6" y="362" width="15" height="14" uuid="7df64571-4203-40cf-8145-90c418564d71">
@@ -2476,7 +2476,7 @@ FROM public.bam
 				<textElement>
 					<font size="9"/>
 				</textElement>
-				<textFieldExpression><![CDATA[$F{periodo}]]></textFieldExpression>
+				<textFieldExpression><![CDATA[$F{ctiperiodo}]]></textFieldExpression>
 			</textField>
 			<textField>
 				<reportElement x="97" y="525" width="46" height="14" uuid="7894e0f7-656b-4c75-afac-e75968ef76e2">

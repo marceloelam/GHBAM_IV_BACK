@@ -250,6 +250,10 @@ public class GeocodificacaoPacienteService {
 		// Listas para os selects da recepcao (nome de exibicao, com acento), ja ordenadas.
 		static final Map<String, List<String>> NOMES_MUNICIPIOS_POR_UF = new java.util.TreeMap<>();
 		static final Map<String, List<String>> NOMES_BAIRROS_POR_MUNICIPIO = new java.util.HashMap<>();
+		// Bairros oficiais do Censo 2022 (IBGE) de todo o Brasil, chave "UF|MUNICIPIO" sem espacos
+		// (resources/geocodificacao/bairros-brasil-ibge.json). Coordenada por "UF|MUNICIPIO|BAIRRO".
+		static final Map<String, List<String>> NOMES_BAIRROS_IBGE = new java.util.HashMap<>();
+		static final Map<String, double[]> BAIRROS_IBGE = new java.util.HashMap<>();
 
 		private static double[] ponto(JsonNode v) {
 			return v.get(0).isNull() ? null : new double[] { v.get(0).asDouble(), v.get(1).asDouble() };
@@ -285,6 +289,23 @@ public class GeocodificacaoPacienteService {
 			} catch (Exception e) {
 				LOG.warnf("Tabela local de bairros indisponivel: %s", e.getMessage());
 			}
+			try (java.io.InputStream in = GeocodificacaoPacienteService.class
+					.getResourceAsStream("/geocodificacao/bairros-brasil-ibge.json")) {
+				new ObjectMapper().readTree(in).path("bairros").fields().forEachRemaining(e -> {
+					String mun = semEspaco(e.getKey());
+					List<String> nomes = new ArrayList<>();
+					for (JsonNode b : e.getValue()) {
+						String nome = b.path(0).asText();
+						nomes.add(nome);
+						if (!b.path(1).isNull() && !b.path(1).isMissingNode()) {
+							BAIRROS_IBGE.put(mun + "|" + semEspaco(normalizar(nome)), new double[] { b.path(1).asDouble(), b.path(2).asDouble() });
+						}
+					}
+					NOMES_BAIRROS_IBGE.put(mun, nomes);
+				});
+			} catch (Exception e) {
+				LOG.warnf("Tabela de bairros do IBGE indisponivel: %s", e.getMessage());
+			}
 		}
 	}
 
@@ -300,10 +321,24 @@ public class GeocodificacaoPacienteService {
 
 	/** Bairros conhecidos do municipio (so ha bairros do RJ); vazio = campo livre. */
 	public static List<String> listarBairros(String estado, String municipio) {
-		if (!"RJ".equals(siglaUf(estado))) {
+		String uf = siglaUf(estado);
+		String mun = semEspaco(normalizar(municipio));
+		if (mun.isEmpty()) {
 			return List.of();
 		}
-		return TabelaLocal.NOMES_BAIRROS_POR_MUNICIPIO.getOrDefault(semEspaco(normalizar(municipio)), List.of());
+		// Junta a lista do IBGE (Brasil todo) com a tabela local do RJ, sem repetir o mesmo nome.
+		java.util.LinkedHashMap<String, String> nomes = new java.util.LinkedHashMap<>();
+		for (String n : TabelaLocal.NOMES_BAIRROS_IBGE.getOrDefault(uf + "|" + mun, List.of())) {
+			nomes.putIfAbsent(semEspaco(normalizar(n)), n);
+		}
+		if ("RJ".equals(uf)) {
+			for (String n : TabelaLocal.NOMES_BAIRROS_POR_MUNICIPIO.getOrDefault(mun, List.of())) {
+				nomes.putIfAbsent(semEspaco(normalizar(n)), n);
+			}
+		}
+		List<String> lista = new ArrayList<>(nomes.values());
+		lista.sort(java.text.Collator.getInstance(new java.util.Locale("pt", "BR")));
+		return lista;
 	}
 
 	/** Centro do bairro (ou, sem bairro conhecido, do municipio). Null se o municipio nao for do RJ. */
@@ -314,14 +349,22 @@ public class GeocodificacaoPacienteService {
 		if (mun.isEmpty()) {
 			return null;
 		}
-		// Outro estado: so ha a sede do municipio (chave com a UF: "Bom Jesus/PI" nao cai no RJ).
+		String b = semEspaco(normalizar(bairro).replaceFirst("^BAIRRO ", ""));
+		// Bairro oficial do IBGE (qualquer UF; chave com a UF: "Bom Jesus/PI" nao cai no RJ).
+		double[] ibge = b.isEmpty() ? null : TabelaLocal.BAIRROS_IBGE.get(uf + "|" + mun + "|" + b);
+		// Outro estado: bairro do IBGE ou a sede do municipio.
 		if (!uf.equals("RJ")) {
+			if (ibge != null) {
+				return new Resultado(ibge[0], ibge[1], "bairro");
+			}
 			double[] c = TabelaLocal.MUNICIPIOS_BRASIL.get(uf + "|" + mun);
 			return c == null ? null : new Resultado(c[0], c[1], "municipio");
 		}
-		String b = normalizar(bairro).replaceFirst("^BAIRRO ", "");
 		if (!b.isEmpty()) {
-			double[] c = TabelaLocal.BAIRROS.get(mun + "|" + semEspaco(b));
+			double[] c = TabelaLocal.BAIRROS.get(mun + "|" + b);
+			if (c == null) {
+				c = ibge;
+			}
 			if (c != null) {
 				return new Resultado(c[0], c[1], "bairro");
 			}

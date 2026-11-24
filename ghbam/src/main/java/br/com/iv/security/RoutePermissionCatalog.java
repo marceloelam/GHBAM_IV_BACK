@@ -79,6 +79,9 @@ public class RoutePermissionCatalog {
             entry("imagem-ia", "kmedico", "kenfermagem", "ktcenfermagem", "krx", "ktomografia", "kadm"),
             // Painel do plantao: so leitura, internados da unidade da sessao.
             entry("cdss/plantao", "kenfermagem", "ktcenfermagem", "kmedico", "pnir", "penfermariaseleitos", "kadm"),
+            // Time de Resposta Rapida (NEWS2): so enfermagem ve (decisao 23/11); ciencia so enfermeiro.
+            entry("cdss/resposta-rapida", "kenfermagem", "ktcenfermagem"),
+            entry("cdss/resposta-rapida/ciencia", "kenfermagem"),
             // Dispositivos-dia (denominador de IRAS): enfermagem e CCIH.
             entry("cdss/plantao/dispositivos/indicadores", "kenfermagem", "pccih", "kadm"),
             // Indicadores de seguranca do paciente: NSP, CCIH e gestao.
@@ -261,7 +264,8 @@ public class RoutePermissionCatalog {
             entry("evolucaopaciente", "ktriagem", "kmedico", "kenfermagem", "kfisioterapia", "kassistencia", "knutricao", "kfonoaudiologia", "kpsicologia", "pevolucaomultidisciplinar", "kadm"),
             entry("evolucaopacienteenf", "kenfermagem", "kfisioterapia", "kassistencia", "knutricao", "kfonoaudiologia", "kpsicologia", "pevolucaomultidisciplinar", "kadm"),
             entry("sae-enfermagem", "kenfermagem", "psaeenfermagem", "kadm"),
-            entry("sumario-obito", "kenfermagem", "ktcenfermagem", "kadm"),
+            // Sumário de óbito passou da Enfermagem para Médico e NIR (24/11/2026); o Resumo de Alta médico também abre o modal.
+            entry("sumario-obito", "kmedico", "kfaturamento", "pnir", "kadm"),
             entry("classificacao-ghbam", "pclassificacaoghbam", "kenfermagem", "kadm", "pclassificacaoghbam_auditar",
                     "pclassificacaoghbam_revisar", "pclassificacaoghbam_aprovar", "pclassificacaoghbam_admin"),
             entry("classificacao-ghbam-plano", "pclassificacaoghbam", "kenfermagem", "ktcenfermagem", "kadm", "pclassificacaoghbam_auditar"),

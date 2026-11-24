@@ -514,7 +514,8 @@
       "Apoio Assistencial"
     ],
     "psumarioobito": [
-      "Enfermagem"
+      "Médico",
+      "Nir"
     ],
     "ptiss": [
       "Faturamento"
@@ -855,6 +856,7 @@
       "pjornadapa",
       "plocalizaratendimento",
       "ppepatendimento",
+      "psumarioobito",
       "ragprontuario"
     ],
     "GED": [
@@ -1052,6 +1054,7 @@
       "pfluxopacientes",
       "pjornadapa",
       "pmapaepidemiologico",
+      "psumarioobito",
       "ragprontuario",
       "resumoclinicoia"
     ],
@@ -1248,7 +1251,6 @@
     },
     "cadunidades": {
       "Administrativo": [
-        "/base/unidades",
         "/base2/bi-executivo",
         "/base2/central-ocorrencias",
         "/base2/configuracao-conformidade-sla",
@@ -1276,7 +1278,8 @@
     },
     "ccih": {
       "Enfermagem": [
-        "/base2/ccihresumo"
+        "/base2/ccihresumo",
+        "/base2/indicadores-seguranca"
       ],
       "Nir": [
         "/base2/ccihresumo"
@@ -1620,7 +1623,8 @@
     },
     "logs": {
       "Administrativo": [
-        "/base2/logs"
+        "/base2/logs",
+        "/base2/logs-tutoriais"
       ]
     },
     "mapapacientes": {
@@ -2212,7 +2216,10 @@
       ]
     },
     "psumarioobito": {
-      "Enfermagem": [
+      "Médico": [
+        "/base2/enfermagem/sumario-obito"
+      ],
+      "Nir": [
         "/base2/enfermagem/sumario-obito"
       ]
     },
