@@ -1,219 +1,63 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Created with Jaspersoft Studio version 6.21.5.final using JasperReports Library version 6.21.5-74d586df47b25dbd05bd0957999819196e59934a  -->
-<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd" name="graficoatendimentos" pageWidth="595" pageHeight="842" columnWidth="555" leftMargin="20" rightMargin="20" topMargin="20" bottomMargin="20" uuid="199d6a17-8670-44dc-a36f-8d3ec47a618d">
-	<property name="com.jaspersoft.studio.data.sql.tables" value=""/>
-	<property name="com.jaspersoft.studio.data.defaultdataadapter" value="teste"/>
-	<property name="com.jaspersoft.studio.unit." value="cm"/>
-	<property name="com.jaspersoft.studio.unit.pageHeight" value="cm"/>
-	<property name="com.jaspersoft.studio.unit.pageWidth" value="cm"/>
-	<property name="com.jaspersoft.studio.unit.topMargin" value="cm"/>
-	<property name="com.jaspersoft.studio.unit.bottomMargin" value="cm"/>
-	<property name="com.jaspersoft.studio.unit.leftMargin" value="cm"/>
-	<property name="com.jaspersoft.studio.unit.rightMargin" value="cm"/>
-	<property name="com.jaspersoft.studio.unit.columnWidth" value="cm"/>
-	<property name="com.jaspersoft.studio.unit.columnSpacing" value="cm"/>
-	<property name="com.jaspersoft.studio.data.sql.SQLQueryDesigner.sash.w1" value="139"/>
-	<property name="com.jaspersoft.studio.data.sql.SQLQueryDesigner.sash.w2" value="853"/>
-	<parameter name="datainicial" class="java.lang.String"/>
-	<parameter name="datafinal" class="java.lang.String"/>
-	<parameter name="setor" class="java.lang.String"/>
-	<parameter name="logo" class="java.lang.String"/>
-	<parameter name="hospital" class="java.lang.String"/>
-	<parameter name="ssigla" class="java.lang.String"/>
-	<parameter name="prefeitura" class="java.lang.String"/>
-	<parameter name="complemento" class="java.lang.String"/>
-	<queryString language="SQL">
-		<![CDATA[select * from  finalmedico
-where unidade = $P{ssigla}  and cast(dataatendimento as date)  between  cast($P{datainicial} as date)  and cast($P{datafinal} as date) group by idfinalmedico, medico, dataatendimento
- order by  medico,  dataatendimento desc, setor]]>
-	</queryString>
-	<field name="idfinalmedico" class="java.lang.Integer">
-		<property name="com.jaspersoft.studio.field.name" value="idfinalmedico"/>
-		<property name="com.jaspersoft.studio.field.label" value="idfinalmedico"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="finalmedico"/>
-	</field>
-	<field name="dataatendimento" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="dataatendimento"/>
-		<property name="com.jaspersoft.studio.field.label" value="dataatendimento"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="finalmedico"/>
-	</field>
-	<field name="horasaida" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="horasaida"/>
-		<property name="com.jaspersoft.studio.field.label" value="horasaida"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="finalmedico"/>
-	</field>
-	<field name="medico" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="medico"/>
-		<property name="com.jaspersoft.studio.field.label" value="medico"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="finalmedico"/>
-	</field>
-	<field name="setor" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="setor"/>
-		<property name="com.jaspersoft.studio.field.label" value="setor"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="finalmedico"/>
-	</field>
-	<field name="totalatendimentos" class="java.lang.Integer">
-		<property name="com.jaspersoft.studio.field.name" value="totalatendimentos"/>
-		<property name="com.jaspersoft.studio.field.label" value="totalatendimentos"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="finalmedico"/>
-	</field>
-	<field name="unidade" class="java.lang.String">
-		<property name="com.jaspersoft.studio.field.name" value="unidade"/>
-		<property name="com.jaspersoft.studio.field.label" value="unidade"/>
-		<property name="com.jaspersoft.studio.field.tree.path" value="finalmedico"/>
-	</field>
-	<variable name="totalatendimentos1" class="java.lang.Integer" resetType="Group" resetGroup="Group4" calculation="Sum">
-		<variableExpression><![CDATA[$F{totalatendimentos}]]></variableExpression>
-	</variable>
-	<variable name="totalatendimentos2" class="java.lang.Integer" resetType="Group" resetGroup="Group2" calculation="Sum">
-		<variableExpression><![CDATA[$F{totalatendimentos}]]></variableExpression>
-	</variable>
-	<variable name="totalatendimentos3" class="java.lang.Integer" resetType="Page" calculation="Sum">
-		<variableExpression><![CDATA[$F{totalatendimentos}]]></variableExpression>
-	</variable>
-	<variable name="dataatendimento1" class="java.lang.Integer" resetType="Group" resetGroup="Group4" calculation="Count">
-		<variableExpression><![CDATA[$F{dataatendimento}]]></variableExpression>
-	</variable>
-	<group name="Group2">
-		<groupExpression><![CDATA[$F{medico}]]></groupExpression>
-		<groupHeader>
-			<band height="25">
-				<rectangle>
-					<reportElement x="0" y="2" width="550" height="20" backcolor="#F5F5F5" uuid="3b5ecf59-5b5a-489d-b9d4-36811370a794"/>
-					<graphicElement>
-						<pen lineWidth="0.0" lineColor="#FFFFFF"/>
-					</graphicElement>
-				</rectangle>
-				<textField>
-					<reportElement x="11" y="4" width="339" height="20" uuid="b50b38f4-948a-40bb-bb5e-9456d8d2e5c7"/>
-					<textElement textAlignment="Left">
-						<font size="12" isBold="true"/>
-					</textElement>
-					<textFieldExpression><![CDATA[$F{medico}]]></textFieldExpression>
-				</textField>
-			</band>
-		</groupHeader>
-		<groupFooter>
-			<band height="20">
-				<line>
-					<reportElement x="350" y="1" width="202" height="1" uuid="88f6b6cc-ba24-4ab3-b4f2-b8963643a553"/>
-				</line>
-				<textField>
-					<reportElement x="270" y="3" width="272" height="16" uuid="9e43dd37-ef5f-4a88-9a44-4022dbdd9635"/>
-					<textElement textAlignment="Right" verticalAlignment="Middle">
-						<font size="12" isBold="true" isItalic="true"/>
-					</textElement>
-					<textFieldExpression><![CDATA["Total de atendimento(s) no período : " + $V{totalatendimentos2}]]></textFieldExpression>
-				</textField>
-			</band>
-		</groupFooter>
-	</group>
-	<group name="Group1">
-		<groupExpression><![CDATA[$F{dataatendimento}]]></groupExpression>
-		<groupHeader>
-			<band height="17">
-				<textField>
-					<reportElement x="28" y="1" width="100" height="14" uuid="d14873da-f952-48a2-aa68-b94f26816525"/>
-					<textElement textAlignment="Right" verticalAlignment="Top">
-						<font size="10" isBold="true"/>
-					</textElement>
-					<textFieldExpression><![CDATA[$F{dataatendimento}]]></textFieldExpression>
-				</textField>
-				<line>
-					<reportElement x="130" y="10" width="422" height="1" uuid="de4ae7ea-691a-42f6-87dd-1f044196af12"/>
-				</line>
-			</band>
-		</groupHeader>
-	</group>
-	<group name="Group3">
-		<groupExpression><![CDATA[$F{setor}]]></groupExpression>
-		<groupHeader>
-			<band height="2"/>
-		</groupHeader>
-	</group>
-	<group name="Group4">
-		<groupFooter>
-			<band height="15">
-				<textField>
-					<reportElement x="450" y="-1" width="26" height="14" uuid="85d6cfbe-d025-47c7-b1d0-ed4a750376a1"/>
-					<textElement textAlignment="Right" verticalAlignment="Middle">
-						<font isBold="true"/>
-					</textElement>
-					<textFieldExpression><![CDATA[$V{totalatendimentos1}]]></textFieldExpression>
-				</textField>
-				<staticText>
-					<reportElement x="480" y="-1" width="74" height="14" uuid="b8d001ef-730b-4a86-8664-fd9155df0149"/>
-					<textElement>
-						<font size="10"/>
-					</textElement>
-					<text><![CDATA[atendimento(s)]]></text>
-				</staticText>
-				<textField>
-					<reportElement x="193" y="1" width="260" height="14" uuid="430cec9f-6fc3-4798-b67f-40f72a9bea12"/>
-					<textElement textAlignment="Right"/>
-					<textFieldExpression><![CDATA[" * " + $F{setor} + " - "]]></textFieldExpression>
-				</textField>
-			</band>
-		</groupFooter>
-	</group>
-	<title>
-		<band height="78" splitType="Stretch">
-			<property name="com.jaspersoft.studio.unit.height" value="cm"/>
-			<staticText>
-				<reportElement x="136" y="4" width="333" height="20" uuid="d7413680-5133-43d4-b627-ac4e67dd5a1f"/>
-				<textElement>
-					<font size="12" isBold="true"/>
-				</textElement>
-				<text><![CDATA[ESTADO DO RIO DE JANEIRO]]></text>
-			</staticText>
-			<staticText>
-				<reportElement x="137" y="39" width="332" height="20" uuid="c178ca9b-2773-44b2-ba89-551e2ac767af"/>
-				<textElement>
-					<font isBold="true"/>
-				</textElement>
-				<text><![CDATA[Secretaria Municipal de Saúde]]></text>
-			</staticText>
-			<staticText>
-				<reportElement x="94" y="61" width="386" height="17" uuid="5bcd56ee-1bae-4167-a4e1-85929568c236"/>
-				<textElement textAlignment="Center">
-					<font size="11" isBold="true"/>
-				</textElement>
-				<text><![CDATA[LISTAGEM DE ATENDIMENTO(S) DO(S) MÉDICO(S) ]]></text>
-			</staticText>
-			<textField>
-				<reportElement x="136" y="20" width="333" height="17" uuid="c875e6ea-66e7-4103-8525-0465c6052dff"/>
-				<textElement>
-					<font size="12" isBold="true"/>
-				</textElement>
-				<textFieldExpression><![CDATA[$P{prefeitura}]]></textFieldExpression>
-			</textField>
-			<image hAlign="Center" vAlign="Middle" onErrorType="Blank">
-				<reportElement stretchType="RelativeToTallestObject" x="1" y="3" width="90" height="50" uuid="dd699c7f-14f6-406a-adeb-653090728441"/>
-				<imageExpression><![CDATA[new ByteArrayInputStream(org.apache.commons.codec.binary.Base64.decodeBase64($P{logo}.getBytes()))]]></imageExpression>
-			</image>
-		</band>
-	</title>
-	<pageHeader>
-		<band splitType="Stretch"/>
-	</pageHeader>
-	<columnHeader>
-		<band splitType="Stretch"/>
-	</columnHeader>
-	<lastPageFooter>
-		<band height="30">
-			<textField>
-				<reportElement x="80" y="9" width="470" height="21" uuid="c87ccf96-abd6-48b8-ac6a-75851e37bd8c"/>
-				<textElement textAlignment="Right" verticalAlignment="Bottom">
-					<font isBold="true"/>
-				</textElement>
-				<textFieldExpression><![CDATA[" A contagem geral de  " + $V{totalatendimentos3} + "  atendimento(s) no período"]]></textFieldExpression>
-			</textField>
-			<line>
-				<reportElement x="0" y="16" width="552" height="1" uuid="28ad8a31-a02b-47c1-9760-d405c8d17dbd"/>
-			</line>
-		</band>
-	</lastPageFooter>
-	<summary>
-		<band height="17"/>
-	</summary>
+<!-- Atendimento por período / Atendimento médico. Padrão visual dos relatórios do NIR/faturamento (teal, cartões, zebra). -->
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd" name="relaAtendimentoMedico" pageWidth="595" pageHeight="842" whenNoDataType="AllSectionsNoDetail" columnWidth="555" leftMargin="20" rightMargin="20" topMargin="20" bottomMargin="16">
+<property name="com.jaspersoft.studio.data.defaultdataadapter" value="conn"/>
+<style name="Base" isDefault="true" fontName="SansSerif" fontSize="8" forecolor="#0F172A"/>
+<style name="Zebra" mode="Transparent"><conditionalStyle><conditionExpression><![CDATA[$V{linha} % 2 == 0]]></conditionExpression><style mode="Opaque" backcolor="#F1F5F9"/></conditionalStyle></style>
+<style name="Cabecalho" mode="Opaque" backcolor="#0F766E" forecolor="#FFFFFF" fontSize="7" isBold="true" pdfFontName="Helvetica-Bold" vTextAlign="Middle"><box leftPadding="4" rightPadding="4"/></style>
+<style name="Celula" vTextAlign="Middle"><box leftPadding="4" rightPadding="4"/></style>
+<style name="Rotulo" fontSize="7" forecolor="#64748B"/>
+<parameter name="datainicial" class="java.lang.String"/>
+<parameter name="datafinal" class="java.lang.String"/>
+<parameter name="setor" class="java.lang.String"/>
+<parameter name="logo" class="java.lang.String"/>
+<parameter name="hospital" class="java.lang.String"/>
+<parameter name="ssigla" class="java.lang.String"/>
+<parameter name="prefeitura" class="java.lang.String"/>
+<parameter name="complemento" class="java.lang.String"/>
+<queryString language="SQL"><![CDATA[select * from finalmedico
+where unidade = $P{ssigla} and cast(dataatendimento as date) between cast($P{datainicial} as date) and cast($P{datafinal} as date)
+group by idfinalmedico, medico, dataatendimento
+ order by medico, dataatendimento desc, setor]]></queryString>
+<field name="idfinalmedico" class="java.lang.Integer"/>
+<field name="dataatendimento" class="java.lang.String"/>
+<field name="horasaida" class="java.lang.String"/>
+<field name="medico" class="java.lang.String"/>
+<field name="setor" class="java.lang.String"/>
+<field name="totalatendimentos" class="java.lang.Integer"/>
+<field name="unidade" class="java.lang.String"/>
+<variable name="linha" class="java.lang.Integer" calculation="Count"><variableExpression><![CDATA[Integer.valueOf(1)]]></variableExpression></variable>
+<variable name="soma" class="java.lang.Integer" calculation="Sum"><variableExpression><![CDATA[$F{totalatendimentos} == null ? Integer.valueOf(0) : $F{totalatendimentos}]]></variableExpression><initialValueExpression><![CDATA[java.lang.Integer.valueOf(0)]]></initialValueExpression></variable>
+<variable name="qtdMedicos" class="java.lang.Integer" calculation="DistinctCount"><variableExpression><![CDATA[$F{medico}]]></variableExpression></variable>
+<variable name="qtdDias" class="java.lang.Integer" calculation="DistinctCount"><variableExpression><![CDATA[$F{dataatendimento}]]></variableExpression></variable>
+<variable name="somaGrupo" class="java.lang.Integer" resetType="Group" resetGroup="grupo" calculation="Sum"><variableExpression><![CDATA[$F{totalatendimentos} == null ? Integer.valueOf(0) : $F{totalatendimentos}]]></variableExpression><initialValueExpression><![CDATA[java.lang.Integer.valueOf(0)]]></initialValueExpression></variable>
+<group name="grupo"><groupExpression><![CDATA[$F{medico}]]></groupExpression><groupHeader><band height="22" splitType="Prevent"><frame><reportElement mode="Opaque" x="0" y="4" width="555" height="18" backcolor="#E6F4F1"/><box><leftPen lineWidth="2.5" lineColor="#0F766E"/></box><textField isBlankWhenNull="true" textAdjust="ScaleFont"><reportElement x="8" y="0" width="375" height="18" forecolor="#0F766E"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="9" isBold="true" pdfFontName="Helvetica-Bold"/></textElement><textFieldExpression><![CDATA[$F{medico} == null || $F{medico}.trim().isEmpty() ? "Médico não informado" : $F{medico}]]></textFieldExpression></textField><textField isBlankWhenNull="true" evaluationTime="Group" evaluationGroup="grupo" textAdjust="ScaleFont"><reportElement x="385" y="0" width="162" height="18" forecolor="#0F766E"/><textElement textAlignment="Right" verticalAlignment="Middle"><font isBold="true" pdfFontName="Helvetica-Bold"/></textElement><textFieldExpression><![CDATA[($V{somaGrupo} == null ? "—" : new java.text.DecimalFormat("#,##0", new java.text.DecimalFormatSymbols(new java.util.Locale("pt", "BR"))).format($V{somaGrupo})) + " atendimento(s)"]]></textFieldExpression></textField></frame></band></groupHeader><groupFooter><band height="4" splitType="Stretch"/></groupFooter></group>
+<background><band splitType="Stretch"/></background>
+<title><band height="122" splitType="Stretch"><image hAlign="Center" vAlign="Middle" onErrorType="Blank"><reportElement x="0" y="0" width="110" height="56"/><imageExpression><![CDATA[$P{logo} == null || $P{logo}.isEmpty() ? null : new java.io.ByteArrayInputStream(org.apache.commons.codec.binary.Base64.decodeBase64($P{logo}.getBytes()))]]></imageExpression></image>
+<staticText><reportElement style="Rotulo" x="122" y="2" width="300" height="12"/><textElement textAlignment="Left" verticalAlignment="Middle"></textElement><text><![CDATA[Estado do Rio de Janeiro]]></text></staticText>
+<textField isBlankWhenNull="true"><reportElement x="122" y="15" width="300" height="15"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="10" isBold="true" pdfFontName="Helvetica-Bold"/></textElement><textFieldExpression><![CDATA[$P{prefeitura}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true" textAdjust="ScaleFont"><reportElement x="122" y="31" width="300" height="18" forecolor="#0F766E"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="11" isBold="true" pdfFontName="Helvetica-Bold"/></textElement><textFieldExpression><![CDATA[$P{hospital}]]></textFieldExpression></textField>
+<staticText><reportElement x="305" y="0" width="250" height="20" forecolor="#0F766E"/><textElement textAlignment="Right" verticalAlignment="Middle"><font size="13" isBold="true" pdfFontName="Helvetica-Bold"/></textElement><text><![CDATA[Atendimentos por médico]]></text></staticText>
+<textField isBlankWhenNull="true" textAdjust="ScaleFont"><reportElement x="305" y="22" width="250" height="13"/><textElement textAlignment="Right" verticalAlignment="Middle"><font size="9"/></textElement><textFieldExpression><![CDATA["Período: " + $P{datainicial}.substring(8,10) + "/" + $P{datainicial}.substring(5,7) + "/" + $P{datainicial}.substring(0,4) + " a " + $P{datafinal}.substring(8,10) + "/" + $P{datafinal}.substring(5,7) + "/" + $P{datafinal}.substring(0,4)]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true" textAdjust="ScaleFont"><reportElement style="Rotulo" x="305" y="36" width="250" height="12"/><textElement textAlignment="Right" verticalAlignment="Middle"></textElement><textFieldExpression><![CDATA[($P{ssigla} == null ? "" : "Unidade: " + $P{ssigla})]]></textFieldExpression></textField>
+<line><reportElement x="0" y="62" width="555" height="1"/><graphicElement><pen lineWidth="1.5" lineColor="#0F766E"/></graphicElement></line>
+<rectangle radius="6"><reportElement mode="Opaque" x="0" y="72" width="132" height="42" backcolor="#F0FDFA"/><graphicElement><pen lineWidth="0.75" lineColor="#99F6E4"/></graphicElement></rectangle>
+<staticText><reportElement style="Rotulo" x="10" y="77" width="116" height="11"/><textElement textAlignment="Left" verticalAlignment="Middle"></textElement><text><![CDATA[ATENDIMENTOS]]></text></staticText>
+<textField isBlankWhenNull="true" evaluationTime="Report" textAdjust="ScaleFont"><reportElement x="10" y="88" width="116" height="22" forecolor="#0F766E"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="15" isBold="true" pdfFontName="Helvetica-Bold"/></textElement><textFieldExpression><![CDATA[($V{soma} == null ? "—" : new java.text.DecimalFormat("#,##0", new java.text.DecimalFormatSymbols(new java.util.Locale("pt", "BR"))).format($V{soma}))]]></textFieldExpression></textField>
+<rectangle radius="6"><reportElement mode="Opaque" x="141" y="72" width="132" height="42" backcolor="#F8FAFC"/><graphicElement><pen lineWidth="0.75" lineColor="#CBD5E1"/></graphicElement></rectangle>
+<staticText><reportElement style="Rotulo" x="151" y="77" width="116" height="11"/><textElement textAlignment="Left" verticalAlignment="Middle"></textElement><text><![CDATA[MÉDICOS]]></text></staticText>
+<textField isBlankWhenNull="true" evaluationTime="Report" textAdjust="ScaleFont"><reportElement x="151" y="88" width="116" height="22"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="15" isBold="true" pdfFontName="Helvetica-Bold"/></textElement><textFieldExpression><![CDATA[($V{qtdMedicos} == null ? "—" : new java.text.DecimalFormat("#,##0", new java.text.DecimalFormatSymbols(new java.util.Locale("pt", "BR"))).format($V{qtdMedicos}))]]></textFieldExpression></textField>
+<rectangle radius="6"><reportElement mode="Opaque" x="282" y="72" width="132" height="42" backcolor="#F8FAFC"/><graphicElement><pen lineWidth="0.75" lineColor="#CBD5E1"/></graphicElement></rectangle>
+<staticText><reportElement style="Rotulo" x="292" y="77" width="116" height="11"/><textElement textAlignment="Left" verticalAlignment="Middle"></textElement><text><![CDATA[FECHAMENTOS]]></text></staticText>
+<textField isBlankWhenNull="true" evaluationTime="Report" textAdjust="ScaleFont"><reportElement x="292" y="88" width="116" height="22"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="15" isBold="true" pdfFontName="Helvetica-Bold"/></textElement><textFieldExpression><![CDATA[($V{linha} == null ? "—" : new java.text.DecimalFormat("#,##0", new java.text.DecimalFormatSymbols(new java.util.Locale("pt", "BR"))).format($V{linha}))]]></textFieldExpression></textField>
+<rectangle radius="6"><reportElement mode="Opaque" x="423" y="72" width="132" height="42" backcolor="#F8FAFC"/><graphicElement><pen lineWidth="0.75" lineColor="#CBD5E1"/></graphicElement></rectangle>
+<staticText><reportElement style="Rotulo" x="433" y="77" width="116" height="11"/><textElement textAlignment="Left" verticalAlignment="Middle"></textElement><text><![CDATA[DIAS]]></text></staticText>
+<textField isBlankWhenNull="true" evaluationTime="Report" textAdjust="ScaleFont"><reportElement x="433" y="88" width="116" height="22"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="15" isBold="true" pdfFontName="Helvetica-Bold"/></textElement><textFieldExpression><![CDATA[($V{qtdDias} == null ? "—" : new java.text.DecimalFormat("#,##0", new java.text.DecimalFormatSymbols(new java.util.Locale("pt", "BR"))).format($V{qtdDias}))]]></textFieldExpression></textField></band></title>
+<columnHeader><band height="20" splitType="Stretch"><staticText><reportElement style="Cabecalho" x="0" y="0" width="30" height="20"/><textElement textAlignment="Center" verticalAlignment="Middle"></textElement><text><![CDATA[Nº]]></text></staticText><staticText><reportElement style="Cabecalho" x="30" y="0" width="110" height="20"/><textElement textAlignment="Center" verticalAlignment="Middle"></textElement><text><![CDATA[DATA]]></text></staticText><staticText><reportElement style="Cabecalho" x="140" y="0" width="225" height="20"/><textElement textAlignment="Left" verticalAlignment="Middle"></textElement><text><![CDATA[SETOR]]></text></staticText><staticText><reportElement style="Cabecalho" x="365" y="0" width="70" height="20"/><textElement textAlignment="Center" verticalAlignment="Middle"></textElement><text><![CDATA[SAÍDA]]></text></staticText><staticText><reportElement style="Cabecalho" x="435" y="0" width="120" height="20"/><textElement textAlignment="Center" verticalAlignment="Middle"></textElement><text><![CDATA[ATENDIMENTOS]]></text></staticText></band></columnHeader>
+<detail><band height="18" splitType="Prevent"><frame><reportElement style="Zebra" stretchType="RelativeToBandHeight" x="0" y="0" width="555" height="18"/><box><bottomPen lineWidth="0.5" lineColor="#E2E8F0"/></box><textField isBlankWhenNull="true" textAdjust="ScaleFont"><reportElement style="Celula" x="0" y="2" width="30" height="14" forecolor="#64748B"/><textElement textAlignment="Center" verticalAlignment="Middle"></textElement><textFieldExpression><![CDATA[$V{linha}]]></textFieldExpression></textField><textField isBlankWhenNull="true" textAdjust="ScaleFont"><reportElement style="Celula" x="30" y="2" width="110" height="14"/><textElement textAlignment="Center" verticalAlignment="Middle"></textElement><textFieldExpression><![CDATA[$F{dataatendimento} == null ? null : ($F{dataatendimento}.matches("^\\d{4}[-/]\\d{2}[-/]\\d{2}.*") ? $F{dataatendimento}.substring(8,10) + "/" + $F{dataatendimento}.substring(5,7) + "/" + $F{dataatendimento}.substring(0,4) : $F{dataatendimento})]]></textFieldExpression></textField><textField isBlankWhenNull="true" textAdjust="ScaleFont"><reportElement style="Celula" x="140" y="2" width="225" height="14"/><textElement textAlignment="Left" verticalAlignment="Middle"><font isBold="true" pdfFontName="Helvetica-Bold"/></textElement><textFieldExpression><![CDATA[$F{setor} == null || $F{setor}.trim().isEmpty() ? "Sem setor" : $F{setor}]]></textFieldExpression></textField><textField isBlankWhenNull="true" textAdjust="ScaleFont"><reportElement style="Celula" x="365" y="2" width="70" height="14"/><textElement textAlignment="Center" verticalAlignment="Middle"></textElement><textFieldExpression><![CDATA[$F{horasaida}]]></textFieldExpression></textField><textField isBlankWhenNull="true" textAdjust="ScaleFont"><reportElement style="Celula" x="435" y="2" width="120" height="14"/><textElement textAlignment="Center" verticalAlignment="Middle"><font isBold="true" pdfFontName="Helvetica-Bold"/></textElement><textFieldExpression><![CDATA[($F{totalatendimentos} == null ? "—" : new java.text.DecimalFormat("#,##0", new java.text.DecimalFormatSymbols(new java.util.Locale("pt", "BR"))).format($F{totalatendimentos}))]]></textFieldExpression></textField></frame></band></detail>
+<pageFooter><band height="20" splitType="Stretch"><line><reportElement x="0" y="3" width="555" height="1"/><graphicElement><pen lineWidth="0.75" lineColor="#CBD5E1"/></graphicElement></line><textField isBlankWhenNull="true"><reportElement style="Rotulo" x="0" y="6" width="300" height="12"/><textElement textAlignment="Left" verticalAlignment="Middle"></textElement><textFieldExpression><![CDATA["Emitido em " + new java.text.SimpleDateFormat("dd/MM/yyyy 'às' HH:mm").format(new java.util.Date())]]></textFieldExpression></textField><textField isBlankWhenNull="true"><reportElement style="Rotulo" x="355" y="6" width="160" height="12"/><textElement textAlignment="Right" verticalAlignment="Middle"></textElement><textFieldExpression><![CDATA["Página " + $V{PAGE_NUMBER} + " de"]]></textFieldExpression></textField><textField isBlankWhenNull="true" evaluationTime="Report"><reportElement style="Rotulo" x="515" y="6" width="40" height="12"/><textElement textAlignment="Left" verticalAlignment="Middle"></textElement><textFieldExpression><![CDATA[" " + $V{PAGE_NUMBER}]]></textFieldExpression></textField></band></pageFooter>
+<summary><band height="52" splitType="Prevent"><rectangle radius="6"><reportElement mode="Opaque" x="0" y="10" width="555" height="38" backcolor="#F0FDFA"/><graphicElement><pen lineWidth="0.75" lineColor="#99F6E4"/></graphicElement></rectangle>
+<textField isBlankWhenNull="true" textAdjust="ScaleFont"><reportElement x="12" y="15" width="335" height="14"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="8"/></textElement><textFieldExpression><![CDATA[$V{linha}.intValue() == 0 ? "Nenhum fechamento de atendimento médico no período." : "Totais informados pelo médico ao encerrar o atendimento, por data e setor."]]></textFieldExpression></textField>
+<staticText><reportElement style="Rotulo" x="12" y="30" width="335" height="13"/><textElement textAlignment="Left" verticalAlignment="Middle"></textElement><text><![CDATA[Fonte: fechamento do atendimento médico (saída do plantão).]]></text></staticText>
+<textField isBlankWhenNull="true" textAdjust="ScaleFont"><reportElement x="345" y="14" width="198" height="30" forecolor="#0F766E"/><textElement textAlignment="Right" verticalAlignment="Middle"><font size="13" isBold="true" pdfFontName="Helvetica-Bold"/></textElement><textFieldExpression><![CDATA["Total: " + ($V{soma} == null ? "—" : new java.text.DecimalFormat("#,##0", new java.text.DecimalFormatSymbols(new java.util.Locale("pt", "BR"))).format($V{soma})) + " atendimento(s)"]]></textFieldExpression></textField></band></summary>
 </jasperReport>
