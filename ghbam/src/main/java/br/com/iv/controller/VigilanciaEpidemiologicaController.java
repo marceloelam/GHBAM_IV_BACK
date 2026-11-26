@@ -1152,7 +1152,8 @@ public class VigilanciaEpidemiologicaController {
 
     /** Numero do campo da avaliacao lido como texto: vazio, zero ou invalido viram NULL (nao medido). */
     private static String numeroAvaliacao(String coluna) {
-        return "(CASE WHEN CAST(" + coluna + " AS text) ~ '^[0-9]+([.,][0-9]+)?$' THEN CAST(REPLACE(CAST(" + coluna
+        // Sem "?" na regex: em consulta nativa o Hibernate le "?" como parametro posicional e a consulta quebra.
+        return "(CASE WHEN CAST(" + coluna + " AS text) ~ '^[0-9]+([.,][0-9]+){0,1}$' THEN CAST(REPLACE(CAST(" + coluna
                 + " AS text), ',', '.') AS double precision) END)";
     }
 

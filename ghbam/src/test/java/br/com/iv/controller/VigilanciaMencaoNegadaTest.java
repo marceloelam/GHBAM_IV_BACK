@@ -75,5 +75,8 @@ class VigilanciaMencaoNegadaTest {
         }
         assertTrue(comSinais.contains("OR s.sinais LIKE"));
         assertFalse(semSinais.contains("OR s.sinais LIKE"));
+        // "?" em consulta nativa vira parametro posicional no Hibernate e derruba o mapa inteiro.
+        assertFalse(comSinais.contains("?"));
+        assertFalse(VigilanciaEpidemiologicaController.TEXTO_BAM_SQL.contains("?"));
     }
 }
