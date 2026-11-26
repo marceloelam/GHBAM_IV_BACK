@@ -19,6 +19,7 @@ import br.com.iv.repository.ProcedimentosSusRepository;
 import br.com.iv.security.AuthenticatedUser;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import jakarta.persistence.EntityManager;
 import jakarta.ws.rs.ForbiddenException;
 
 /**
@@ -58,6 +59,9 @@ public class ConformidadeFaturamentoService {
     @Inject
     JornadaPaService jornadaPaService;
 
+    @Inject
+    EntityManager entityManager;
+
     public Map<String, Object> corrigirLote(List<Integer> bams, String unidadeLogada, AuthenticatedUser user) {
         validarPermissao(user);
         List<Map<String, Object>> itens = new ArrayList<>();
@@ -85,6 +89,59 @@ public class ConformidadeFaturamentoService {
         return response;
     }
 
+    /**
+     * Robo do faturamento: gera sozinho a producao dos BAMs dos ultimos {@code dias}
+     * que tem registro medico e nenhum procedimento em afaturar. Mesma regra e mesma
+     * chave de origem do botao, entao nao duplica com o AtMedico nem com o clique.
+     * BAM sem registro medico nao entra (continua na conformidade para conferencia).
+     */
+    public Map<String, Object> gerarPendentesAutomaticamente(int dias, int limite) {
+        java.sql.Date desde = java.sql.Date.valueOf(java.time.LocalDate.now().minusDays(Math.max(1, dias)));
+        String sql = "SELECT b.idbam FROM bam b"
+                + " JOIN tratamento t ON t.idtratamento = b.tratamento_idtratamento"
+                + " WHERE b.data >= :desde"
+                + " AND NOT EXISTS (SELECT 1 FROM afaturar a WHERE a.bam = b.idbam)"
+                + " AND (t.tratado > 0"
+                + "   OR COALESCE(TRIM(t.medicoecrm), '') NOT IN ('', '-')"
+                + "   OR COALESCE(TRIM(t.diagnostico_provisorio), '') NOT IN ('', '-')"
+                + "   OR COALESCE(TRIM(t.prescricao_inicial), '') NOT IN ('', '-')"
+                + "   OR COALESCE(TRIM(t.evolucao_prescricao), '') NOT IN ('', '-')"
+                + "   OR COALESCE(TRIM(t.tipo_alta), '') NOT IN ('', '-')"
+                + "   OR EXISTS (SELECT 1 FROM atendimento x WHERE x.bam = b.idbam"
+                + "     AND (COALESCE(TRIM(x.relato), '') <> '' OR COALESCE(TRIM(x.receita), '') <> ''))"
+                + "   OR EXISTS (SELECT 1 FROM evolucaopaciente e WHERE e.nbam = b.idbam AND COALESCE(TRIM(e.relato), '') <> '')"
+                + "   OR EXISTS (SELECT 1 FROM prescricao p WHERE p.bam = b.idbam))"
+                + " ORDER BY b.idbam";
+        List<?> ids = entityManager.createNativeQuery(sql)
+                .setParameter("desde", desde)
+                .setMaxResults(Math.max(1, limite))
+                .getResultList();
+
+        int gerados = 0;
+        int semEvidencia = 0;
+        int erros = 0;
+        for (Object id : ids) {
+            int idbam = ((Number) id).intValue();
+            try {
+                // Sem unidade/usuario: o robo atende todas as unidades e o medico vem do registro.
+                Object status = corrigir(idbam, null, null).get("status");
+                if ("GERADO".equals(status)) gerados++;
+                else if ("SEM_EVIDENCIA".equals(status)) semEvidencia++;
+            } catch (RuntimeException e) {
+                erros++;
+                LOG.warnf(e, "[FATURAMENTO-AUTO] atendimento medico do BAM %s nao gerado", idbam);
+            }
+        }
+        if (gerados > 0) jornadaPaService.limparCacheConformidade();
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("candidatos", ids.size());
+        response.put("gerados", gerados);
+        response.put("semEvidencia", semEvidencia);
+        response.put("erros", erros);
+        return response;
+    }
+
     Map<String, Object> corrigir(int idbam, String unidadeLogada, AuthenticatedUser user) {
         Bam bam = idbam > 0 ? Bam.findById(idbam) : null;
         if (bam == null) {
@@ -99,12 +156,17 @@ public class ConformidadeFaturamentoService {
             return resultado(idbam, "JA_FATURADO", "O BAM ja possui procedimento no faturamento.");
         }
         Tratamento tratamento = bam.getTratamento();
-        if (!temEvidenciaAtendimentoMedico(tratamento)) {
+        // A consulta do PA fica em atendimento/evolucao/prescricao, nao so no tratamento.
+        String medicoDoRegistro = medicoDosRegistrosMedicos(idbam);
+        if (!temEvidenciaAtendimentoMedico(tratamento) && medicoDoRegistro == null) {
             return resultado(idbam, "SEM_EVIDENCIA",
-                    "Sem registro medico no tratamento. Confira se houve consulta antes de faturar.");
+                    "Sem registro medico no BAM. Confira se houve consulta antes de faturar.");
         }
 
-        Servidor medico = localizarMedico(tratamento, bam.getUnidade());
+        String nomeMedico = tratamento != null && preenchido(tratamento.getMedicoecrm())
+                ? tratamento.getMedicoecrm()
+                : medicoDoRegistro;
+        Servidor medico = localizarMedico(nomeMedico, bam.getUnidade());
         Afaturar producao = afaturarService.salvarFatura(montar(bam, tratamento, medico), user);
 
         Map<String, Object> item = resultado(idbam, "GERADO", medico == null
@@ -146,7 +208,7 @@ public class ConformidadeFaturamentoService {
 
         dto.setBam(bam.getIdbam());
         dto.setIdregistro(bam.getRegistro() == null ? 0 : bam.getRegistro().getIdregistro());
-        dto.setIdtratamento(tratamento.getIdtratamento());
+        dto.setIdtratamento(tratamento == null ? 0 : tratamento.getIdtratamento());
 
         // Data do atendimento, nao a da correcao: a competencia do BPA sai dela.
         String data = bam.getData() == null ? "" : new SimpleDateFormat("yyyy-MM-dd").format(bam.getData());
@@ -196,9 +258,9 @@ public class ConformidadeFaturamentoService {
      * nome). Procura primeiro pelo CRM, depois pelo nome na unidade; ambiguidade
      * vira "sem medico" em vez de atribuir a producao a outra pessoa.
      */
-    Servidor localizarMedico(Tratamento tratamento, String unidade) {
-        String bruto = texto(tratamento == null ? null : tratamento.getMedicoecrm());
-        if (bruto.isEmpty()) return null;
+    Servidor localizarMedico(String medicoTexto, String unidade) {
+        String bruto = texto(medicoTexto);
+        if (bruto.isEmpty() || "-".equals(bruto)) return null;
 
         String crm = bruto.replaceAll("(?is).*CRM[^0-9]*([0-9]{3,}).*", "$1");
         if (!crm.equals(bruto)) {
@@ -210,6 +272,40 @@ public class ConformidadeFaturamentoService {
         if (nome.isEmpty()) return null;
         List<Servidor> porNome = Servidor.list("upper(nome) = ?1 and unidade = ?2", nome.toUpperCase(), texto(unidade));
         return porNome.size() == 1 ? porNome.get(0) : null;
+    }
+
+    /**
+     * Procura registro medico do BAM fora do tratamento: consulta (atendimento),
+     * evolucao medica e prescricao. Devolve o nome do medico do registro mais
+     * util ("" se o registro nao traz nome) ou null quando nao ha registro.
+     * Pedido de exame fica de fora: a triagem tambem pode pedir por protocolo.
+     */
+    String medicoDosRegistrosMedicos(int idbam) {
+        String[] consultas = {
+            "SELECT nomedomedico FROM atendimento WHERE bam = :bam"
+                + " AND (COALESCE(TRIM(relato), '') <> '' OR COALESCE(TRIM(receita), '') <> '')"
+                + " ORDER BY idatendimento DESC",
+            "SELECT medico FROM evolucaopaciente WHERE nbam = :bam"
+                + " AND COALESCE(TRIM(relato), '') <> '' ORDER BY idevolucao DESC",
+            "SELECT medicoq FROM prescricao WHERE bam = :bam ORDER BY idprescricao DESC",
+        };
+        String encontrado = null;
+        for (String sql : consultas) {
+            try {
+                List<?> linhas = entityManager.createNativeQuery(sql)
+                        .setParameter("bam", idbam)
+                        .setMaxResults(5)
+                        .getResultList();
+                for (Object linha : linhas) {
+                    String nome = linha == null ? "" : String.valueOf(linha).trim();
+                    if (preenchido(nome)) return nome;
+                    if (encontrado == null) encontrado = "";
+                }
+            } catch (RuntimeException e) {
+                LOG.debugf(e, "Registro medico do BAM %s nao consultado", idbam);
+            }
+        }
+        return encontrado;
     }
 
     private void validarPermissao(AuthenticatedUser user) {

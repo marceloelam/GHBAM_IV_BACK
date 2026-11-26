@@ -231,6 +231,7 @@ public class FaturamentoAutomacaoJob {
         t.put("fecharContas", fecharContas);
         t.put("diasAposAlta", diasAposAlta);
         t.put("fecharMesDia", fecharMesDia);
+        t.put("atendimentoMedico", atendimentoMedico);
         return t;
     }
 
@@ -435,6 +436,44 @@ public class FaturamentoAutomacaoJob {
         LOG.infof("[FATURAMENTO-AUTO] %s %s: %s", unidade, competencia, placar);
         auditService.registrar(unidade, "AUTOMACAO_PREPARAR_PRODUCAO", "SUCESSO", "FaturamentoCompetencia",
                 String.valueOf(idcompetencia), null, competencia, null, placar, null);
+    }
+
+    // Atendimento medico do PA sem faturamento (26/11/2026): o AtMedico so lanca o
+    // 03.01.06.006-1 quando o medico abre o BAM por ele. BAM atendido por outro caminho
+    // ficava na conformidade esperando alguem clicar "Gerar faturamento". Agora o robo faz
+    // o mesmo clique sozinho, so para BAM com registro medico; a chave de origem e a do
+    // AtMedico, entao nao duplica. Desliga com ghbam.faturamento.automacao.atendimento-medico=false.
+    @ConfigProperty(name = "ghbam.faturamento.automacao.atendimento-medico", defaultValue = "true")
+    boolean atendimentoMedico;
+
+    @ConfigProperty(name = "ghbam.faturamento.automacao.atendimento-medico.dias", defaultValue = "7")
+    int atendimentoMedicoDias;
+
+    @Inject
+    br.com.iv.service.ConformidadeFaturamentoService conformidadeFaturamentoService;
+
+    @Scheduled(every = "{ghbam.faturamento.automacao.atendimento-medico.intervalo:30m}", delayed = "2m",
+            concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    @io.smallrye.common.annotation.RunOnVirtualThread
+    void faturarAtendimentosMedicosAgendado() {
+        br.com.iv.plataforma.municipio.MunicipioRoteamento.emCadaMunicipio(FaturamentoAutomacaoJob.class,
+                "faturarAtendimentosMedicos", b -> b.faturarAtendimentosMedicos());
+    }
+
+    void faturarAtendimentosMedicos() {
+        if (!habilitada || !atendimentoMedico) {
+            return;
+        }
+        try {
+            var r = conformidadeFaturamentoService.gerarPendentesAutomaticamente(atendimentoMedicoDias, 500);
+            if (((Number) r.get("candidatos")).intValue() > 0) {
+                LOG.infof("[FATURAMENTO-AUTO] atendimento medico: %s", r);
+                auditService.registrar("TODAS", "AUTOMACAO_ATENDIMENTO_MEDICO", "SUCESSO", "Afaturar",
+                        null, null, null, null, r.toString(), null);
+            }
+        } catch (RuntimeException e) {
+            LOG.errorf(e, "[FATURAMENTO-AUTO] falha ao faturar atendimentos medicos");
+        }
     }
 
     // Reconsulta o CNS de quem ainda esta pendente, sem tocar no resto da preparacao

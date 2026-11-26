@@ -206,7 +206,7 @@ public class ConfiguracaoConformidadeSlaService implements Serializable {
             case "Assinatura" -> preencher(regra, "Medico/Enfermagem", 120, "Regularizar assinatura/documento clinico.");
             case "Medicacao" -> preencher(regra, "Enfermagem", 30, "Verificar checagem, recebimento ou administracao pendente.");
             case "Farmacia" -> preencher(regra, "Farmacia", 45, "Priorizar dispensacao ou retorno da farmacia.");
-            case "Faturamento" -> preencher(regra, "Faturamento", 480, "Vincular procedimento real antes do fechamento do plantao.");
+            case "Faturamento" -> preencher(regra, "Faturamento", 480, "Sem consulta registrada o sistema nao fatura: confirmar se houve atendimento ou dar baixa como evasao.");
             case "Pedidos" -> preencher(regra, "Setor executor", 120, "Concluir pedido, exame ou retorno operacional.");
             case "Triagem" -> preencher(regra, "Triagem", 30, "Regularizar risco/classificacao do atendimento.");
             default -> preencher(regra, "Coordenacao PA", 120, "Direcionar pendencia operacional ao setor responsavel.");
