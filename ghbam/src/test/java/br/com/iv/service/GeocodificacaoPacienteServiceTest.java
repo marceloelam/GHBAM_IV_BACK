@@ -153,4 +153,16 @@ class GeocodificacaoPacienteServiceTest {
 		assertNull(s.interpretar("[]", "endereco"));
 		assertNull(s.interpretar("lixo", "endereco"));
 	}
+
+    @Test
+    void bairroPadronizadoJuntaAbreviacoesSemGravarNada() {
+        assertEquals("JARDIM AMERICA", GeocodificacaoPacienteService.bairroPadronizado("Jd. América"));
+        assertEquals("JARDIM AMERICA", GeocodificacaoPacienteService.bairroPadronizado("JARDIM AMERICA"));
+        assertEquals("VILA NOVA", GeocodificacaoPacienteService.bairroPadronizado("bairro Vl Nova"));
+        assertEquals("NOSSA SENHORA DAS GRACAS", GeocodificacaoPacienteService.bairroPadronizado("N. Sra. das Graças"));
+        assertEquals("PARQUE SANTA RITA", GeocodificacaoPacienteService.bairroPadronizado("PQ STA RITA"));
+        assertEquals("", GeocodificacaoPacienteService.bairroPadronizado(null));
+        // Palavra inteira: "JDIM" ou "RESTINGA" nao viram outra coisa.
+        assertEquals("RESTINGA", GeocodificacaoPacienteService.bairroPadronizado("Restinga"));
+    }
 }

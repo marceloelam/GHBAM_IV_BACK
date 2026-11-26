@@ -1150,14 +1150,49 @@ public class VigilanciaEpidemiologicaController {
         }
     }
 
+    /** Numero do campo da avaliacao lido como texto: vazio, zero ou invalido viram NULL (nao medido). */
+    private static String numeroAvaliacao(String coluna) {
+        return "(CASE WHEN CAST(" + coluna + " AS text) ~ '^[0-9]+([.,][0-9]+)?$' THEN CAST(REPLACE(CAST(" + coluna
+                + " AS text), ',', '.') AS double precision) END)";
+    }
+
+    private static String marcadoAvaliacao(String coluna) {
+        return "LOWER(CAST(" + coluna + " AS text)) IN ('true','t','1')";
+    }
+
+    /**
+     * Sinais medidos ou marcados na triagem, como marcadores da SindromeEpidemiologica. Sao medida, nao relato:
+     * entram depois de retirar as negacoes do texto. Faixas fora do fisiologico (ex.: 385 digitado sem virgula) nao contam.
+     */
+    static final String SINAIS_TRIAGEM_SQL = "CONCAT_WS(' ',"
+            + " CASE WHEN " + numeroAvaliacao("a.tax") + " BETWEEN 37.8 AND 42.5 THEN '" + SindromeEpidemiologica.FEBRE_MEDIDA + "' END,"
+            + " CASE WHEN " + numeroAvaliacao("a.spo") + " BETWEEN 50 AND 94.9 THEN '" + SindromeEpidemiologica.SATURACAO_MEDIDA + "' END,"
+            + " CASE WHEN " + marcadoAvaliacao("a.icterico") + " THEN '" + SindromeEpidemiologica.ICTERICIA_EXAME + "' END,"
+            + " CASE WHEN " + marcadoAvaliacao("a.rigideznuca") + " THEN '" + SindromeEpidemiologica.NUCA_EXAME + "' END,"
+            + " CASE WHEN " + marcadoAvaliacao("a.desorientado") + " OR " + marcadoAvaliacao("a.torporoso") + " OR "
+            + marcadoAvaliacao("a.comatoso") + " THEN '" + SindromeEpidemiologica.CONSCIENCIA_EXAME + "' END,"
+            + " CASE WHEN " + numeroAvaliacao("a.glasgow") + " BETWEEN 3 AND 13 THEN '" + SindromeEpidemiologica.GLASGOW_BAIXO + "' END)";
+
     static String sqlVarredura() {
+        return sqlVarredura(false);
+    }
+
+    /**
+     * Colunas 0-13 como antes; 14 = sinais medidos na triagem (ou vazio). Com comSinais, o atendimento entra
+     * tambem quando so a triagem mediu febre, mesmo sem a palavra no texto (usado pela analise por sindrome).
+     */
+    static String sqlVarredura(boolean comSinais) {
+        String filtroTexto = comSinais
+                ? "(x.txt LIKE ANY(CAST(string_to_array(:padroes, '|') AS text[])) OR s.sinais LIKE '%" + SindromeEpidemiologica.FEBRE_MEDIDA + "%')"
+                : "x.txt LIKE ANY(CAST(string_to_array(:padroes, '|') AS text[]))";
         return """
                     SELECT * FROM (
                         SELECT 'GHBAM' AS fonte, CAST(b.paciente_idpaciente AS varchar) AS paciente_id, CAST(b.idbam AS varchar) AS atendimento,
                                p.nome AS paciente, b.data AS data_caso,
                                CAST(p.latitude AS double precision) AS lat, CAST(p.longitude AS double precision) AS lon,
                                NULLIF(UPPER(TRIM(p.bairro)), '') AS bairro, NULLIF(UPPER(TRIM(p.municipio)), '') AS municipio, NULLIF(UPPER(TRIM(p.estado)), '') AS estado,
-                               r.setor AS setor, r.queixaprincipal AS queixa, t.diagnostico_provisorio AS diagnostico, x.txt AS txt
+                               r.setor AS setor, r.queixaprincipal AS queixa, t.diagnostico_provisorio AS diagnostico, x.txt AS txt,
+                               CAST(s.sinais AS varchar) AS sinais
                         FROM bam b
                         JOIN pacientes p ON p.idpaciente = b.paciente_idpaciente
                         JOIN registro r ON r.idregistro = b.registro_idregistro
@@ -1166,16 +1201,19 @@ public class VigilanciaEpidemiologicaController {
                         LEFT JOIN anamneseinternacao ai ON ai.nbam = b.idbam
                         CROSS JOIN LATERAL (SELECT """ + TEXTO_BAM_SQL + """
                          AS txt OFFSET 0) x
+                        CROSS JOIN LATERAL (SELECT """ + SINAIS_TRIAGEM_SQL + """
+                         AS sinais OFFSET 0) s
                         WHERE CAST(b.data AS date) BETWEEN :inicio AND :fim
                           AND (:unidade = '' OR b.unidade = :unidade)
                           AND COALESCE(NULLIF(UPPER(:origem), ''), 'TODOS') IN ('TODOS', 'GHBAM')
-                          AND x.txt LIKE ANY(CAST(string_to_array(:padroes, '|') AS text[]))
+                          AND """ + filtroTexto + """
+
                         UNION ALL
                         SELECT 'GPEC', CONCAT('GPEC-', a.id_cidadao), CAST(a.id AS varchar),
                                COALESCE(NULLIF(TRIM(c.nome_social), ''), c.nome), a.data_referencia,
                                CAST(d.latitude AS double precision), CAST(d.longitude AS double precision),
                                NULLIF(UPPER(TRIM(d.bairro)), ''), CAST(NULL AS varchar), CAST(NULL AS varchar),
-                               CAST(NULL AS varchar), CAST(NULL AS varchar), pt.descricao, pt.txt
+                               CAST(NULL AS varchar), CAST(NULL AS varchar), pt.descricao, pt.txt, CAST('' AS varchar)
                         FROM aps_atendimento a
                         JOIN aps_cidadao c ON c.id = a.id_cidadao
                         LEFT JOIN aps_familia f ON f.id = c.id_familia
@@ -1464,7 +1502,7 @@ public class VigilanciaEpidemiologicaController {
             try {
                 long dias = java.time.temporal.ChronoUnit.DAYS.between(dataInicio, dataFim) + 1;
                 LocalDate inicioBase = dataInicio.minusDays(dias * 4);
-                List<Object[]> brutas = em.createNativeQuery(sqlVarredura())
+                List<Object[]> brutas = em.createNativeQuery(sqlVarredura(true))
                         .setParameter("inicio", inicioBase)
                         .setParameter("fim", dataFim)
                         .setParameter("unidade", unidadeSessao)
@@ -1480,7 +1518,11 @@ public class VigilanciaEpidemiologicaController {
                 for (Object[] row : brutas) {
                     String txt = " " + texto(row[13]).trim() + " ";
                     String limpo = "GPEC".equals(row[0]) ? txt : negacao.matcher(txt).replaceAll(" ");
-                    casos.add(new SindromeEpidemiologica.Caso(texto(row[1]), LocalDate.parse(texto(row[4]).substring(0, 10)), texto(row[7]), limpo));
+                    // Sinal medido entra depois da negacao: "afebril" no texto nao apaga 38,5 C medidos.
+                    if (row.length > 14 && !texto(row[14]).isBlank()) limpo = limpo + texto(row[14]).trim() + " ";
+                    // Bairro padronizado: "JD AMERICA" e "JARDIM AMERICA" sao o mesmo aglomerado.
+                    casos.add(new SindromeEpidemiologica.Caso(texto(row[1]), LocalDate.parse(texto(row[4]).substring(0, 10)),
+                            GeocodificacaoPacienteService.bairroPadronizado(texto(row[7])), limpo));
                 }
                 double atendimentosAtuais = atendimentos(unidadeSessao, dataInicio, dataFim);
                 double atendimentosReferencia = atendimentos(unidadeSessao, inicioBase, dataInicio.minusDays(1)) / 4d;

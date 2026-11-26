@@ -95,10 +95,23 @@ public class PedidoResultadoLaboratorioService implements Serializable {
 
 	@Transactional
 	public void pdfExame(int id, String arquivo, String liberou) {
+		pdfExame(id, arquivo, liberou, null);
+	}
+
+	/** Troca o PDF e, se o navegador leu o laudo, substitui a leitura infecciosa do pedido (vigilancia). */
+	public void pdfExame(int id, String arquivo, String liberou, java.util.List<java.util.Map<String, String>> resultadosInfecciosos) {
 		PedidoResultadoLaboratorio pedido = PedidoResultadoLaboratorio.findById(id);
 		String chave = guardarArquivo(id, pedido == null ? null : pedido.getUnidade(), pedido == null ? 0 : pedido.getBam(), arquivo);
 		if (chave != null) pedidoResultadoLaboratorioRepository.pdfExameArmazenado(id, chave);
 		else pedidoResultadoLaboratorioRepository.pdfExame(id, arquivo, liberou);
+		if (pedido != null && resultadosInfecciosos != null) {
+			try {
+				resultadoInfecciosoLaudoService.substituir(id, pedido.getBam(), resultadosInfecciosos);
+			} catch (RuntimeException falha) {
+				// O laudo vale mais que a leitura: o PDF ja foi trocado, registra e segue.
+				LOG.errorf("Laboratorio: falha ao substituir resultado infeccioso do pedido %d: %s", id, falha.getClass().getSimpleName());
+			}
+		}
 	}
 
 	// Salvar

@@ -21,8 +21,21 @@ public class ResultadoInfecciosoLaudoService {
 
     @Inject EntityManager em;
 
+    /** PDF trocado (tela Exames realizados): a leitura do laudo antigo deixa de valer. null = nao lido, nada muda. */
+    @Transactional(Transactional.TxType.REQUIRES_NEW)
+    public void substituir(int idPedido, int bam, List<Map<String, String>> resultados) {
+        if (resultados == null) return;
+        em.createNativeQuery("DELETE FROM laboratorio_resultado_infeccioso WHERE idpedidoresultado = :p")
+                .setParameter("p", idPedido).executeUpdate();
+        inserir(idPedido, bam, resultados);
+    }
+
     @Transactional(Transactional.TxType.REQUIRES_NEW)
     public void gravar(int idPedido, int bam, List<Map<String, String>> resultados) {
+        inserir(idPedido, bam, resultados);
+    }
+
+    private void inserir(int idPedido, int bam, List<Map<String, String>> resultados) {
         if (resultados == null) return;
         resultados.stream().limit(MAXIMO_POR_LAUDO).forEach(item -> {
             String nome = item == null ? "" : String.valueOf(item.getOrDefault("nomeExame", "")).trim();

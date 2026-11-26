@@ -29,14 +29,24 @@ public final class EvidenciaCasoEpidemiologico {
     /** classificacao vazia = evidencias divergentes: o motivo explica e nada e sugerido. */
     public record Sugestao(String classificacao, String criterio, String motivo) {}
 
-    private static final Map<String, List<String>> SINONIMOS_EXAME = Map.of(
-            "dengue", List.of("ns1"),
-            "tuberculose", List.of("baar", "baciloscopia", "teste molecular", "trm tb"),
-            "leptospirose", List.of("leptospira"),
-            "influenza", List.of("sars cov 2", "covid", "virus respiratorios"),
-            "gripe", List.of("influenza", "sars cov 2", "covid", "virus respiratorios"),
-            "srag", List.of("influenza", "sars cov 2", "covid", "virus respiratorios"),
-            "sindrome gripal", List.of("influenza", "sars cov 2", "covid", "virus respiratorios"));
+    private static final Map<String, List<String>> SINONIMOS_EXAME = Map.ofEntries(
+            Map.entry("dengue", List.of("ns1")),
+            Map.entry("tuberculose", List.of("baar", "baciloscopia", "teste molecular", "trm tb")),
+            Map.entry("leptospirose", List.of("leptospira")),
+            Map.entry("influenza", List.of("sars cov 2", "covid", "virus respiratorios")),
+            Map.entry("gripe", List.of("influenza", "sars cov 2", "covid", "virus respiratorios")),
+            Map.entry("srag", List.of("influenza", "sars cov 2", "covid", "virus respiratorios")),
+            Map.entry("sindrome gripal", List.of("influenza", "sars cov 2", "covid", "virus respiratorios")),
+            // Exames lidos do laudo cujo nome nao cita a doenca (laboratorioResultadoInfeccioso.js).
+            Map.entry("covid", List.of("sars cov 2")),
+            Map.entry("mpox", List.of("monkeypox")),
+            Map.entry("hepatite", List.of("hbsag", "anti hcv", "hcv")),
+            Map.entry("hepatites", List.of("hbsag", "anti hcv", "hcv")),
+            Map.entry("sifilis", List.of("vdrl", "fta abs", "treponemico", "treponemicos")),
+            Map.entry("malaria", List.of("gota espessa", "plasmodium")),
+            Map.entry("febre maculosa", List.of("rickettsia", "rickettsias")),
+            Map.entry("coqueluche", List.of("bordetella")),
+            Map.entry("diarreia", List.of("rotavirus")));
     private static final List<String> NEGATIVOS = List.of("nao reagente", "negativo", "negativa", "nao detectado", "nao detectavel", "indetectavel", "ausente");
     private static final List<String> POSITIVOS = List.of("reagente", "positivo", "positiva", "detectado", "detectavel", "presente");
     private static final Set<String> SEM_CLASSIFICACAO_FINAL = Set.of("clinica", "etiologica");

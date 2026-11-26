@@ -65,4 +65,15 @@ class VigilanciaMencaoNegadaTest {
     void historicoPregressoNaoEDoencaAtual() {
         assertFalse(VigilanciaEpidemiologicaController.TEXTO_BAM_SQL.contains("a.hpp"));
     }
+
+    @Test
+    void sinaisDaTriagemSoAmpliamOFiltroDaAnaliseSindromica() {
+        String comSinais = VigilanciaEpidemiologicaController.sqlVarredura(true);
+        String semSinais = VigilanciaEpidemiologicaController.sqlVarredura();
+        for (String campo : List.of("a.tax", "a.spo", "a.icterico", "a.rigideznuca", "a.glasgow")) {
+            assertTrue(VigilanciaEpidemiologicaController.SINAIS_TRIAGEM_SQL.contains(campo), campo);
+        }
+        assertTrue(comSinais.contains("OR s.sinais LIKE"));
+        assertFalse(semSinais.contains("OR s.sinais LIKE"));
+    }
 }

@@ -165,4 +165,51 @@ class SindromeEpidemiologicaTest {
         assertTrue(termos.contains("tosse"));
         assertTrue(termos.contains("diarreia"));
     }
+
+    // ---- sinais medidos na triagem ----
+
+    @Test
+    void febreMedidaContaComoFebreSemAPalavraNoTexto() {
+        String texto = "mialgia cefaleia " + SindromeEpidemiologica.FEBRE_MEDIDA;
+        assertTrue(SindromeEpidemiologica.sindromesDoTexto(texto).contains("FEBRIL_AGUDA"));
+        assertTrue(SindromeEpidemiologica.sindromesDoTexto("mialgia cefaleia").isEmpty());
+    }
+
+    @Test
+    void sinalMedidoSozinhoNaoFazSindrome() {
+        assertTrue(SindromeEpidemiologica.sindromesDoTexto(SindromeEpidemiologica.FEBRE_MEDIDA).isEmpty());
+        assertTrue(SindromeEpidemiologica.sindromesDoTexto(SindromeEpidemiologica.SATURACAO_MEDIDA).isEmpty());
+    }
+
+    @Test
+    void saturacaoMedidaTransformaGripalEmSrag() {
+        String texto = "tosse " + SindromeEpidemiologica.FEBRE_MEDIDA + " " + SindromeEpidemiologica.SATURACAO_MEDIDA;
+        assertTrue(SindromeEpidemiologica.sindromesDoTexto(texto).contains("SRAG"));
+    }
+
+    @Test
+    void ictericiaENucaMarcadasNaTriagemAbremSindromesGraves() {
+        assertTrue(SindromeEpidemiologica.sindromesDoTexto("febre " + SindromeEpidemiologica.ICTERICIA_EXAME)
+                .contains("FEBRIL_ICTERO_HEMORRAGICA"));
+        assertTrue(SindromeEpidemiologica.sindromesDoTexto(SindromeEpidemiologica.FEBRE_MEDIDA + " " + SindromeEpidemiologica.NUCA_EXAME)
+                .contains("NEUROLOGICA_FEBRIL"));
+        assertTrue(SindromeEpidemiologica.sindromesDoTexto(SindromeEpidemiologica.FEBRE_MEDIDA + " " + SindromeEpidemiologica.GLASGOW_BAIXO)
+                .contains("NEUROLOGICA_FEBRIL"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void painelMostraQuantosCasosTemSinalMedido() {
+        LocalDate fim = LocalDate.of(2026, 11, 20);
+        List<SindromeEpidemiologica.Caso> casos = List.of(
+                new SindromeEpidemiologica.Caso("1", fim, "CENTRO", "mialgia cefaleia " + SindromeEpidemiologica.FEBRE_MEDIDA),
+                new SindromeEpidemiologica.Caso("2", fim, "CENTRO", "febre mialgia cefaleia"));
+        Map<String, Object> painel = SindromeEpidemiologica.painel(casos, fim.minusDays(6), fim, 1d);
+        Map<String, Object> febril = ((List<Map<String, Object>>) painel.get("sindromes")).stream()
+                .filter(s -> "FEBRIL_AGUDA".equals(s.get("codigo"))).findFirst().orElseThrow();
+        assertEquals(2L, ((Number) febril.get("casos")).longValue());
+        List<Map<String, Object>> medidos = (List<Map<String, Object>>) febril.get("sinaisMedidos");
+        assertEquals(1, medidos.size());
+        assertEquals(1L, ((Number) medidos.get(0).get("casos")).longValue());
+    }
 }

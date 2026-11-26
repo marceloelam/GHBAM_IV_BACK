@@ -240,6 +240,31 @@ public class GeocodificacaoPacienteService {
 		return s.replace(" ", "");
 	}
 
+	/** Abreviacoes comuns do cadastro: "JD" e "JARDIM" sao o mesmo bairro. So palavra inteira. */
+	private static final Map<String, String> ABREVIACOES_BAIRRO = Map.ofEntries(
+			Map.entry("JD", "JARDIM"), Map.entry("JRD", "JARDIM"), Map.entry("JARD", "JARDIM"),
+			Map.entry("VL", "VILA"), Map.entry("PQ", "PARQUE"), Map.entry("PQE", "PARQUE"), Map.entry("PRQ", "PARQUE"),
+			Map.entry("STA", "SANTA"), Map.entry("STO", "SANTO"),
+			Map.entry("CJ", "CONJUNTO"), Map.entry("CONJ", "CONJUNTO"), Map.entry("CJTO", "CONJUNTO"),
+			Map.entry("RES", "RESIDENCIAL"), Map.entry("RESID", "RESIDENCIAL"),
+			Map.entry("LOT", "LOTEAMENTO"), Map.entry("LOTEAM", "LOTEAMENTO"), Map.entry("CHAC", "CHACARA"),
+			Map.entry("NSA", "NOSSA"), Map.entry("SRA", "SENHORA"), Map.entry("NS", "NOSSA SENHORA"));
+
+	/**
+	 * Bairro para comparar e agrupar (nunca grava no cadastro): sem acento, maiusculo, sem pontuacao,
+	 * sem o prefixo "BAIRRO" e com as abreviacoes por extenso. "Jd. América" e "JARDIM AMERICA" dao o mesmo.
+	 */
+	public static String bairroPadronizado(String bairro) {
+		String b = normalizar(bairro).replaceFirst("^BAIRRO ", "");
+		if (b.isEmpty()) return "";
+		StringBuilder out = new StringBuilder();
+		for (String palavra : b.split(" ")) {
+			if (out.length() > 0) out.append(' ');
+			out.append(ABREVIACOES_BAIRRO.getOrDefault(palavra, palavra));
+		}
+		return out.toString().replaceAll("^N S ", "NOSSA SENHORA ").replaceAll("\\bN SENHORA\\b", "NOSSA SENHORA");
+	}
+
 	private static final class TabelaLocal {
 		static final Map<String, double[]> MUNICIPIOS = new java.util.HashMap<>();
 		// chave "MUNICIPIO|BAIRRO" sem espacos: "BRISAMAR" e "BRISA MAR" caem no mesmo bairro.
@@ -350,8 +375,10 @@ public class GeocodificacaoPacienteService {
 			return null;
 		}
 		String b = semEspaco(normalizar(bairro).replaceFirst("^BAIRRO ", ""));
+		String bExtenso = semEspaco(bairroPadronizado(bairro));
 		// Bairro oficial do IBGE (qualquer UF; chave com a UF: "Bom Jesus/PI" nao cai no RJ).
 		double[] ibge = b.isEmpty() ? null : TabelaLocal.BAIRROS_IBGE.get(uf + "|" + mun + "|" + b);
+		if (ibge == null && !bExtenso.isEmpty() && !bExtenso.equals(b)) ibge = TabelaLocal.BAIRROS_IBGE.get(uf + "|" + mun + "|" + bExtenso);
 		// Outro estado: bairro do IBGE ou a sede do municipio.
 		if (!uf.equals("RJ")) {
 			if (ibge != null) {
@@ -362,6 +389,10 @@ public class GeocodificacaoPacienteService {
 		}
 		if (!b.isEmpty()) {
 			double[] c = TabelaLocal.BAIRROS.get(mun + "|" + b);
+			if (c == null && !bExtenso.equals(b)) {
+				// "JD AMERICA" nao estava na tabela; "JARDIM AMERICA" esta.
+				c = TabelaLocal.BAIRROS.get(mun + "|" + bExtenso);
+			}
 			if (c == null) {
 				c = ibge;
 			}

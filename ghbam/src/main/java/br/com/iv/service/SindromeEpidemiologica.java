@@ -65,9 +65,31 @@ public final class SindromeEpidemiologica {
         }
     }
 
+    // ---- sinais medidos na triagem --------------------------------------------------------------
+    // Marcadores acrescentados ao texto a partir dos campos estruturados da avaliacao (depois de retirar as
+    // negacoes, porque sao medida e nao relato). Limites: febre >= 37,8 C (definicao do MS), SpO2 < 95% (SRAG),
+    // Glasgow 3 a 13. Campo zerado ou fora da faixa fisiologica = nao medido.
+
+    public static final String FEBRE_MEDIDA = "febre medida";
+    public static final String SATURACAO_MEDIDA = "saturacao medida abaixo de 95";
+    public static final String ICTERICIA_EXAME = "ictericia ao exame";
+    public static final String NUCA_EXAME = "rigidez de nuca ao exame";
+    public static final String CONSCIENCIA_EXAME = "rebaixamento de consciencia ao exame";
+    public static final String GLASGOW_BAIXO = "glasgow rebaixado";
+    /** Ordem e rotulos mostrados no painel. */
+    static final Map<String, String> SINAIS_MEDIDOS = new LinkedHashMap<>();
+    static {
+        SINAIS_MEDIDOS.put(FEBRE_MEDIDA, "Febre medida (≥ 37,8 °C)");
+        SINAIS_MEDIDOS.put(SATURACAO_MEDIDA, "Saturação medida abaixo de 95%");
+        SINAIS_MEDIDOS.put(ICTERICIA_EXAME, "Icterícia marcada na triagem");
+        SINAIS_MEDIDOS.put(NUCA_EXAME, "Rigidez de nuca marcada na triagem");
+        SINAIS_MEDIDOS.put(CONSCIENCIA_EXAME, "Desorientado, torporoso ou comatoso na triagem");
+        SINAIS_MEDIDOS.put(GLASGOW_BAIXO, "Glasgow 13 ou menos");
+    }
+
     // ---- sintomas -------------------------------------------------------------------------------
 
-    private static final List<String> FEBRE = List.of("febre", "febril", "pirexia", "hipertermia", "febre referida");
+    private static final List<String> FEBRE = List.of("febre", "febril", "pirexia", "hipertermia", "febre referida", FEBRE_MEDIDA);
     private static final List<String> MIALGIA = List.of("mialgia", "mialgias", "dor no corpo", "dores no corpo", "dores musculares", "dor muscular");
     private static final List<String> CEFALEIA = List.of("cefaleia", "dor de cabeca");
     private static final List<String> RETRO = List.of("dor retro orbitaria", "dor retroorbitaria", "dor atras dos olhos");
@@ -79,15 +101,15 @@ public final class SindromeEpidemiologica {
     private static final List<String> CALAFRIO = List.of("calafrio", "calafrios");
     private static final List<String> OLFATO = List.of("anosmia", "ageusia", "perda de olfato", "perda do olfato", "perda de paladar", "perda do paladar");
     private static final List<String> DISPNEIA = List.of("dispneia", "falta de ar", "desconforto respiratorio", "saturacao baixa", "hipoxemia",
-            "cianose", "esforco respiratorio", "taquidispneia", "pressao no torax", "aperto no torax");
+            "cianose", "esforco respiratorio", "taquidispneia", "pressao no torax", "aperto no torax", SATURACAO_MEDIDA);
     private static final List<String> DIARREIA = List.of("diarreia", "diarreica", "evacuacoes liquidas", "fezes liquidas", "fezes amolecidas",
             "gastroenterite", "gastroenterocolite", "disenteria");
-    private static final List<String> ICTERICIA = List.of("ictericia", "icterico", "icterica", "pele amarelada", "olhos amarelados");
+    private static final List<String> ICTERICIA = List.of("ictericia", "icterico", "icterica", "pele amarelada", "olhos amarelados", ICTERICIA_EXAME);
     private static final List<String> SANGRAMENTO = List.of("sangramento", "hemorragia", "hemorragico", "petequias", "gengivorragia", "epistaxe",
             "hematemese", "melena", "hematuria", "prova do laco positiva", "equimoses");
     private static final List<String> NEUROLOGICO = List.of("rigidez de nuca", "sinais meningeos", "sinal de kernig", "sinal de brudzinski",
             "abaulamento de fontanela", "confusao mental", "rebaixamento do nivel de consciencia", "rebaixamento de consciencia",
-            "convulsao", "convulsoes", "crise convulsiva", "desorientado", "desorientada");
+            "convulsao", "convulsoes", "crise convulsiva", "desorientado", "desorientada", NUCA_EXAME, CONSCIENCIA_EXAME, GLASGOW_BAIXO);
     private static final List<String> LINFONODO = List.of("linfadenopatia", "linfonodomegalia", "adenomegalia", "ingua");
 
     // ---- pistas e hipoteses compartilhadas -------------------------------------------------------
@@ -346,6 +368,7 @@ public final class SindromeEpidemiologica {
         final Map<String, Grau> grauPorPaciente = new HashMap<>();
         final Set<String> comDiferencial = new HashSet<>();
         final Map<String, Map<String, Set<String>>> hipoteses = new LinkedHashMap<>();
+        final Map<String, Set<String>> sinaisMedidos = new LinkedHashMap<>();
 
         Acumulado() {
             for (int i = 0; i < JANELAS; i++) janelas.add(new HashSet<>());
@@ -385,6 +408,9 @@ public final class SindromeEpidemiologica {
                 }
                 if (!atual) continue;
                 acc.grauPorPaciente.merge(caso.paciente(), grau(s, texto), (a, b) -> a.ordinal() >= b.ordinal() ? a : b);
+                for (String sinal : SINAIS_MEDIDOS.keySet()) {
+                    if (texto.contains(" " + sinal + " ")) acc.sinaisMedidos.computeIfAbsent(sinal, k -> new HashSet<>()).add(caso.paciente());
+                }
                 for (Hipotese h : s.hipoteses()) {
                     AvaliacaoHipotese a = avaliar(h, texto);
                     if (a.compativel()) {
@@ -414,7 +440,7 @@ public final class SindromeEpidemiologica {
         resposta.put("fim", fim.toString());
         resposta.put("dias", dias);
         resposta.put("aviso", "Apoio ao especialista. O sistema agrupa os atendimentos por síndrome e lista as doenças compatíveis a partir do "
-                + "texto clínico. Sintomas se repetem em muitas doenças: nenhuma hipótese é diagnóstico, e a confirmação depende de exame "
+                + "texto clínico e dos sinais medidos na triagem (temperatura, saturação, Glasgow, icterícia, rigidez de nuca). Sintomas se repetem em muitas doenças: nenhuma hipótese é diagnóstico, e a confirmação depende de exame "
                 + "ou investigação.");
         resposta.put("sindromes", sindromes);
         return resposta;
@@ -488,6 +514,16 @@ public final class SindromeEpidemiologica {
         item.put("serie", serie);
         item.put("bairros", bairros.size() > 8 ? new ArrayList<>(bairros.subList(0, 8)) : bairros);
         item.put("graus", graus);
+        List<Map<String, Object>> medidos = new ArrayList<>();
+        SINAIS_MEDIDOS.forEach((marcador, rotulo) -> {
+            long n = acc.sinaisMedidos.getOrDefault(marcador, Set.of()).size();
+            if (n == 0) return;
+            Map<String, Object> linha = new LinkedHashMap<>();
+            linha.put("rotulo", rotulo);
+            linha.put("casos", n);
+            medidos.add(linha);
+        });
+        item.put("sinaisMedidos", medidos);
         item.put("semDiferencial", atual - acc.comDiferencial.size());
         item.put("hipoteses", hipoteses);
         item.put("notificacaoImediata", hipoteses.stream().anyMatch(h -> Boolean.TRUE.equals(h.get("notificacaoImediata"))

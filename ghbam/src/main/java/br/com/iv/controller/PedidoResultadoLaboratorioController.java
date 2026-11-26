@@ -76,7 +76,7 @@ public class PedidoResultadoLaboratorioController {
 
 		String arquivoPDF = exameRequest.getArquivoPDF();
 
-		pedidoResultadoLaboratorioService.pdfExame(idPedido, arquivoPDF, servidor);
+		pedidoResultadoLaboratorioService.pdfExame(idPedido, arquivoPDF, servidor, exameRequest.getResultadosInfecciosos());
 		return Response.ok().build();
 	}
 	
