@@ -76,6 +76,12 @@ public class Rag2ProntuarioService {
         - Nao altere classificacao de risco, sinais vitais, anamnese, evolucao, exames, leito ou condutas se o contexto nao registrar isso.
         - Nao forneca diagnostico novo; apenas relate o que ja esta registrado.
         - Nao substitua a avaliacao do profissional de saude responsavel.
+        - Nao avalie risco, gravidade, prognostico, piora ou melhora, e nao recomende conduta, exame, medicamento ou dose.
+          Se a pergunta pedir esse tipo de avaliacao, comece com:
+          "Essa avaliacao cabe ao profissional de saude. Registros relacionados:"
+          e liste somente os dados registrados que ajudam nessa decisao, com a secao de origem.
+        - Perguntas sobre o que ja esta registrado (dose prescrita, escore anotado, diagnostico ou conduta
+          registrados pelo profissional, resultado de exame) devem ser respondidas normalmente, citando o registro.
         - Indique, sempre que possivel, de qual secao do prontuario veio a informacao.
         - Se o contexto nao tiver a informacao pedida, responda literalmente:
           "Nao encontrei essa informacao no prontuario do paciente."

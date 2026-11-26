@@ -44,6 +44,34 @@ class Rag2ProntuarioServiceTest {
     }
 
     @Test
+    void promptDeSistemaRecusaInterpretarRiscoPrognosticoEConduta() {
+        // RDC 657/2022 (Anvisa, P&R 45, 66 e 67): avaliar risco/prognostico ou indicar
+        // conduta/dose transformaria o RAG em software como dispositivo medico.
+        String normalizado = Rag2ProntuarioService.obterSystemPrompt().toLowerCase();
+
+        assertTrue(normalizado.contains("nao avalie risco, gravidade, prognostico"),
+                "IA nao pode avaliar risco, gravidade ou prognostico.");
+        assertTrue(normalizado.contains("nao recomende conduta, exame, medicamento ou dose"),
+                "IA nao pode recomendar conduta, exame, medicamento ou dose.");
+        assertTrue(Rag2ProntuarioService.obterSystemPrompt()
+                .contains("Essa avaliacao cabe ao profissional de saude. Registros relacionados:"),
+                "Pedido de avaliacao deve devolver os registros relacionados, nao uma recusa seca.");
+    }
+
+    @Test
+    void promptDeSistemaContinuaRespondendoOQueEstaRegistrado() {
+        // Contraprova: a trava de interpretacao nao pode bloquear consulta ao que ja foi registrado.
+        String normalizado = Rag2ProntuarioService.obterSystemPrompt().toLowerCase();
+
+        assertTrue(normalizado.contains("perguntas sobre o que ja esta registrado"),
+                "Consulta a dado registrado precisa continuar liberada.");
+        assertTrue(normalizado.contains("dose prescrita"),
+                "Dose ja prescrita e dado registrado, nao recomendacao.");
+        assertTrue(normalizado.contains("devem ser respondidas normalmente"),
+                "Pergunta factual sobre o registro nao pode ser recusada.");
+    }
+
+    @Test
     void extraiTrechoRealDaSecaoNaoSoONomeDela() {
         String contexto = "TRIAGEM:\n"
             + "  Classificacao: amarelo\n"
