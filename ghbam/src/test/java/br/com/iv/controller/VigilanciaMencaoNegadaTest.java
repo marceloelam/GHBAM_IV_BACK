@@ -77,6 +77,11 @@ class VigilanciaMencaoNegadaTest {
         assertFalse(semSinais.contains("OR s.sinais LIKE"));
         // "?" em consulta nativa vira parametro posicional no Hibernate e derruba o mapa inteiro.
         assertFalse(comSinais.contains("?"));
+        assertFalse(VigilanciaEpidemiologicaController.SINAIS_TRIAGEM_SQL.contains("{"));
+        // Text block apaga o espaco final de "AND ": sem o espaco no filtro, o SQL virava "ANDx.txt".
+        assertTrue(semSinais.contains("AND  x.txt LIKE") || semSinais.contains("AND x.txt LIKE"), "AND colado no filtro");
+        assertFalse(semSinais.contains("ANDx"));
+        assertFalse(semSinais.contains("CROSS JOIN LATERAL (SELECT CONCAT_WS"), "sinais so na analise por sindrome");
         assertFalse(VigilanciaEpidemiologicaController.TEXTO_BAM_SQL.contains("?"));
     }
 }

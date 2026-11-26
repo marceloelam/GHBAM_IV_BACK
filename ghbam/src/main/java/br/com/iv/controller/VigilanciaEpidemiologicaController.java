@@ -1152,8 +1152,8 @@ public class VigilanciaEpidemiologicaController {
 
     /** Numero do campo da avaliacao lido como texto: vazio, zero ou invalido viram NULL (nao medido). */
     private static String numeroAvaliacao(String coluna) {
-        // Sem "?" na regex: em consulta nativa o Hibernate le "?" como parametro posicional e a consulta quebra.
-        return "(CASE WHEN CAST(" + coluna + " AS text) ~ '^[0-9]+([.,][0-9]+){0,1}$' THEN CAST(REPLACE(CAST(" + coluna
+        // Sem "?" nem "{}" na regex: em consulta nativa o Hibernate le "?" como parametro e "{...}" como marcador.
+        return "(CASE WHEN CAST(" + coluna + " AS text) ~ '^[0-9]+([.,][0-9]+|)$' THEN CAST(REPLACE(CAST(" + coluna
                 + " AS text), ',', '.') AS double precision) END)";
     }
 
@@ -1168,7 +1168,8 @@ public class VigilanciaEpidemiologicaController {
     static final String SINAIS_TRIAGEM_SQL = "CONCAT_WS(' ',"
             + " CASE WHEN " + numeroAvaliacao("a.tax") + " BETWEEN 37.8 AND 42.5 THEN '" + SindromeEpidemiologica.FEBRE_MEDIDA + "' END,"
             + " CASE WHEN " + numeroAvaliacao("a.spo") + " BETWEEN 50 AND 94.9 THEN '" + SindromeEpidemiologica.SATURACAO_MEDIDA + "' END,"
-            + " CASE WHEN " + marcadoAvaliacao("a.icterico") + " THEN '" + SindromeEpidemiologica.ICTERICIA_EXAME + "' END,"
+            // "Icterico" e "anicterico" marcados juntos = clique errado: nao conta.
+            + " CASE WHEN " + marcadoAvaliacao("a.icterico") + " AND NOT " + marcadoAvaliacao("a.anicterico") + " THEN '" + SindromeEpidemiologica.ICTERICIA_EXAME + "' END,"
             + " CASE WHEN " + marcadoAvaliacao("a.rigideznuca") + " THEN '" + SindromeEpidemiologica.NUCA_EXAME + "' END,"
             + " CASE WHEN " + marcadoAvaliacao("a.desorientado") + " OR " + marcadoAvaliacao("a.torporoso") + " OR "
             + marcadoAvaliacao("a.comatoso") + " THEN '" + SindromeEpidemiologica.CONSCIENCIA_EXAME + "' END,"
@@ -1183,9 +1184,10 @@ public class VigilanciaEpidemiologicaController {
      * tambem quando so a triagem mediu febre, mesmo sem a palavra no texto (usado pela analise por sindrome).
      */
     static String sqlVarredura(boolean comSinais) {
+        // Espaco no inicio: o text block apaga o espaco final de "AND " e o SQL virava "ANDx.txt".
         String filtroTexto = comSinais
-                ? "(x.txt LIKE ANY(CAST(string_to_array(:padroes, '|') AS text[])) OR s.sinais LIKE '%" + SindromeEpidemiologica.FEBRE_MEDIDA + "%')"
-                : "x.txt LIKE ANY(CAST(string_to_array(:padroes, '|') AS text[]))";
+                ? " (x.txt LIKE ANY(CAST(string_to_array(:padroes, '|') AS text[])) OR s.sinais LIKE '%" + SindromeEpidemiologica.FEBRE_MEDIDA + "%')"
+                : " x.txt LIKE ANY(CAST(string_to_array(:padroes, '|') AS text[]))";
         return """
                     SELECT * FROM (
                         SELECT 'GHBAM' AS fonte, CAST(b.paciente_idpaciente AS varchar) AS paciente_id, CAST(b.idbam AS varchar) AS atendimento,
@@ -1193,7 +1195,8 @@ public class VigilanciaEpidemiologicaController {
                                CAST(p.latitude AS double precision) AS lat, CAST(p.longitude AS double precision) AS lon,
                                NULLIF(UPPER(TRIM(p.bairro)), '') AS bairro, NULLIF(UPPER(TRIM(p.municipio)), '') AS municipio, NULLIF(UPPER(TRIM(p.estado)), '') AS estado,
                                r.setor AS setor, r.queixaprincipal AS queixa, t.diagnostico_provisorio AS diagnostico, x.txt AS txt,
-                               CAST(s.sinais AS varchar) AS sinais
+                               """ + (comSinais ? "CAST(s.sinais AS varchar)" : "CAST('' AS varchar)") + """
+                         AS sinais
                         FROM bam b
                         JOIN pacientes p ON p.idpaciente = b.paciente_idpaciente
                         JOIN registro r ON r.idregistro = b.registro_idregistro
@@ -1202,8 +1205,8 @@ public class VigilanciaEpidemiologicaController {
                         LEFT JOIN anamneseinternacao ai ON ai.nbam = b.idbam
                         CROSS JOIN LATERAL (SELECT """ + TEXTO_BAM_SQL + """
                          AS txt OFFSET 0) x
-                        CROSS JOIN LATERAL (SELECT """ + SINAIS_TRIAGEM_SQL + """
-                         AS sinais OFFSET 0) s
+                        """ + (comSinais ? "CROSS JOIN LATERAL (SELECT " + SINAIS_TRIAGEM_SQL + " AS sinais OFFSET 0) s" : "") + """
+
                         WHERE CAST(b.data AS date) BETWEEN :inicio AND :fim
                           AND (:unidade = '' OR b.unidade = :unidade)
                           AND COALESCE(NULLIF(UPPER(:origem), ''), 'TODOS') IN ('TODOS', 'GHBAM')
