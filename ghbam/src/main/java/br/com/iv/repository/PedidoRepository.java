@@ -45,7 +45,7 @@ public class PedidoRepository implements PanacheRepository<Pedido> {
 			dto.setUnidade(row[1] != null ? row[1].toString() : null);
 			dto.setUnidadeSigla(row[2] != null ? row[2].toString() : null);
 			dto.setComentario(row[3] != null ? row[3].toString() : null);
-			dto.setCriadoEm(row[4] != null ? ((Date) row[4]).toLocalDate() : null);
+			dto.setCriadoEm(paraLocalDate(row[4]));
 			dto.setId(row[5] != null ? ((Number) row[5]).longValue() : null);
 			dto.setMaterial(row[6] != null ? row[6].toString() : null);
 			if (row[7] != null) dto.setQuantidade(((Number) row[7]).intValue());
@@ -65,6 +65,18 @@ public class PedidoRepository implements PanacheRepository<Pedido> {
 	public void itemRecebido(int id) {
 		String sql = "UPDATE pedido_item set recebido = true  where id = :id";
 		entityManager.createNativeQuery(sql).setParameter("id", id).executeUpdate();
-		
+
+	}
+
+	// O driver/Hibernate pode devolver a coluna como LocalDate, LocalDateTime ou java.sql.Date/Timestamp.
+	private static java.time.LocalDate paraLocalDate(Object v) {
+		if (v == null) return null;
+		if (v instanceof java.time.LocalDate ld) return ld;
+		if (v instanceof java.time.LocalDateTime ldt) return ldt.toLocalDate();
+		if (v instanceof java.time.OffsetDateTime odt) return odt.toLocalDate();
+		if (v instanceof Date d) return d.toLocalDate();
+		if (v instanceof java.sql.Timestamp t) return t.toLocalDateTime().toLocalDate();
+		if (v instanceof java.util.Date d) return new java.sql.Date(d.getTime()).toLocalDate();
+		return null;
 	}
 }

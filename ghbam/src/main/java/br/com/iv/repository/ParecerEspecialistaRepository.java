@@ -33,7 +33,7 @@ public class ParecerEspecialistaRepository implements PanacheRepositoryBase<Pare
         AnamneseInternacaoDto dto = new AnamneseInternacaoDto();
         // ordem: frente, data, verso, prontuario, medico, crm, nbam
         dto.setFrente(row[0] != null ? row[0].toString() : null);
-        dto.setData(row[1] instanceof java.sql.Date ? new java.util.Date(((java.sql.Date) row[1]).getTime()) : (java.util.Date) row[1]);
+        dto.setData(paraDate(row[1]));
         dto.setVerso(row[2] != null ? row[2].toString() : null);
         dto.setProntuario(row[3] != null ? row[3].toString() : null);
         dto.setMedico(row[4] != null ? row[4].toString() : null);
@@ -41,6 +41,17 @@ public class ParecerEspecialistaRepository implements PanacheRepositoryBase<Pare
         dto.setNbam(row[6] != null ? ((Number) row[6]).intValue() : 0);
         return dto;
     }).collect(java.util.stream.Collectors.toList());
+    }
+
+    // O driver/Hibernate pode devolver a coluna date como LocalDate, LocalDateTime ou java.sql.Date.
+    private static java.util.Date paraDate(Object v) {
+        if (v == null) return null;
+        if (v instanceof java.util.Date d) return new java.util.Date(d.getTime());
+        if (v instanceof java.time.LocalDate ld) return java.sql.Date.valueOf(ld);
+        if (v instanceof java.time.LocalDateTime ldt) return java.sql.Timestamp.valueOf(ldt);
+        if (v instanceof java.time.OffsetDateTime odt) return java.util.Date.from(odt.toInstant());
+        if (v instanceof java.time.Instant i) return java.util.Date.from(i);
+        return null;
     }
     
     public List<ParecerEspecialista> findParecerEspecialistaByNbamAndUnidade(int nbam, String unidade) {
