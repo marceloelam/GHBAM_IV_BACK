@@ -47,10 +47,10 @@ public class LeitoOcupacaoGuard {
 
         recusarSeReservadoParaOutro(idleito, bam);
 
-        // Colunas 1 e 2 de cada linha: mae e nascimento, como todosIrmaos espera.
+        // Colunas 1 e 2 de cada linha: mae e nascimento, como todosIrmaos espera; 3 e 4 identificam o ocupante.
         @SuppressWarnings("unchecked")
         List<Object[]> ocupantes = entityManager.createNativeQuery(
-                "SELECT n.nbam, p.mae, cast(p.nascimento as text) FROM novointernado n "
+                "SELECT n.nbam, p.mae, cast(p.nascimento as text), p.nome, n.prontuario FROM novointernado n "
                         + "JOIN pacientes p ON p.idpaciente = n.pacientes_idpaciente "
                         + "WHERE n.local_idsetorlocalcenso = :leito AND n.alta = false AND n.nbam <> :bam")
                 .setParameter("leito", idleito)
@@ -76,11 +76,28 @@ public class LeitoOcupacaoGuard {
             Log.warnf("%s confirmada: BAM %d no leito %d, ja ocupado pelo BAM %d", acao, bam, idleito, bamOcupante);
             return;
         }
+        String nomeOcupante = texto(ocupantes.get(0)[3]);
+        String prontuarioOcupante = texto(ocupantes.get(0)[4]);
+        StringBuilder quemOcupa = new StringBuilder();
+        if (!nomeOcupante.isEmpty()) {
+            quemOcupa.append(nomeOcupante).append(" (BAM n. ").append(bamOcupante);
+            if (!prontuarioOcupante.isEmpty()) {
+                quemOcupa.append(", prontuário ").append(prontuarioOcupante);
+            }
+            quemOcupa.append(')');
+        } else {
+            quemOcupa.append("BAM n. ").append(bamOcupante);
+        }
+        if (ocupantes.size() > 1) {
+            quemOcupa.append(" e mais ").append(ocupantes.size() - 1).append(ocupantes.size() == 2 ? " paciente" : " pacientes");
+        }
         throw new WebApplicationException(Response.status(Response.Status.CONFLICT)
                 .entity(Map.of(
-                        "erro", "Este leito está ocupado pelo BAM n. " + bamOcupante + ". Confirme antes de prosseguir.",
+                        "erro", "Este leito está ocupado por " + quemOcupa + ". Confirme antes de prosseguir.",
                         "campo", "LEITO",
-                        "bamOcupante", bamOcupante))
+                        "bamOcupante", bamOcupante,
+                        "nomeOcupante", nomeOcupante,
+                        "prontuarioOcupante", prontuarioOcupante))
                 .build());
     }
 
@@ -154,6 +171,10 @@ public class LeitoOcupacaoGuard {
             }
         }
         return null;
+    }
+
+    private static String texto(Object valor) {
+        return valor == null ? "" : valor.toString().trim();
     }
 
     private static String limitar(String texto, int tamanho) {

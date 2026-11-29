@@ -19,6 +19,7 @@ import jakarta.ws.rs.core.Response;
 import br.com.iv.dto.NovoInternadoDto;
 import br.com.iv.entity.NovoInternado;
 import br.com.iv.service.BamRecenteGuard;
+import br.com.iv.service.BercoRnService;
 import br.com.iv.service.NovoInternadoService;
 
 @Path("novointernado")
@@ -31,6 +32,9 @@ public class NovoInternadoController {
 
 	@Inject
 	BamRecenteGuard bamRecenteGuard;
+
+	@Inject
+	BercoRnService bercoRnService;
 
 	@GET
 	public Response listarRegistro() {
@@ -96,6 +100,13 @@ public class NovoInternadoController {
 	public Response atualizarAltaDoPaciente(@PathParam("bam") int bam, @PathParam("acao") LocalDate acao, @PathParam("alta") boolean alta, @PathParam("quem") String quem, @PathParam("motivo") String motivo, @PathParam("idnovo") int idnovo) {
 		novointernadoService.alterarAltaDoPaciente(bam, acao, alta, quem, motivo, idnovo);
 		return Response.status(204).build();
+	}
+
+	/** Alojamento conjunto: devolve (criando se preciso) o berco "<leito da mae> - BERÇO n" para o RN. */
+	@POST
+	@Path("/rn/{bam}/berco")
+	public Response obterBercoJuntoDaMae(@PathParam("bam") int bam, @QueryParam("unidade") String unidade, @QueryParam("quem") String quem) {
+		return Response.ok(bercoRnService.obterBercoJuntoDaMae(bam, unidade, quem)).build();
 	}
 
 	@POST
