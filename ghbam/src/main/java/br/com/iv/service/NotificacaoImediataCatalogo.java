@@ -46,6 +46,10 @@ public final class NotificacaoImediataCatalogo {
 			new Agravo("Antraz", List.of("antraz"), true, INDIVIDUAL),
 			new Agravo("Febre hemorrágica viral / Ebola", List.of("ebola", "febre hemorragica"), true, INDIVIDUAL),
 			new Agravo("Influenza por novo subtipo", List.of("influenza aviaria", "gripe aviaria", "h5n1"), true, INDIVIDUAL),
+			// Imediata ao municipio (Lista Nacional): acidente por animal potencialmente transmissor da raiva,
+			// coqueluche, febre tifoide, leptospirose e violencia autoprovocada (tentativa de suicidio).
+			new Agravo("Violência autoprovocada (tentativa de suicídio)", List.of("tentativa de suicidio", "tentativa de autoexterminio",
+					"tentativa de auto exterminio", "autoexterminio", "auto exterminio", "lesao autoprovocada", "autolesao", "automutilacao"), true, "VIOLENCIA_INTERPESSOAL"),
 			// Semanal
 			new Agravo("Dengue", List.of("dengue"), false, "DENGUE_CHIKUNGUNYA"),
 			new Agravo("Chikungunya", List.of("chikungunya"), false, "DENGUE_CHIKUNGUNYA"),
@@ -57,18 +61,27 @@ public final class NotificacaoImediataCatalogo {
 			// "mordedura" sozinha pega "mordedura de lingua" (convulsao): exige o animal.
 			new Agravo("Atendimento antirrábico", List.of("antirrabica", "antirrabico", "mordedura de cao", "mordedura de cachorro", "mordedura de gato",
 					"mordedura de morcego", "mordedura de macaco", "mordedura de animal", "mordida de cao", "mordida de cachorro", "mordida de gato",
-					"mordida de morcego", "mordida de macaco", "mordida de animal", "agressao por cao", "agressao por animal"), false, INDIVIDUAL),
-			new Agravo("Leptospirose", List.of("leptospirose"), false, "LEPTOSPIROSE"),
+					"mordida de morcego", "mordida de macaco", "mordida de animal", "agressao por cao", "agressao por animal"), true, INDIVIDUAL),
+			new Agravo("Leptospirose", List.of("leptospirose"), true, "LEPTOSPIROSE"),
 			new Agravo("Tuberculose", List.of("tuberculose"), false, "TUBERCULOSE"),
-			new Agravo("Coqueluche", List.of("coqueluche"), false, "COQUELUCHE"),
+			new Agravo("Coqueluche", List.of("coqueluche"), true, "COQUELUCHE"),
 			// "hepatite b/c" sozinha pega vacina do RN e teste rapido nao reagente do pre-natal: exige exame reagente ou quadro.
 			new Agravo("Hepatites virais", List.of("hepatite viral", "hepatite viral aguda", "hepatite aguda", "hbsag reagente", "hbsag positivo",
-					"anti hcv reagente", "anti hcv positivo", "hepatite b cronica", "hepatite c cronica"), false, "HEPATITES_VIRAIS"),
-			new Agravo("Febre tifoide", List.of("febre tifoide"), false, "FEBRE_TIFOIDE"),
+					"anti hcv reagente", "anti hcv positivo", "hepatite b cronica", "hepatite c cronica",
+					// Hepatite A tambem e de notificacao; "hepatite a" sozinha confunde com "hepatite a esclarecer".
+					"anti hav igm reagente", "anti hav igm positivo", "hav igm reagente", "hepatite viral a"), false, "HEPATITES_VIRAIS"),
+			new Agravo("Febre tifoide", List.of("febre tifoide"), true, "FEBRE_TIFOIDE"),
 			new Agravo("Leishmaniose visceral", List.of("leishmaniose visceral", "calazar"), false, "LV"),
 			new Agravo("Leishmaniose tegumentar", List.of("leishmaniose tegumentar"), false, "LTA"),
 			new Agravo("Hanseníase", List.of("hanseniase"), false, "HANSENIASE"),
 			new Agravo("Esquistossomose", List.of("esquistossomose"), false, "ESQUISTOSSOMOSE"),
+			// Sifilis com contexto de gestacao/parto vai na ficha propria (vem antes da adquirida: vira a ficha sugerida).
+			new Agravo("Sífilis em gestante", List.of("sifilis gestacional", "sifilis na gestacao", "sifilis em gestante", "sifilis adquirida",
+					"sifilis primaria", "sifilis secundaria", "sifilis terciaria", "sifilis latente", "vdrl reagente", "vdrl positivo"), false, "SIFILIS_GESTANTE",
+					java.util.regex.Pattern.compile(" (?:gestante|gestacao|gestacional|gravida|parturiente|puerpera|pre natal|prenatal|trabalho de parto)(?= )")),
+			new Agravo("Sífilis congênita", List.of("sifilis congenita"), false, "SIFILIS_CONGENITA"),
+			new Agravo("Acidente com material biológico", List.of("acidente com material biologico", "acidente perfurocortante", "acidente perfuro cortante",
+					"exposicao a material biologico", "acidente com agulha", "acidente biologico"), false, "ACIDENTE_MATERIAL_BIOLOGICO"),
 			// "sifilis" sozinha pega o rastreio do pre-natal ("VDRL para sifilis"): exige a forma clinica ou o exame reagente.
 			new Agravo("Sífilis adquirida", List.of("sifilis adquirida", "sifilis primaria", "sifilis secundaria", "sifilis terciaria", "sifilis latente",
 					"cancro duro", "vdrl reagente", "vdrl positivo"), false, INDIVIDUAL),
