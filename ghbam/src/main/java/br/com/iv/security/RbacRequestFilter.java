@@ -192,6 +192,9 @@ public class RbacRequestFilter implements ContainerRequestFilter {
     @Inject
     RoutePermissionCatalog routePermissionCatalog;
 
+    @Inject
+    br.com.iv.plataforma.ApiClienteService apiClienteService;
+
     @Override
     public void filter(ContainerRequestContext requestContext) throws IOException {
         String path = normalize(requestContext.getUriInfo().getPath());
@@ -278,6 +281,20 @@ public class RbacRequestFilter implements ContainerRequestFilter {
             logShadow(requestContext, "missing-user", path, String.join(",", requiredPermissions));
             requestContext.abortWith(error(Response.Status.UNAUTHORIZED, "Usuario nao autenticado"));
             return;
+        }
+
+        // Sistema integrador: tipo de acesso (leitura/escrita) vale sempre, independente de "enforce".
+        if (user.matricula().startsWith(br.com.iv.plataforma.ApiClienteService.PREFIXO)) {
+            br.com.iv.plataforma.ApiClienteService.Cliente cliente = apiClienteService.buscarAtivo(
+                    user.matricula().substring(br.com.iv.plataforma.ApiClienteService.PREFIXO.length()));
+            String motivo = cliente == null ? "Sistema integrador inativo"
+                    : br.com.iv.plataforma.ApiClienteService.bloqueioPorAcesso(cliente.acesso(), requestContext.getMethod(), path);
+            if (motivo != null) {
+                requestContext.setProperty("ghbam.rbac.decision", "denied-integrador-acesso");
+                logShadow(requestContext, "denied-integrador-acesso", path, String.join(",", requiredPermissions));
+                requestContext.abortWith(error(Response.Status.FORBIDDEN, motivo));
+                return;
+            }
         }
 
         // Bloqueio incondicional (independe de "enforce"): enquanto a senha ainda

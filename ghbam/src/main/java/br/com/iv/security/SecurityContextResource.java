@@ -41,7 +41,10 @@ public class SecurityContextResource {
         }
 
         Map<String, Object> body = user.toResponseMap();
-        body.put("rotasMapeadas", routePermissionCatalog.all());
+        // Sistema integrador nao recebe o mapa de rotas x permissoes (nao precisa e ajudaria a explorar a API).
+        if (!user.matricula().startsWith(br.com.iv.plataforma.ApiClienteService.PREFIXO)) {
+            body.put("rotasMapeadas", routePermissionCatalog.all());
+        }
         body.put("observacao", "Permissoes calculadas pelo backend a partir das tabelas servidor/servidor2.");
         return Response.ok(body).build();
     }

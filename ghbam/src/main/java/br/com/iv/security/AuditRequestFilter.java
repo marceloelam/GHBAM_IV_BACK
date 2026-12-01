@@ -320,7 +320,8 @@ public class AuditRequestFilter implements ContainerRequestFilter, ContainerResp
                 .anyMatch(prefix -> path.equals(prefix.replaceAll("/+$", "")) || path.startsWith(prefix));
     }
 
-    private boolean isLegacyGetWrite(String path) {
+    // Publico/estatico: tambem usado para barrar GET legado com escrita em integrador somente leitura.
+    public static boolean isLegacyGetWrite(String path) {
         String compact = path.replace("-", "").replace("_", "").replace("/", "").replace(" ", "");
         return LEGACY_GET_WRITE_TOKENS.stream().anyMatch(compact::contains);
     }
