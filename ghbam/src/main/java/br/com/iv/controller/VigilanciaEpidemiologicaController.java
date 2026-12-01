@@ -34,6 +34,7 @@ import br.com.iv.service.ClassificacaoCasoEpidemiologico;
 import br.com.iv.service.DefinicaoCasoEpidemiologico;
 import br.com.iv.service.EvidenciaCasoEpidemiologico;
 import br.com.iv.service.GeocodificacaoPacienteService;
+import br.com.iv.service.NotificacaoImediataCatalogo;
 import br.com.iv.service.NotificacaoSinanService;
 import br.com.iv.service.OcorrenciaSistemaService;
 import br.com.iv.service.SindromeEpidemiologica;
@@ -906,6 +907,115 @@ public class VigilanciaEpidemiologicaController {
             return Response.status(Response.Status.SERVICE_UNAVAILABLE)
                     .entity(Map.of("erro", "Nao foi possivel consultar o mapa epidemiologico."))
                     .build();
+        }
+    }
+
+    /**
+     * Selo do InfoDengue do municipio da requisicao (dengue, chikungunya, zika). Fica sob "mapa/" para herdar
+     * as permissoes do mapa. So' informativo: nao entra em regra, alerta ou contagem; nunca espera a internet.
+     */
+    @GET @Path("mapa/infodengue")
+    public Response infoDengue() {
+        try {
+            String municipio = io.quarkus.arc.Arc.container()
+                    .instance(br.com.iv.plataforma.municipio.MunicipioRoteamento.class).get().atual();
+            return Response.ok(io.quarkus.arc.Arc.container()
+                    .instance(br.com.iv.service.InfoDengueService.class).get().resumo(municipio)).build();
+        } catch (Exception e) {
+            LOG.warn("InfoDengue indisponivel: " + e.getMessage());
+            return Response.ok(Map.of("ligado", false, "doencas", Map.of())).build();
+        }
+    }
+
+    // Janela da lista: uma semana epidemiologica (os semanais); os imediatos mostram o prazo de 24 h vencido.
+    private static final int DIAS_NOTIFICACAO_IMEDIATA = 6;
+    private static final Map<String, Object[]> NOTIFICACAO_IMEDIATA_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Atendimentos dos ultimos dias cujo texto cita agravo de notificacao IMEDIATA (sem mencao negada) e que
+     * ainda nao tem ficha SINAN enviada. So lembra a vigilancia: nao diagnostica nem cria ficha.
+     * Rota "vigilancia-epidemiologica" = vigilancia, CCIH e adm (lista pacientes; leitura registrada no log).
+     */
+    @GET @Path("notificacao-imediata")
+    @Transactional
+    public Response notificacaoImediata(@QueryParam("unidade") String unidadeInformada, @QueryParam("dias") Integer diasInformados) {
+        try {
+            String unidade = unidadeEfetiva(unidadeInformada);
+            // Padrao: 1 semana. Ate 31 dias para conferir um periodo maior (ex.: revisao mensal da vigilancia).
+            int diasAtras = diasInformados == null ? DIAS_NOTIFICACAO_IMEDIATA : Math.max(0, Math.min(30, diasInformados - 1));
+            String chave = porMunicipio(LocalDate.now() + "|" + unidade + "|" + diasAtras);
+            Object[] cache = NOTIFICACAO_IMEDIATA_CACHE.get(chave);
+            if (cache != null && System.currentTimeMillis() - (Long) cache[0] < 5 * 60 * 1000L) {
+                return Response.ok(cache[1]).build();
+            }
+            List<String> termos = NotificacaoImediataCatalogo.todosTermos();
+            LocalDate fim = LocalDate.now();
+            @SuppressWarnings("unchecked")
+            List<Object[]> brutas = em.createNativeQuery(sqlVarredura())
+                    .setParameter("inicio", fim.minusDays(diasAtras))
+                    .setParameter("fim", fim)
+                    .setParameter("unidade", texto(unidade))
+                    .setParameter("origem", "GHBAM")
+                    .setParameter("padroes", padroesDe(termos))
+                    .setParameter("acentos", ACENTOS)
+                    .setParameter("semAcentos", SEM_ACENTOS)
+                    .getResultList();
+            java.util.regex.Pattern negacao = java.util.regex.Pattern.compile(regexMencaoNegada(String.join(",", termos)));
+            Map<String, Map<String, Object>> porBam = new LinkedHashMap<>();
+            for (Object[] linha : brutas) {
+                if (!"GHBAM".equals(texto(linha[0]))) continue;
+                String textoSemNegacao = negacao.matcher(" " + texto(linha[13]) + " ").replaceAll(" ");
+                List<NotificacaoImediataCatalogo.Agravo> citados = NotificacaoImediataCatalogo.agravosCitados(textoSemNegacao);
+                if (citados.isEmpty()) continue;
+                List<String> agravos = citados.stream().map(NotificacaoImediataCatalogo.Agravo::nome).toList();
+                // A ficha sugerida e a do primeiro agravo imediato (se houver); o profissional pode trocar na tela.
+                NotificacaoImediataCatalogo.Agravo principal = citados.stream().filter(NotificacaoImediataCatalogo.Agravo::imediata).findFirst().orElse(citados.get(0));
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("bam", texto(linha[2]));
+                item.put("idpaciente", texto(linha[1]));
+                item.put("paciente", texto(linha[3]));
+                item.put("dataAtendimento", linha[4] == null ? null : String.valueOf(linha[4]));
+                item.put("setor", texto(linha[10]));
+                item.put("diagnostico", texto(linha[12]));
+                item.put("agravos", agravos);
+                item.put("imediata", principal.imediata());
+                item.put("agravoPrincipal", principal.nome());
+                item.put("tipoFicha", principal.tipoFicha());
+                // Por que entrou: trecho do texto (normalizado) em volta do termo. Lista ja e nominal e restrita.
+                item.put("trecho", NotificacaoImediataCatalogo.trecho(textoSemNegacao, principal));
+                item.put("ficha", "SEM_FICHA");
+                porBam.putIfAbsent(texto(linha[2]), item);
+            }
+            if (!porBam.isEmpty()) {
+                String bams = porBam.keySet().stream().collect(java.util.stream.Collectors.joining(",", "{", "}"));
+                @SuppressWarnings("unchecked") List<Object[]> fichas = em.createNativeQuery(
+                        "SELECT CAST(idbam AS varchar), status FROM notificacao_sinan WHERE idbam = ANY(CAST(:bams AS int[]))")
+                        .setParameter("bams", bams).getResultList();
+                for (Object[] ficha : fichas) {
+                    // Ficha enviada (qualquer status alem de rascunho) tira o paciente da lista; rascunho continua pendente.
+                    if ("RASCUNHO".equals(texto(ficha[1]))) {
+                        Map<String, Object> item = porBam.get(texto(ficha[0]));
+                        if (item != null && "SEM_FICHA".equals(item.get("ficha"))) item.put("ficha", "RASCUNHO");
+                    } else {
+                        porBam.remove(texto(ficha[0]));
+                    }
+                }
+            }
+            Map<String, Object> resposta = new LinkedHashMap<>();
+            resposta.put("geradoEm", java.time.LocalDateTime.now().toString());
+            resposta.put("dias", diasAtras + 1);
+            // Imediatos primeiro; dentro de cada grupo, o atendimento mais recente.
+            List<Map<String, Object>> itens = new ArrayList<>(porBam.values());
+            itens.sort(java.util.Comparator.comparing((Map<String, Object> i) -> !Boolean.TRUE.equals(i.get("imediata"))));
+            resposta.put("itens", itens);
+            resposta.put("aviso", "Texto do atendimento cita agravo de notificação compulsória. Não é diagnóstico: confira o caso; imediatos em até 24 h, os demais na semana.");
+            NOTIFICACAO_IMEDIATA_CACHE.put(chave, new Object[] { System.currentTimeMillis(), resposta });
+            LOG.infof("VIGILANCIA notificacao-imediata unidade=%s itens=%d", unidade, porBam.size());
+            return Response.ok(resposta).build();
+        } catch (Exception e) {
+            LOG.error("Falha na lista de notificacao imediata", e);
+            return Response.status(Response.Status.SERVICE_UNAVAILABLE)
+                    .entity(Map.of("erro", "Não foi possível montar a lista de notificação imediata.")).build();
         }
     }
 
