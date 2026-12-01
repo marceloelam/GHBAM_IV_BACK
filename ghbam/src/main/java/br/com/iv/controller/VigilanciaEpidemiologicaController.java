@@ -2669,6 +2669,92 @@ public class VigilanciaEpidemiologicaController {
         return Response.ok(resposta).build();
     }
 
+    // Sugestoes do sistema na tela de configuracao: os aumentos fora da lista monitorada (mesma conta do
+    // "emergentes" do mapa) da ultima semana, sem os ja monitorados e sem os que a vigilancia ignorou.
+    // Incluir = POST configuracao (igual ao "Monitorar" do mapa). Nada entra sozinho.
+    // Rota "vigilancia-epidemiologica/configuracao": so quem configura (RoutePermissionCatalog).
+    private static final int DIAS_SUGESTAO = 7;
+
+    private String chaveSugestao(String rotulo) {
+        String chave = normalizarBusca(rotulo);
+        return chave.length() > 200 ? chave.substring(0, 200) : chave;
+    }
+
+    @GET @Path("configuracao/sugestoes")
+    @Transactional
+    public Response sugestoes() {
+        String unidade = unidadeEfetiva("");
+        if (unidade.isBlank()) {
+            return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("erro", "Unidade de trabalho nao identificada.")).build();
+        }
+        LocalDate fim = LocalDate.now();
+        Response base = emergentes(fim.minusDays(DIAS_SUGESTAO - 1L).toString(), fim.toString(), unidade, "");
+        if (base.getStatus() != 200 || !(base.getEntity() instanceof Map<?, ?> corpo)) return base;
+        @SuppressWarnings("unchecked") List<Map<String, Object>> encontrados = (List<Map<String, Object>>) corpo.get("itens");
+        @SuppressWarnings("unchecked") List<Object[]> ignoradasRows = em.createNativeQuery(
+                "SELECT id, chave, rotulo, ignorado_por, CAST(ignorado_em AS varchar) FROM vigilancia_epidemiologica_sugestao_ignorada WHERE unidade=:u ORDER BY ignorado_em DESC")
+                .setParameter("u", unidade).getResultList();
+        java.util.Set<String> chavesIgnoradas = new java.util.HashSet<>();
+        List<Map<String, Object>> ignoradas = new ArrayList<>();
+        for (Object[] r : ignoradasRows) {
+            chavesIgnoradas.add(texto(r[1]));
+            Map<String, Object> ig = new LinkedHashMap<>();
+            ig.put("id", ((Number) r[0]).intValue());
+            ig.put("rotulo", texto(r[2]));
+            ig.put("ignoradoPor", texto(r[3]));
+            ig.put("ignoradoEm", texto(r[4]));
+            ignoradas.add(ig);
+        }
+        List<Map<String, Object>> itens = new ArrayList<>();
+        for (Map<String, Object> item : encontrados == null ? List.<Map<String, Object>>of() : encontrados) {
+            if (Boolean.TRUE.equals(item.get("monitorado"))) continue;
+            String chave = chaveSugestao(texto(item.get("rotulo")));
+            if (chavesIgnoradas.contains(chave)) continue;
+            Map<String, Object> sugestao = new LinkedHashMap<>(item);
+            sugestao.put("chave", chave);
+            // Agravo de notificacao compulsoria pesa mais: vem com destaque e na frente.
+            List<NotificacaoImediataCatalogo.Agravo> agravos = NotificacaoImediataCatalogo.agravosCitados(chave);
+            sugestao.put("notificavel", agravos.isEmpty() ? null : agravos.get(0).nome());
+            itens.add(sugestao);
+        }
+        itens.sort(java.util.Comparator.comparing((Map<String, Object> i) -> i.get("notificavel") == null)
+                .thenComparing(i -> !"ALTO".equals(i.get("nivel"))));
+        Map<String, Object> resposta = new LinkedHashMap<>();
+        resposta.put("dias", DIAS_SUGESTAO);
+        resposta.put("itens", itens);
+        resposta.put("ignoradas", ignoradas);
+        resposta.put("aviso", "Aumento estatístico por agrupamento do diagnóstico escrito; não confirma surto. Inclua só o que vale acompanhar.");
+        return Response.ok(resposta).build();
+    }
+
+    @POST @Path("configuracao/sugestoes/ignorar")
+    @Transactional
+    public Response ignorarSugestao(Map<String, Object> dto) {
+        String unidade = unidadeEfetiva("");
+        String rotulo = texto(dto == null ? null : dto.get("rotulo"));
+        if (unidade.isBlank() || rotulo.isBlank()) {
+            return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("erro", "Informe a sugestão a ignorar.")).build();
+        }
+        var usuario = securityPermissionService.resolve(requestContext);
+        String quem = usuario == null ? "" : usuario.matricula(); // do login, nunca do corpo da requisicao
+        em.createNativeQuery("""
+                INSERT INTO vigilancia_epidemiologica_sugestao_ignorada (unidade, chave, rotulo, ignorado_por)
+                VALUES (:u, :c, :r, :p) ON CONFLICT (unidade, chave) DO NOTHING
+                """).setParameter("u", unidade).setParameter("c", chaveSugestao(rotulo))
+                .setParameter("r", rotulo.length() > 200 ? rotulo.substring(0, 200) : rotulo).setParameter("p", quem).executeUpdate();
+        LOG.infof("Vigilancia: sugestao ignorada unidade=%s rotulo=%s matricula=%s", unidade, rotulo, quem);
+        return Response.noContent().build();
+    }
+
+    @DELETE @Path("configuracao/sugestoes/ignoradas/{id}")
+    @Transactional
+    public Response desfazerIgnorar(@PathParam("id") int id) {
+        String unidade = unidadeEfetiva("");
+        int total = em.createNativeQuery("DELETE FROM vigilancia_epidemiologica_sugestao_ignorada WHERE id=:id AND unidade=:u")
+                .setParameter("id", id).setParameter("u", unidade).executeUpdate();
+        return total == 0 ? Response.status(Response.Status.NOT_FOUND).build() : Response.noContent().build();
+    }
+
     private boolean temPerfil(List<String> perfis) {
         try {
             var usuario = securityPermissionService.resolve(requestContext);
