@@ -1,12 +1,19 @@
 package br.com.iv.service;
 
 import java.io.Serializable;
+import java.text.Normalizer;
+import java.util.Locale;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import br.com.iv.dto.SaeEnfermagemDto;
 import br.com.iv.entity.SaeEnfermagem;
@@ -49,8 +56,20 @@ public class SaeEnfermagemService implements Serializable {
         if ((idPaciente == null || idPaciente <= 0) && (idBam == null || idBam <= 0)) {
             throw new IllegalArgumentException("Informe identificador valido do paciente ou BAM");
         }
+        // Mesma regra da tela: enfermeiro monta o processo; tecnico so checa a prescricao (Lei 7.498/86).
+        boolean enfermeiro = ehEnfermeiro(usuario);
+        if (!enfermeiro && !ehTecnicoEnfermagem(usuario)) {
+            throw new SecurityException("Somente enfermeiros podem montar, alterar ou concluir o Processo de Enfermagem.");
+        }
         boolean criado = item == null;
+        if (item == null && !enfermeiro) {
+            throw new SecurityException("Somente enfermeiros podem iniciar a SAE. Tecnicos de enfermagem realizam a checagem dos itens prescritos.");
+        }
         if (item == null) {
+            LocalDate dataNova = dto.getData() == null ? LocalDate.now() : dto.getData();
+            if (repository.buscarRegistro(idBam, idPaciente, dataNova, tipoSae(dto.getTipoSae())) != null) {
+                throw new IllegalStateException("Ja existe SAE deste tipo para o paciente nesta data, registrada por outro profissional ou em outra aba. Selecione o paciente novamente para carregar a versao atual.");
+            }
             uuid = UUID.randomUUID().toString();
             item = new SaeEnfermagem();
             item.setUuid(uuid);
@@ -58,14 +77,36 @@ public class SaeEnfermagemService implements Serializable {
             if (!mesmoPaciente(item, idPaciente, idBam)) {
                 throw new IllegalStateException("UUID da SAE nao pertence ao paciente informado");
             }
-            if ("CONCLUIDA".equals(item.getStatus())) {
-                throw new IllegalStateException("SAE concluida nao pode ser alterada; crie uma retificacao formal");
+            exigirVersaoAtual(item, dto);
+            boolean concluida = "CONCLUIDA".equals(item.getStatus());
+            if (concluida || !enfermeiro) {
+                // Concluida ou tecnico: so aceita a checagem de itens da prescricao (implementacao ao longo do dia).
+                if (!somenteChecagemDePrescricao(item, dto)) {
+                    if (concluida) {
+                        throw new IllegalStateException("SAE concluida nao pode ser alterada; crie uma retificacao formal");
+                    }
+                    throw new SecurityException("Tecnico de enfermagem pode apenas checar itens da prescricao; as demais etapas sao do enfermeiro.");
+                }
+                SaeEnfermagem vigente = repository.buscarRegistro(item.getIdbam(), item.getIdpaciente(), item.getData(), item.getTipoSae());
+                if (vigente != null && !item.getUuid().equals(vigente.getUuid())) {
+                    throw new IllegalStateException("Esta versao da SAE foi retificada. Abra a versao mais recente para checar a prescricao.");
+                }
+                item.setPrescricoesJson(toJson(dto.getPrescricoes(), "[]"));
+                item.setAtualizadoPor(safe(usuario.nome()));
+                item.setAtualizadoPorMatricula(safe(usuario.matricula()));
+                item.persist();
+                repository.flush();
+                return new ResultadoSalvar(toDto(item), false);
             }
+            exigirChecagensPreservadas(item, dto);
         }
 
         item.setStatus(status(dto.getStatus()));
-        item.setTipoSae(tipoSae(dto.getTipoSae()));
-        item.setData(dto.getData() == null ? LocalDate.now() : dto.getData());
+        if (criado) {
+            // Data e tipo identificam o registro; uma SAE existente nao muda de dia nem de tipo.
+            item.setTipoSae(tipoSae(dto.getTipoSae()));
+            item.setData(dto.getData() == null ? LocalDate.now() : dto.getData());
+        }
         item.setIdpaciente(idPaciente);
         item.setIdbam(idBam);
         item.setProntuario(textNode(paciente, "prontuario", "nprontuario"));
@@ -84,11 +125,118 @@ public class SaeEnfermagemService implements Serializable {
         item.setAtualizadoPor(safe(usuario.nome()));
         item.setAtualizadoPorMatricula(safe(usuario.matricula()));
         item.persist();
+        // Garante que atualizadoEm (PreUpdate) volte ja atualizado para a trava de edicao concorrente.
+        repository.flush();
 
         return new ResultadoSalvar(toDto(item), criado);
     }
 
     public record ResultadoSalvar(SaeEnfermagemDto sae, boolean criado) { }
+
+    // Trava otimista: quem abriu a SAE antes de outro profissional salvar nao sobrescreve o trabalho dele.
+    private void exigirVersaoAtual(SaeEnfermagem item, SaeEnfermagemDto dto) {
+        LocalDateTime lido = dto.getAtualizadoEmLido();
+        LocalDateTime atual = item.getAtualizadoEm();
+        if (lido == null || atual == null) {
+            return;
+        }
+        if (!lido.truncatedTo(ChronoUnit.MILLIS).equals(atual.truncatedTo(ChronoUnit.MILLIS))) {
+            throw new IllegalStateException("Esta SAE foi alterada por " + safe(item.getAtualizadoPor())
+                    + " depois que voce a abriu. Selecione o paciente novamente para carregar a versao atual antes de salvar.");
+        }
+    }
+
+    // Item ja checado nao pode ser "deschecado" nem ter autor/horario da checagem alterados.
+    private void exigirChecagensPreservadas(SaeEnfermagem item, SaeEnfermagemDto dto) {
+        Map<String, JsonNode> novos = porUuid(dto.getPrescricoes());
+        for (JsonNode antigo : fromJson(item.getPrescricoesJson(), "[]")) {
+            if (!antigo.path("checado").asBoolean(false)) {
+                continue;
+            }
+            JsonNode novo = novos.get(antigo.path("uuid").asText(""));
+            if (novo == null) {
+                continue; // exclusao de item checado e permitida e auditada no frontend
+            }
+            if (!novo.path("checado").asBoolean(false)
+                    || !antigo.path("checadoPor").equals(novo.path("checadoPor"))
+                    || !antigo.path("checadoEm").equals(novo.path("checadoEm"))
+                    || !antigo.path("naoRealizado").equals(novo.path("naoRealizado"))
+                    || !antigo.path("justificativa").equals(novo.path("justificativa"))) {
+                throw new IllegalStateException("A checagem de um item da prescricao nao pode ser desfeita nem alterada.");
+            }
+        }
+    }
+
+    private boolean somenteChecagemDePrescricao(SaeEnfermagem item, SaeEnfermagemDto dto) {
+        if (!status(dto.getStatus()).equals(item.getStatus())
+                || !mesmoJson(item.getHistoricoJson(), dto.getHistorico(), "{}")
+                || !mesmoJson(item.getDiagnosticosJson(), dto.getDiagnosticos(), "[]")
+                || !mesmoJson(item.getCuidadosJson(), dto.getCuidados(), "[]")
+                || !mesmoJson(item.getEvolucoesJson(), dto.getEvolucoes(), "[]")) {
+            return false;
+        }
+        JsonNode antigos = fromJson(item.getPrescricoesJson(), "[]");
+        JsonNode novos = dto.getPrescricoes() == null ? mapper.createArrayNode() : dto.getPrescricoes();
+        if (!antigos.isArray() || !novos.isArray() || antigos.size() != novos.size()) {
+            return false;
+        }
+        boolean houveChecagem = false;
+        for (int i = 0; i < antigos.size(); i++) {
+            JsonNode antigo = antigos.get(i);
+            JsonNode novo = novos.get(i);
+            if (antigo.equals(novo)) {
+                continue;
+            }
+            if (antigo.path("checado").asBoolean(false) || !novo.path("checado").asBoolean(false)
+                    || safe(novo.path("checadoPor").asText("")).isBlank()) {
+                return false;
+            }
+            // Item nao realizado exige justificativa (guia COREN-SP do Processo de Enfermagem, p. 53).
+            if (novo.path("naoRealizado").asBoolean(false) && safe(novo.path("justificativa").asText("")).isBlank()) {
+                return false;
+            }
+            ObjectNode semChecagemAntigo = antigo.deepCopy();
+            ObjectNode semChecagemNovo = novo.deepCopy();
+            for (String campo : List.of("checado", "checadoPor", "checadoEm", "naoRealizado", "justificativa")) {
+                semChecagemAntigo.remove(campo);
+                semChecagemNovo.remove(campo);
+            }
+            if (!semChecagemAntigo.equals(semChecagemNovo)) {
+                return false;
+            }
+            houveChecagem = true;
+        }
+        return houveChecagem;
+    }
+
+    // Espelha normalizarCargo do frontend (sem acento, maiusculo).
+    private String cargoNormalizado(AuthenticatedUser usuario) {
+        String cargo = usuario == null ? "" : safe(usuario.cargo());
+        return Normalizer.normalize(cargo, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toUpperCase(Locale.ROOT);
+    }
+
+    private boolean ehEnfermeiro(AuthenticatedUser usuario) {
+        return cargoNormalizado(usuario).contains("ENFERMEIRO");
+    }
+
+    private boolean ehTecnicoEnfermagem(AuthenticatedUser usuario) {
+        String cargo = cargoNormalizado(usuario);
+        return "TEC".equals(cargo) || cargo.contains("TECNICO");
+    }
+
+    private boolean mesmoJson(String armazenado, JsonNode recebido, String fallback) {
+        JsonNode atual = fromJson(armazenado, fallback);
+        JsonNode novo = recebido == null || recebido.isNull() ? fromJson(fallback, fallback) : recebido;
+        return atual.equals(novo);
+    }
+
+    private Map<String, JsonNode> porUuid(JsonNode lista) {
+        Map<String, JsonNode> mapa = new HashMap<>();
+        if (lista != null && lista.isArray()) {
+            lista.forEach(node -> mapa.put(node.path("uuid").asText(""), node));
+        }
+        return mapa;
+    }
 
     private boolean mesmoPaciente(SaeEnfermagem item, Integer idPaciente, Integer idBam) {
         boolean pacienteDivergente = idPaciente != null && item.getIdpaciente() != null
@@ -135,12 +283,21 @@ public class SaeEnfermagemService implements Serializable {
 
     @Transactional
     public SaeEnfermagemDto retificar(String uuid, String motivo, AuthenticatedUser usuario) {
+        if (!ehEnfermeiro(usuario)) {
+            throw new SecurityException("Somente enfermeiros podem retificar o Processo de Enfermagem.");
+        }
         SaeEnfermagem original = repository.buscarPorUuid(uuid);
         if (original == null) {
             throw new IllegalArgumentException("SAE original nao encontrada");
         }
         if (!"CONCLUIDA".equals(original.getStatus())) {
             throw new IllegalStateException("Somente SAE concluida pode ser retificada");
+        }
+        SaeEnfermagem maisRecente = repository.buscarRegistro(original.getIdbam(), original.getIdpaciente(),
+                original.getData(), original.getTipoSae());
+        if (maisRecente != null && !original.getUuid().equals(maisRecente.getUuid())) {
+            throw new IllegalStateException("Esta versao ja foi retificada (versao " + maisRecente.getVersao()
+                    + " existe). Abra a versao mais recente no historico.");
         }
         String motivoSeguro = safe(motivo);
         if (motivoSeguro.isBlank()) {
@@ -191,8 +348,7 @@ public class SaeEnfermagemService implements Serializable {
     }
 
     private String status(String value) {
-        String normalized = safe(value);
-        return normalized.isBlank() ? "EM_ANDAMENTO" : normalized;
+        return "CONCLUIDA".equals(safe(value).toUpperCase()) ? "CONCLUIDA" : "EM_ANDAMENTO";
     }
 
     private String tipoSae(String value) {

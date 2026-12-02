@@ -30,5 +30,7 @@ public class SaeEnfermagemDto implements Serializable {
     private JsonNode atualizadoPor;
     private LocalDateTime criadoEm;
     private LocalDateTime atualizadoEm;
+    // Enviado pelo frontend: atualizadoEm da versão que estava aberta (trava de edição concorrente).
+    private LocalDateTime atualizadoEmLido;
     private boolean gravado;
 }

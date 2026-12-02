@@ -81,6 +81,8 @@ public class SaeEnfermagemController {
             return Response.status(resultado.criado() ? Response.Status.CREATED : Response.Status.OK)
                     .entity(resultado.sae())
                     .build();
+        } catch (SecurityException e) {
+            return Response.status(Response.Status.FORBIDDEN).entity("{\"erro\":\"" + json(e.getMessage()) + "\"}").build();
         } catch (IllegalStateException e) {
             return Response.status(Response.Status.CONFLICT).entity("{\"erro\":\"" + json(e.getMessage()) + "\"}").build();
         } catch (IllegalArgumentException e) {
@@ -96,6 +98,8 @@ public class SaeEnfermagemController {
             return Response.status(Response.Status.CREATED)
                     .entity(service.retificar(uuid, motivo, usuarioParaRegistro()))
                     .build();
+        } catch (SecurityException e) {
+            return Response.status(Response.Status.FORBIDDEN).entity("{\"erro\":\"" + json(e.getMessage()) + "\"}").build();
         } catch (IllegalStateException e) {
             return Response.status(Response.Status.CONFLICT).entity("{\"erro\":\"" + json(e.getMessage()) + "\"}").build();
         } catch (IllegalArgumentException e) {
