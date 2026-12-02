@@ -35,14 +35,14 @@ public final class NotificacaoImediataCatalogo {
 			new Agravo("Raiva humana", List.of("raiva humana", "hidrofobia"), true, "RAIVA_HUMANA"),
 			new Agravo("Botulismo", List.of("botulismo"), true, "BOTULISMO"),
 			new Agravo("Cólera", List.of("colera"), true, "COLERA"),
-			new Agravo("Difteria", List.of("difteria"), true, INDIVIDUAL),
-			new Agravo("Poliomielite / paralisia flácida aguda", List.of("poliomielite", "paralisia flacida aguda"), true, INDIVIDUAL),
-			new Agravo("Mpox", List.of("mpox", "monkeypox", "variola dos macacos"), true, INDIVIDUAL),
+			new Agravo("Difteria", List.of("difteria"), true, "DIFTERIA"),
+			new Agravo("Poliomielite / paralisia flácida aguda", List.of("poliomielite", "paralisia flacida aguda"), true, "PFA_POLIOMIELITE"),
+			new Agravo("Mpox", List.of("mpox", "monkeypox", "variola dos macacos"), true, "ESUS_SINAN"),
 			new Agravo("Febre maculosa / riquetsioses", List.of("febre maculosa", "riquetsiose", "rickettsiose"), true, "FEBRE_MACULOSA"),
-			new Agravo("Hantavirose", List.of("hantavirose", "hantavirus"), true, INDIVIDUAL),
+			new Agravo("Hantavirose", List.of("hantavirose", "hantavirus"), true, "HANTAVIROSE"),
 			new Agravo("Doença de Chagas aguda", List.of("chagas aguda", "doenca de chagas aguda"), true, "CHAGAS_AGUDA"),
 			new Agravo("Malária (fora da região amazônica)", List.of("malaria"), true, "MALARIA"),
-			new Agravo("Peste", List.of("peste bubonica", "peste pneumonica"), true, INDIVIDUAL),
+			new Agravo("Peste", List.of("peste bubonica", "peste pneumonica"), true, "PESTE"),
 			new Agravo("Antraz", List.of("antraz"), true, INDIVIDUAL),
 			new Agravo("Febre hemorrágica viral / Ebola", List.of("ebola", "febre hemorragica"), true, INDIVIDUAL),
 			new Agravo("Influenza por novo subtipo", List.of("influenza aviaria", "gripe aviaria", "h5n1"), true, INDIVIDUAL),
@@ -61,7 +61,7 @@ public final class NotificacaoImediataCatalogo {
 			// "mordedura" sozinha pega "mordedura de lingua" (convulsao): exige o animal.
 			new Agravo("Atendimento antirrábico", List.of("antirrabica", "antirrabico", "mordedura de cao", "mordedura de cachorro", "mordedura de gato",
 					"mordedura de morcego", "mordedura de macaco", "mordedura de animal", "mordida de cao", "mordida de cachorro", "mordida de gato",
-					"mordida de morcego", "mordida de macaco", "mordida de animal", "agressao por cao", "agressao por animal"), true, INDIVIDUAL),
+					"mordida de morcego", "mordida de macaco", "mordida de animal", "agressao por cao", "agressao por animal"), true, "ATENDIMENTO_ANTIRRABICO"),
 			new Agravo("Leptospirose", List.of("leptospirose"), true, "LEPTOSPIROSE"),
 			new Agravo("Tuberculose", List.of("tuberculose"), false, "TUBERCULOSE"),
 			new Agravo("Coqueluche", List.of("coqueluche"), true, "COQUELUCHE"),
@@ -85,7 +85,8 @@ public final class NotificacaoImediataCatalogo {
 			// "sifilis" sozinha pega o rastreio do pre-natal ("VDRL para sifilis"): exige a forma clinica ou o exame reagente.
 			new Agravo("Sífilis adquirida", List.of("sifilis adquirida", "sifilis primaria", "sifilis secundaria", "sifilis terciaria", "sifilis latente",
 					"cancro duro", "vdrl reagente", "vdrl positivo"), false, INDIVIDUAL),
-			new Agravo("Tétano", List.of("tetano"), false, INDIVIDUAL),
+			new Agravo("Tétano neonatal", List.of("tetano neonatal"), false, "TETANO_NEONATAL"),
+			new Agravo("Tétano", List.of("tetano"), false, "TETANO_ACIDENTAL"),
 			new Agravo("Intoxicação exógena", List.of("intoxicacao exogena"), false, "INTOXICACAO_EXOGENA"),
 			new Agravo("Acidente por animal peçonhento", List.of("escorpiao", "picada de cobra", "ofidico", "picada de aranha"), false, "ANIMAIS_PECONHENTOS"));
 

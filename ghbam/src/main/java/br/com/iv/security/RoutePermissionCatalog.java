@@ -119,6 +119,8 @@ public class RoutePermissionCatalog {
 			entry("vigilancia-epidemiologica/alerta", "kmedico", "kenfermagem", "ktcenfermagem", "kconsultorio_medico", "pvigilanciaepidemiologica", "pccih", "kadm"),
 			entry("vigilancia-epidemiologica/mapa", "kmedico", "kenfermagem", "ktcenfermagem", "kconsultorio_medico", "pvigilanciaepidemiologica", "pccih", "kadm"),
 			entry("vigilancia-epidemiologica/emergentes", "kmedico", "kenfermagem", "ktcenfermagem", "kconsultorio_medico", "pvigilanciaepidemiologica", "pccih", "kadm"),
+			// Painel agregado so da unidade da sessao: mesmo publico do mapa da unidade.
+			entry("vigilancia-epidemiologica/unidade/painel", "kmedico", "kenfermagem", "ktcenfermagem", "kconsultorio_medico", "pvigilanciaepidemiologica", "pccih", "kadm"),
 			entry("vigilancia-epidemiologica", "pvigilanciaepidemiologica", "pccih", "kadm"),
             entry("notificacoes-sinan", "psinan", "pvigilanciaepidemiologica", "pccih", "kadm"),
             entry("evolucao-sistema", "kadm"),

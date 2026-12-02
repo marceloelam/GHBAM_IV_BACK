@@ -1737,7 +1737,7 @@ public class VigilanciaEpidemiologicaController {
             return Response.status(Response.Status.SERVICE_UNAVAILABLE).entity(Map.of("erro", "Consulta interrompida.")).build();
         }
         try {
-            return calcularPainelMunicipio(inicio, fim);
+            return calcularPainelMunicipio(inicio, fim, null);
         } finally {
             VARREDURA_MUNICIPAL.release();
         }
@@ -1775,7 +1775,7 @@ public class VigilanciaEpidemiologicaController {
                     CHAMADA_DO_JOB.set(Boolean.TRUE);
                     try {
                         Response r = io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
-                                .call(() -> calcularPainelMunicipio(inicio, fim));
+                                .call(() -> calcularPainelMunicipio(inicio, fim, null));
                         resultado[0] = r.getStatus();
                         resultado[1] = r.getEntity();
                     } finally {
@@ -1802,9 +1802,10 @@ public class VigilanciaEpidemiologicaController {
     }
 
     @SuppressWarnings("unchecked")
-    private Response calcularPainelMunicipio(String inicio, String fim) {
+    /** unidadeFixa != null: so essa unidade (visao da unidade); null: todas (exige permissao do municipio). */
+    private Response calcularPainelMunicipio(String inicio, String fim, String unidadeFixa) {
         try {
-            if (!Boolean.TRUE.equals(CHAMADA_DO_JOB.get()) && !podeVerMunicipio()) {
+            if (unidadeFixa == null && !Boolean.TRUE.equals(CHAMADA_DO_JOB.get()) && !podeVerMunicipio()) {
                 return Response.status(Response.Status.FORBIDDEN)
                         .entity(Map.of("erro", "Sem permissao para a visao do municipio.")).build();
             }
@@ -1818,7 +1819,7 @@ public class VigilanciaEpidemiologicaController {
             LocalDate inicioAnterior = dataInicio.minusDays(dias);
             // Banco por municipio: o cache e' estatico, entao a chave leva o municipio (senao um via os numeros do outro).
             String chave = io.quarkus.arc.Arc.container().instance(br.com.iv.plataforma.municipio.MunicipioRoteamento.class)
-                    .get().atual() + "|" + dataInicio + "|" + dataFim;
+                    .get().atual() + "|" + dataInicio + "|" + dataFim + (unidadeFixa == null ? "" : "|U:" + unidadeFixa.toUpperCase(Locale.ROOT));
             Object[] cache = MUNICIPIO_CACHE.get(chave);
             if (cache != null && System.currentTimeMillis() - (Long) cache[0] < ALERTA_CACHE_MS) {
                 return Response.ok(cache[1]).build();
@@ -1833,12 +1834,29 @@ public class VigilanciaEpidemiologicaController {
             for (Map<String, Object> regra : regras) {
                 String nome = texto(regra.get("nome"));
                 String bruto = nome.isBlank() ? texto(regra.get("termos")) : nome;
+    /**
+     * Mesmo painel do municipio (classificacao por doenca, crescimento diario, variacao), restrito a unidade
+     * da sessao. So agregados, como o mapa da unidade; com JWT vale a unidade da sessao, nunca a informada.
+     */
+    @GET @Path("unidade/painel")
+    @Transactional
+    public Response painelUnidade(@QueryParam("inicio") String inicio, @QueryParam("fim") String fim,
+                                  @QueryParam("unidade") String unidade) {
+        String unidadeSessao = unidadeEfetiva(unidade);
+        if (unidadeSessao.isBlank()) {
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity(Map.of("erro", "Unidade de trabalho nao identificada. Saia e entre novamente selecionando a unidade no login.")).build();
+        }
+        return calcularPainelMunicipio(inicio, fim, unidadeSessao);
+    }
+
                 String nomeUnico = nomePorChave.computeIfAbsent(chaveDoenca(bruto), k -> bruto);
                 nomes.add(nomeUnico);
                 termosPorNome.putIfAbsent(nomeUnico, texto(regra.get("termos")));
             }
             Map<String, String> unidades = new java.util.TreeMap<>();
-            for (Object o : em.createNativeQuery("""
+            if (unidadeFixa != null) unidades.put(unidadeFixa.toUpperCase(Locale.ROOT), unidadeFixa);
+            else for (Object o : em.createNativeQuery("""
                     SELECT unidade FROM (
                         SELECT b.unidade FROM bam b WHERE CAST(b.data AS date) BETWEEN :i AND :f
                         UNION
