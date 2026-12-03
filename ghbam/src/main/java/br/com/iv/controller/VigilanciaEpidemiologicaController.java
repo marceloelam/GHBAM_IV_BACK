@@ -1744,6 +1744,22 @@ public class VigilanciaEpidemiologicaController {
     }
 
     /**
+     * Mesmo painel do municipio (classificacao por doenca, crescimento diario, variacao), restrito a unidade
+     * da sessao. So agregados, como o mapa da unidade; com JWT vale a unidade da sessao, nunca a informada.
+     */
+    @GET @Path("unidade/painel")
+    @Transactional
+    public Response painelUnidade(@QueryParam("inicio") String inicio, @QueryParam("fim") String fim,
+                                  @QueryParam("unidade") String unidade) {
+        String unidadeSessao = unidadeEfetiva(unidade);
+        if (unidadeSessao.isBlank()) {
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity(Map.of("erro", "Unidade de trabalho nao identificada. Saia e entre novamente selecionando a unidade no login.")).build();
+        }
+        return calcularPainelMunicipio(inicio, fim, unidadeSessao);
+    }
+
+    /**
      * Visao regional (banco por prefeitura): o painel AGREGADO de cada municipio, lado a lado - casos,
      * variacao, doencas e escala surto/epidemia. Sem paciente, sem ponto no mapa (LGPD). So o responsavel
      * da plataforma ou quem ele designou (decisao 17/11/2026); a vigilancia de cada prefeitura ve so a sua.
@@ -1834,22 +1850,6 @@ public class VigilanciaEpidemiologicaController {
             for (Map<String, Object> regra : regras) {
                 String nome = texto(regra.get("nome"));
                 String bruto = nome.isBlank() ? texto(regra.get("termos")) : nome;
-    /**
-     * Mesmo painel do municipio (classificacao por doenca, crescimento diario, variacao), restrito a unidade
-     * da sessao. So agregados, como o mapa da unidade; com JWT vale a unidade da sessao, nunca a informada.
-     */
-    @GET @Path("unidade/painel")
-    @Transactional
-    public Response painelUnidade(@QueryParam("inicio") String inicio, @QueryParam("fim") String fim,
-                                  @QueryParam("unidade") String unidade) {
-        String unidadeSessao = unidadeEfetiva(unidade);
-        if (unidadeSessao.isBlank()) {
-            return Response.status(Response.Status.BAD_REQUEST)
-                    .entity(Map.of("erro", "Unidade de trabalho nao identificada. Saia e entre novamente selecionando a unidade no login.")).build();
-        }
-        return calcularPainelMunicipio(inicio, fim, unidadeSessao);
-    }
-
                 String nomeUnico = nomePorChave.computeIfAbsent(chaveDoenca(bruto), k -> bruto);
                 nomes.add(nomeUnico);
                 termosPorNome.putIfAbsent(nomeUnico, texto(regra.get("termos")));
