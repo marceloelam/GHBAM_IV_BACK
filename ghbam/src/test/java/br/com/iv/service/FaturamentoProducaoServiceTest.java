@@ -68,14 +68,27 @@ class FaturamentoProducaoServiceTest {
     // classificarInstrumento). Sem estes testes essa reclassificacao inteira ficava sem
     // cobertura, apesar de ser a que mais mexeu com dinheiro (R$ 112.460,38 na 202607).
     @Test
-    void classificaComoAihQuandoTipoRegistroForDeTresASete() {
-        for (String tpreg : new String[] {"03", "04", "05", "06", "07"}) {
+    void classificaComoAihQuandoTipoRegistroForDeTresACinco() {
+        for (String tpreg : new String[] {"03", "04", "05", "05,07"}) {
             Afaturar producao = new Afaturar();
             producao.setPa_tpreg(tpreg);
             producao.setPa_sh(100);
 
             assertEquals(InstrumentoRegistro.AIH, service.classificarInstrumento(producao),
                     "pa_tpreg=" + tpreg + " deveria classificar como AIH");
+        }
+    }
+
+    // tb_registro do SIGTAP: 06 = APAC (proc. principal), 07 = APAC (proc. secundario).
+    @Test
+    void classificaComoApacQuandoSoAceitaSeisOuSete() {
+        for (String tpreg : new String[] {"06", "07", "06,07"}) {
+            Afaturar producao = new Afaturar();
+            producao.setPa_tpreg(tpreg);
+            producao.setPa_sa(50);
+
+            assertEquals(InstrumentoRegistro.APAC, service.classificarInstrumento(producao),
+                    "pa_tpreg=" + tpreg + " deveria classificar como APAC");
         }
     }
 

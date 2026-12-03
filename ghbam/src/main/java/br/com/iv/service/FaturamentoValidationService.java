@@ -43,6 +43,9 @@ public class FaturamentoValidationService {
     @Inject
     SigtapCidService sigtapCidService;
 
+    @Inject
+    SigtapOcupacaoService sigtapOcupacaoService;
+
     public List<ValidacaoResultado> validar(Afaturar producao) {
         // O procedimento do SIGTAP e lido uma vez e repassado: tres regras dependem
         // dele (existencia, sexo e faixa etaria) e cada uma buscando por conta
@@ -57,7 +60,34 @@ public class FaturamentoValidationService {
         resultados.add(validarSexoDoProcedimento(producao, sigtap));
         resultados.add(validarIdadeDoProcedimento(producao, sigtap));
         resultados.add(validarCidCompativel(producao));
+        resultados.add(validarCboCompativel(producao));
         return resultados;
+    }
+
+    // CBO x procedimento (rl_procedimento_ocupacao do SIGTAP, tabela
+    // sigtap_procedimento_ocupacao). So BPA-I e BPA-C: e onde o SIA confere a ocupacao
+    // linha a linha. ALERTA enquanto a regra e nova (decisao de 03/12/2026, mesmo caminho
+    // do CID compativel): a linha vai para REVISAO_RECOMENDADA e segue exportavel, para
+    // nao travar o fechamento antes dos cadastros de CBO serem corrigidos. Passar a ERRO
+    // depois de uma competencia com as correcoes feitas - o SIA rejeita a linha igual.
+    // CBO em branco e tratado por CBO_AUSENTE; procedimento sem lista no SIGTAP, ou
+    // tabela ainda nao carregada, nao e criticado.
+    ValidacaoResultado validarCboCompativel(Afaturar producao) {
+        String instrumento = normalizarInstrumento(producao.getInstrumentoRegistro());
+        String cbo = SigtapOcupacaoService.normalizarCbo(producao.getCbo());
+        if (!("BPAI".equals(instrumento) || "BPAC".equals(instrumento)) || sigtapOcupacaoService == null || cbo.isEmpty()) {
+            return new ValidacaoResultado("CBO_INCOMPATIVEL", "cbo", ResultadoValidacao.SUCESSO,
+                    "CBO x procedimento nao se aplica a esta linha.", cbo, "nao se aplica");
+        }
+        java.util.Set<String> aceitos = sigtapOcupacaoService.cbosAceitos(producao.getProcedimento(), competenciaDa(producao));
+        if (aceitos.isEmpty() || aceitos.contains(cbo)) {
+            return new ValidacaoResultado("CBO_INCOMPATIVEL", "cbo", ResultadoValidacao.SUCESSO,
+                    aceitos.isEmpty() ? "SIGTAP nao restringe CBO para este procedimento." : "CBO compativel com o procedimento.",
+                    cbo, "CBO compativel");
+        }
+        return new ValidacaoResultado("CBO_INCOMPATIVEL", "cbo", ResultadoValidacao.ALERTA,
+                "CBO " + cbo + " nao pode executar este procedimento pelo SIGTAP; o SIA rejeita a linha.",
+                cbo, "CBO compativel");
     }
 
     // CID x procedimento (rl_procedimento_cid do SIGTAP, tabela sigtap_procedimento_cid).

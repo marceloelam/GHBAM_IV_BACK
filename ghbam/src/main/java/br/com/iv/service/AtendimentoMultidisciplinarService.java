@@ -37,6 +37,9 @@ public class AtendimentoMultidisciplinarService implements Serializable {
 	@Inject
 	AssinaturaClinicaService assinaturaClinicaService;
 
+	@Inject
+	MultidisciplinarFaturamentoService multidisciplinarFaturamentoService;
+
 	// Fila e uma adaptacao FIEL de AtendimentoMedicoRepository.medicoAtenderHoje —
 	// a query comprovada por tras da tabela "Pacientes Aguardando Atendimento" do
 	// AtMedico (endpoint /atendidopor/, acionado pelo botao "Atualizar" daquela
@@ -258,6 +261,8 @@ public class AtendimentoMultidisciplinarService implements Serializable {
 		assinaturaClinicaService.assinar(assinatura, usuario);
 
 		fecharBam(atendimento.getIdbam());
+		// Producao SUS do ato (antes nao era lancada). Transacao propria, nunca lanca.
+		multidisciplinarFaturamentoService.gerarProducao(atendimento, usuario);
 	}
 
 	// Mesmo mecanismo generico usado em outras finalizacoes do sistema

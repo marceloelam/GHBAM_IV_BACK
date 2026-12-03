@@ -228,8 +228,14 @@ public class FaturamentoProducaoService {
         //
         // Estes entram na AIH como procedimento secundario (as 10 ocorrencias do layout,
         // ver AihExporter), nao como instrumento proprio.
-        if (admiteRegistro(tipoRegistro, "03", "04", "05", "06", "07")) {
+        if (admiteRegistro(tipoRegistro, "03", "04", "05")) {
             return InstrumentoRegistro.AIH;
+        }
+        // 06/07 sao APAC (principal/secundario) na tabela de registro do SIGTAP. So chega
+        // aqui o procedimento que nao aceita nenhum registro de AIH: antes ele ia para a
+        // AIH e a APAC nunca era gerada.
+        if (admiteRegistro(tipoRegistro, "06", "07")) {
+            return InstrumentoRegistro.APAC;
         }
         boolean semValorSigtap = producao.getPa_sa() <= 0 && producao.getPa_sp() <= 0 && producao.getPa_sh() <= 0;
         if (semValorSigtap) {
@@ -597,6 +603,20 @@ public class FaturamentoProducaoService {
         // progresso, o operador (ou o frontend) repete a chamada.
         resultado.put("restantes", producaoRepository.contarPendentesDeClassificacao(idcompetencia, unidade));
         return resultado;
+    }
+
+    // Ver FaturamentoProducaoRepository.destravarClassificacaoEmMassaAntiga. Transacao
+    // propria e auditoria do lote, como classificarPendentesDaCompetencia.
+    public int destravarClassificacaoEmMassaAntiga(String unidade) {
+        final int[] destravadas = new int[1];
+        QuarkusTransaction.requiringNew()
+                .run(() -> destravadas[0] = producaoRepository.destravarClassificacaoEmMassaAntiga(unidade));
+        if (destravadas[0] > 0) {
+            auditService.registrar(unidade, "DESTRAVAR_CLASSIFICACAO_LOTE", "SUCESSO", "Afaturar", null, null,
+                    String.valueOf(destravadas[0]), null,
+                    "linhas presas em BPA pela classificacao em massa antiga devolvidas ao motor", null);
+        }
+        return destravadas[0];
     }
 
     // Ponto de entrada idempotente para producao originada de um modulo

@@ -100,7 +100,15 @@ public class ConformidadeFaturamentoService {
         String sql = "SELECT b.idbam FROM bam b"
                 + " JOIN tratamento t ON t.idtratamento = b.tratamento_idtratamento"
                 + " WHERE b.data >= :desde"
-                + " AND NOT EXISTS (SELECT 1 FROM afaturar a WHERE a.bam = b.idbam)"
+                // Bloqueia so linha de MEDICO (CBO 225*), linha sem CBO (pode ser de
+                // medico) ou a chave do proprio AtMedico. Antes qualquer linha bloqueava, e
+                // o acolhimento da triagem fazia o robo pular quase todo BAM da PA.
+                + " AND NOT EXISTS (SELECT 1 FROM afaturar a WHERE a.bam = b.idbam"
+                + "   AND (COALESCE(TRIM(a.cbo), '') = '' OR TRIM(a.cbo) LIKE '225%'"
+                + "     OR COALESCE(a.origem_modulo, '') LIKE 'ATEND_MED%'"
+                // Atendimento multidisciplinar fecha o BAM (tratado=1), que aqui contaria
+                // como evidencia medica: o BAM dele nao e de consulta medica.
+                + "     OR COALESCE(a.origem_modulo, '') LIKE 'MULTI%'))"
                 + " AND (t.tratado > 0"
                 + "   OR COALESCE(TRIM(t.medicoecrm), '') NOT IN ('', '-')"
                 + "   OR COALESCE(TRIM(t.diagnostico_provisorio), '') NOT IN ('', '-')"
@@ -152,7 +160,9 @@ public class ConformidadeFaturamentoService {
         if (!unidade.isEmpty() && !unidade.equalsIgnoreCase(texto(bam.getUnidade()))) {
             return resultado(idbam, "OUTRA_UNIDADE", "BAM pertence a outra unidade; nao foi alterado.");
         }
-        if (Afaturar.count("bam", idbam) > 0) {
+        // Mesmo criterio do robo: so linha de medico, sem CBO ou do AtMedico impede.
+        if (Afaturar.count("bam = ?1 and (cbo is null or trim(cbo) = '' or trim(cbo) like '225%'"
+                + " or origemModulo like 'ATEND_MED%' or origemModulo like 'MULTI%')", idbam) > 0) {
             return resultado(idbam, "JA_FATURADO", "O BAM ja possui procedimento no faturamento.");
         }
         Tratamento tratamento = bam.getTratamento();

@@ -57,6 +57,9 @@ public class SigtapImportacaoService {
     SigtapCidService sigtapCidService;
 
     @Inject
+    SigtapOcupacaoService sigtapOcupacaoService;
+
+    @Inject
     FaturamentoSigtapImportacaoRepository importacaoRepository;
 
     @Inject
@@ -130,6 +133,7 @@ public class SigtapImportacaoService {
             resumo.put("arquivo", nomeArquivo);
             resumo.put("origem", DATASUS_FTP_BASE + nomeArquivo);
             resumo.put("cidsCompativeis", gravarCidsCompativeis(zip, competencia));
+            resumo.put("ocupacoesCompativeis", gravarOcupacoesCompativeis(zip, competencia));
             return resumo;
         } catch (IOException e) {
             throw new IllegalStateException("Nao foi possivel baixar ou processar o arquivo oficial do DATASUS.");
@@ -143,6 +147,17 @@ public class SigtapImportacaoService {
             return sigtapCidService.gravar(competencia, sigtapCidService.lerDoZip(zip, competencia));
         } catch (Exception e) {
             LOG.errorf("SIGTAP %s: CIDs compativeis nao gravados: %s", competencia, e.getMessage());
+            return -1;
+        }
+    }
+
+    // CBOs aceitos por procedimento (rl_procedimento_ocupacao). Mesma regra: falha aqui
+    // nao derruba a importacao, o motor so deixa de checar CBO x procedimento.
+    private int gravarOcupacoesCompativeis(byte[] zip, String competencia) {
+        try {
+            return sigtapOcupacaoService.gravar(competencia, sigtapOcupacaoService.lerDoZip(zip, competencia));
+        } catch (Exception e) {
+            LOG.errorf("SIGTAP %s: ocupacoes (CBO) nao gravadas: %s", competencia, e.getMessage());
             return -1;
         }
     }
@@ -162,9 +177,19 @@ public class SigtapImportacaoService {
                         .find("order by competencia desc").firstResult();
                 String c = ultima == null ? "" : texto(ultima.getCompetencia());
                 sigtapCidService.invalidar(); // le o estado deste banco, nao o cache de outro municipio
-                return c.matches("\\d{6}") && !c.equals(sigtapCidService.competenciaVigente(c)) ? c : "";
+                sigtapOcupacaoService.invalidar();
+                return c.matches("\\d{6}") ? c : "";
             });
             if (competencia.isEmpty()) {
+                return;
+            }
+            // Cada tabela e conferida em separado: a de ocupacoes (V278) entrou depois da de
+            // CIDs, e a primeira noite apos a publicacao carrega so o que falta.
+            boolean faltaCid = io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
+                    .call(() -> !competencia.equals(sigtapCidService.competenciaVigente(competencia)));
+            boolean faltaOcupacao = io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
+                    .call(() -> !competencia.equals(sigtapOcupacaoService.competenciaVigente(competencia)));
+            if (!faltaCid && !faltaOcupacao) {
                 return;
             }
             SigtapArquivoDatasusDto arquivo = listarCompetenciasDatasus().stream()
@@ -175,8 +200,14 @@ public class SigtapImportacaoService {
                 return;
             }
             byte[] zip = baixarArquivoDatasus(arquivo.getNome());
-            int gravados = sigtapCidService.gravar(competencia, sigtapCidService.lerDoZip(zip, competencia));
-            LOG.infof("SIGTAP %s: %d CIDs compativeis carregados automaticamente (%s)", competencia, gravados, arquivo.getNome());
+            if (faltaCid) {
+                int gravados = sigtapCidService.gravar(competencia, sigtapCidService.lerDoZip(zip, competencia));
+                LOG.infof("SIGTAP %s: %d CIDs compativeis carregados automaticamente (%s)", competencia, gravados, arquivo.getNome());
+            }
+            if (faltaOcupacao) {
+                int gravados = gravarOcupacoesCompativeis(zip, competencia);
+                LOG.infof("SIGTAP %s: %d ocupacoes (CBO) carregadas automaticamente (%s)", competencia, gravados, arquivo.getNome());
+            }
         } catch (Exception e) {
             LOG.errorf("SIGTAP: CIDs compativeis nao carregados automaticamente: %s", e.getMessage());
         }
@@ -285,6 +316,7 @@ public class SigtapImportacaoService {
         if (importacaoRepository.contarPorCompetencia(competencia) == 0) {
             procedimentosRemovidos = ProcedimentosSus.delete("pa_cmp", competencia);
             sigtapCidService.remover(competencia);
+            sigtapOcupacaoService.remover(competencia);
         }
 
         auditService.registrar(unidade, "REMOVER_SIGTAP", "SUCESSO",

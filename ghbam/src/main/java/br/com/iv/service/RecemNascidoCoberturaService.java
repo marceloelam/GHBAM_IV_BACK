@@ -15,6 +15,7 @@ import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
 
 import br.com.iv.entity.Afaturar;
+import br.com.iv.entity.FaturamentoAih;
 import br.com.iv.entity.NovoInternado;
 import br.com.iv.enums.InstrumentoRegistro;
 import br.com.iv.repository.NovoInternadoRepository;
@@ -110,6 +111,57 @@ public class RecemNascidoCoberturaService {
         return resultado;
     }
 
+    // Adulto/crianca internado (03/12/2026): exame, coleta, medicacao e procedimento lancados
+    // durante a internacao iam para o BPA enquanto a mesma internacao era cobrada na AIH -
+    // duplicidade SIA x SIH. Mesma trava de datas do RN, e mais uma: so mexe se o BAM tem
+    // conta AIH, isto e, se a internacao esta de fato sendo cobrada no SIH. O que admite
+    // registro de AIH (03/04/05) entra na conta como secundario; o resto sai como coberto.
+    static final List<String> STATUS_INTERNADO = List.of("APTO_FATURAMENTO", "PRODUCAO_COM_CRITICA",
+            "PENDENTE_CLASSIFICACAO", "REVISAO_RECOMENDADA");
+    static final String MOTIVO_INTERNADO = "Robo do faturamento: producao de paciente internado com conta AIH, "
+            + "coberta pela internacao (SIH). Nao entra no BPA.";
+
+    public Map<String, Object> marcarInternadosCobertosPelaAih(int idcompetencia, String unidade) {
+        String sigla = normalizarUnidade(unidade);
+        List<Afaturar> linhas = Afaturar.list("idcompetencia = ?1 and status in ?2", idcompetencia, STATUS_INTERNADO);
+        Map<Integer, NovoInternado> censo = new HashMap<>();
+        Map<Integer, Boolean> temConta = new HashMap<>();
+        int paraAih = 0, cobertas = 0, falhas = 0;
+        for (Afaturar linha : linhas) {
+            String atual = texto(linha.getInstrumentoRegistro());
+            if (InstrumentoRegistro.AIH.name().equals(atual) || InstrumentoRegistro.NAO_FATURAVEL.name().equals(atual)
+                    || InstrumentoRegistro.APAC.name().equals(atual) || InstrumentoRegistro.RAAS.name().equals(atual)) {
+                continue;
+            }
+            if (ehRecemNascido(linha.getNomepaciente())) continue; // regra propria acima
+            if (!sigla.isEmpty() && !sigla.equals(normalizarUnidade(linha.getUnidade()))) continue;
+            int bam = linha.getBam();
+            if (!temConta.computeIfAbsent(bam, b -> b > 0 && FaturamentoAih.count("bam", String.valueOf(b)) > 0)) {
+                continue;
+            }
+            NovoInternado registro = censo.computeIfAbsent(bam, b -> buscarCenso(b, sigla));
+            String motivo = motivoSeCoberta(linha, registro, MOTIVO_INTERNADO);
+            if (motivo == null) continue;
+            boolean aceitaAih = FaturamentoProducaoService.admiteRegistro(
+                    texto(linha.getPa_tpreg()).replaceAll("\\D", ""), "03", "04", "05");
+            try {
+                producaoService.classificarManualmente(linha.getIdafaturar(),
+                        aceitaAih ? InstrumentoRegistro.AIH : InstrumentoRegistro.NAO_FATURAVEL,
+                        aceitaAih ? motivo + " Vai para a AIH como procedimento secundario." : motivo, null, null);
+                if (aceitaAih) paraAih++; else cobertas++;
+            } catch (RuntimeException e) {
+                falhas++;
+                LOG.warnf("[FATURAMENTO-AUTO] internado: producao %d nao marcada (%s)", linha.getIdafaturar(),
+                        e.getMessage());
+            }
+        }
+        Map<String, Object> resultado = new LinkedHashMap<>();
+        resultado.put("linhasParaAih", paraAih);
+        resultado.put("linhasCobertas", cobertas);
+        resultado.put("falhas", falhas);
+        return resultado;
+    }
+
     private NovoInternado buscarCenso(int bam, String unidade) {
         if (bam <= 0 || unidade.isEmpty()) return null;
         return novoInternadoRepository.find("nbam = ?1 and unidade = ?2", bam, unidade).firstResult();
@@ -120,6 +172,10 @@ public class RecemNascidoCoberturaService {
      * pode decidir (sem censo, sem data, antes da internacao ou depois da alta).
      */
     static String motivoSeCoberta(Afaturar linha, NovoInternado registro) {
+        return motivoSeCoberta(linha, registro, MOTIVO);
+    }
+
+    static String motivoSeCoberta(Afaturar linha, NovoInternado registro, String prefixo) {
         if (registro == null) return null;
         LocalDate atendimento = data(linha.getData());
         LocalDate entrada = registro.getDiainternacao();
@@ -128,7 +184,7 @@ public class RecemNascidoCoberturaService {
         if (registro.isAlta() && saida == null) return null;
         if (atendimento.isBefore(entrada)) return null;
         if (saida != null && atendimento.isAfter(saida)) return null;
-        return MOTIVO + " Censo: BAM " + linha.getBam() + " internado em " + entrada
+        return prefixo + " Censo: BAM " + linha.getBam() + " internado em " + entrada
                 + (saida != null ? ", alta em " + saida : ", sem alta registrada")
                 + "; atendimento de " + atendimento + " dentro do periodo.";
     }

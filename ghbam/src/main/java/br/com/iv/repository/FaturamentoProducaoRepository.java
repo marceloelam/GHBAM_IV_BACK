@@ -700,7 +700,11 @@ public class FaturamentoProducaoRepository implements PanacheRepository<Afaturar
         // quando havia unidade filtrada) e "limit2000" colado.
         var query = getEntityManager().createNativeQuery("""
                 with alvo as (
-                    select idafaturar
+                    select idafaturar,
+                           case when length(regexp_replace(coalesce(pa_tpreg, ''), '\\D', '', 'g')) = 1
+                                then '0' || regexp_replace(coalesce(pa_tpreg, ''), '\\D', '', 'g')
+                                else regexp_replace(coalesce(pa_tpreg, ''), '\\D', '', 'g')
+                           end as tp
                       from afaturar
                      where idcompetencia = :idcompetencia
                        and (status = 'PENDENTE_CLASSIFICACAO'
@@ -710,20 +714,23 @@ public class FaturamentoProducaoRepository implements PanacheRepository<Afaturar
                 )
                 update afaturar a
                    set instrumento_registro = case
-                           when btrim(coalesce(a.pa_tpreg, '')) in ('02', '2', '03', '3') then 'BPA_I'
-                           when btrim(coalesce(a.pa_tpreg, '')) in ('01', '1') then 'BPA_C'
+                           when alvo.tp like '%02%' then 'BPA_I'
+                           when alvo.tp like '%01%' then 'BPA_C'
+                           when alvo.tp like '%08%' or alvo.tp like '%09%' then 'RAAS'
+                           when alvo.tp like '%03%' or alvo.tp like '%04%' or alvo.tp like '%05%' then 'AIH'
+                           when alvo.tp like '%06%' or alvo.tp like '%07%' then 'APAC'
                            when coalesce(a.pa_sa, 0) <= 0 and coalesce(a.pa_sp, 0) <= 0
                                 and coalesce(a.pa_sh, 0) <= 0 then 'NAO_FATURAVEL'
                            when length(regexp_replace(coalesce(a.cnsdopciente, ''), '\\D', '', 'g')) = 15 then 'BPA_I'
                            else 'BPA_C'
                        end,
-                       classificacao_manual = case
-                           when coalesce(a.pa_sa, 0) <= 0 and coalesce(a.pa_sp, 0) <= 0
-                                and coalesce(a.pa_sh, 0) <= 0 then false
-                           else true
-                       end,
+                       -- Regra automatica, igual a classificarInstrumento: NAO marca manual.
+                       -- Marcar true congelava o instrumento (reprocessar respeita o manual)
+                       -- e procedimento so-AIH (registro 03) ficava preso em BPA-I.
+                       classificacao_manual = false,
                        status = case
-                           when coalesce(a.pa_sa, 0) <= 0 and coalesce(a.pa_sp, 0) <= 0
+                           when alvo.tp = ''
+                                and coalesce(a.pa_sa, 0) <= 0 and coalesce(a.pa_sp, 0) <= 0
                                 and coalesce(a.pa_sh, 0) <= 0 then 'NAO_FATURAVEL'
                            else 'APTO_FATURAMENTO'
                        end,
@@ -734,6 +741,61 @@ public class FaturamentoProducaoRepository implements PanacheRepository<Afaturar
                 """)
                 .setParameter("idcompetencia", idcompetencia)
                 .setParameter("usuario", usuario == null ? "" : usuario);
+        if (!filtroUnidade.isBlank()) {
+            query.setParameter("unidade", unidade.trim().toUpperCase());
+        }
+        return query.executeUpdate();
+    }
+
+    // 03/12/2026 - conserta o estrago da versao antiga de classificarPendentesEmMassa, que
+    // mandava registro 03 (so AIH) para BPA_I e gravava classificacao_manual = true, o que
+    // congelava a linha (o reprocessamento respeita o manual). Alvo estreito de proposito:
+    //  - manual = true SEM auditoria individual de classificacao manual/descarte (quem foi
+    //    classificado por uma pessoa tem esse registro e nao e tocado);
+    //  - nao exportada;
+    //  - hoje em BPA, mas o SIGTAP da linha NAO aceita BPA (nem 01 nem 02) - ou seja, o SIA
+    //    rejeitaria de qualquer jeito.
+    // Devolve ao motor automatico (manual = false) ja com o instrumento da regra atual.
+    // Idempotente: depois da primeira rodada nao sobra linha que case.
+    public int destravarClassificacaoEmMassaAntiga(String unidade) {
+        String filtroUnidade = preenchido(unidade) && !"TODAS".equalsIgnoreCase(unidade)
+                ? " and upper(f.unidade) = :unidade"
+                : "";
+        var query = getEntityManager().createNativeQuery("""
+                with alvo as (
+                    select f.idafaturar,
+                           case when length(regexp_replace(coalesce(f.pa_tpreg, ''), '\\D', '', 'g')) = 1
+                                then '0' || regexp_replace(coalesce(f.pa_tpreg, ''), '\\D', '', 'g')
+                                else regexp_replace(coalesce(f.pa_tpreg, ''), '\\D', '', 'g')
+                           end as tp
+                      from afaturar f
+                     where f.classificacao_manual = true
+                       and coalesce(f.exportado, false) = false
+                       and f.instrumento_registro in ('BPA_I', 'BPA_C')
+                       and not exists (select 1 from faturamento_auditoria x
+                                        where x.entidade = 'Afaturar'
+                                          and x.identidade = cast(f.idafaturar as varchar)
+                                          and x.acao in ('CLASSIFICAR_MANUAL_INSTRUMENTO', 'DESCARTAR_PRODUCAO'))
+                """ + filtroUnidade + "\n order by f.idafaturar\n" + """
+                       for update skip locked
+                )
+                update afaturar a
+                   set instrumento_registro = case
+                           when alvo.tp like '%08%' or alvo.tp like '%09%' then 'RAAS'
+                           when alvo.tp like '%03%' or alvo.tp like '%04%' or alvo.tp like '%05%' then 'AIH'
+                           else 'APAC'
+                       end,
+                       classificacao_manual = false,
+                       dataalteracao = now()
+                  from alvo
+                 where a.idafaturar = alvo.idafaturar
+                   and alvo.tp <> ''
+                   and alvo.tp not like '%01%'
+                   and alvo.tp not like '%02%'
+                   and (alvo.tp like '%03%' or alvo.tp like '%04%' or alvo.tp like '%05%'
+                        or alvo.tp like '%06%' or alvo.tp like '%07%'
+                        or alvo.tp like '%08%' or alvo.tp like '%09%')
+                """);
         if (!filtroUnidade.isBlank()) {
             query.setParameter("unidade", unidade.trim().toUpperCase());
         }

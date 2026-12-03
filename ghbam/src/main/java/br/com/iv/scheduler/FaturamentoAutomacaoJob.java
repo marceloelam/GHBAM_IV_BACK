@@ -109,6 +109,10 @@ public class FaturamentoAutomacaoJob {
     @ConfigProperty(name = "ghbam.faturamento.automacao.rn-coberto-aih", defaultValue = "false")
     boolean rnCobertoAih;
 
+    // 03/12/2026: producao BPA de paciente internado com conta AIH sai do BPA (duplicidade SIA x SIH).
+    @ConfigProperty(name = "ghbam.faturamento.automacao.internado-coberto-aih", defaultValue = "false")
+    boolean internadoCobertoAih;
+
     // Fecha as contas com alta ha mais de N dias e procedimento principal definido.
     @ConfigProperty(name = "ghbam.faturamento.automacao.fechar-contas", defaultValue = "false")
     boolean fecharContas;
@@ -228,6 +232,7 @@ public class FaturamentoAutomacaoJob {
         t.put("habilitada", habilitada);
         t.put("abrirCompetencia", abrirCompetencia);
         t.put("rnCobertoAih", rnCobertoAih);
+        t.put("internadoCobertoAih", internadoCobertoAih);
         t.put("fecharContas", fecharContas);
         t.put("diasAposAlta", diasAposAlta);
         t.put("fecharMesDia", fecharMesDia);
@@ -398,6 +403,16 @@ public class FaturamentoAutomacaoJob {
         // RN internado: sai do BPA como coberto pela AIH (so quando o censo confirma todas
         // as linhas). Vem antes do fechamento das contas, que nao dependem disso, mas assim
         // a lista "precisa de voce" ja amanhece sem esses bebes.
+        // 03/12/2026: correcao do proprio sistema, sempre ligada - so toca linha que o SIGTAP
+        // diz que nao aceita BPA (o SIA rejeitaria de qualquer jeito). Idempotente.
+        Object destravadas;
+        try {
+            destravadas = producaoService.destravarClassificacaoEmMassaAntiga(unidade);
+        } catch (RuntimeException e) {
+            destravadas = "erro";
+            LOG.warnf("[FATURAMENTO-AUTO] %s: falha ao destravar classificacao antiga (%s)", unidade, e.getMessage());
+        }
+
         Object rnMarcados = "desligado";
         if (rnCobertoAih) {
             etapa("rn", unidade, competencia, "Tirando do BPA os recém-nascidos cobertos pela AIH da mãe");
@@ -407,6 +422,19 @@ public class FaturamentoAutomacaoJob {
             } catch (RuntimeException e) {
                 rnMarcados = "erro";
                 LOG.warnf("[FATURAMENTO-AUTO] %s %s: falha ao marcar RN cobertos (%s)", unidade, competencia,
+                        e.getMessage());
+            }
+        }
+
+        Object internadosCobertos = "desligado";
+        if (internadoCobertoAih) {
+            etapa("internado", unidade, competencia, "Tirando do BPA a produção de pacientes internados com AIH");
+            try {
+                java.util.Map<String, Object> r = recemNascidoCoberturaService.marcarInternadosCobertosPelaAih(idcompetencia, unidade);
+                internadosCobertos = r.get("linhasParaAih") + "/" + r.get("linhasCobertas");
+            } catch (RuntimeException e) {
+                internadosCobertos = "erro";
+                LOG.warnf("[FATURAMENTO-AUTO] %s %s: falha ao marcar internados cobertos (%s)", unidade, competencia,
                         e.getMessage());
             }
         }
@@ -425,7 +453,9 @@ public class FaturamentoAutomacaoJob {
         }
 
         String placar = "processadas=" + resultado.get("processados")
+                + " destravadas=" + destravadas
                 + " rnCobertosAih=" + rnMarcados
+                + " internadosAih/cobertos=" + internadosCobertos
                 + " contasFechadas=" + contasFechadas
                 + " cnsCadastro=" + cns.get("corrigidas")
                 + " cnsCnes=" + cnes.getOrDefault("linhasAtualizadas", 0)
