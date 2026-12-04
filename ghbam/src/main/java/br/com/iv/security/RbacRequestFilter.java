@@ -29,6 +29,8 @@ public class RbacRequestFilter implements ContainerRequestFilter {
             "api/usuarios-conectados/heartbeat",
             // Favoritos do menu do proprio usuario (matricula vem do token); nao concede acesso a telas.
             "api/menu-favoritos",
+            // Preferencias de tela do proprio usuario (matricula vem do token; chaves fixas no service).
+            "api/preferencias",
             // Log de tutoriais: grava o clique do proprio usuario em "Como usar" (matricula vem do token).
             // A listagem (api/tutorial-log) segue o RoutePermissionCatalog.
             "api/tutorial-log/registrar",
