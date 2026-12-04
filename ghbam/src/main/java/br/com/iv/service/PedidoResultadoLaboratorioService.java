@@ -170,6 +170,19 @@ public class PedidoResultadoLaboratorioService implements Serializable {
 		return resultado;
 	}
 
+	// PDF trocado em /examesreal: grava os exames lidos dele (transacao propria, para uma
+	// falha aqui nao desfazer a troca do laudo) e (re)coloca na fila RNDS se ficou preparado.
+	@Transactional
+	public void substituirItensDoLaudo(int idPedido, List<PedidoResultadoLaboratorioItemDto> itens) {
+		if (itens == null) return;
+		PedidoResultadoLaboratorio resultado = PedidoResultadoLaboratorio.findById(idPedido);
+		if (resultado == null) return;
+		boolean temItens = substituirItens(idPedido, itens);
+		if (temItens || temDadosRnds(resultado)) {
+			fhirDispatchService.enfileirarResultadoLaboratorial(resultado);
+		}
+	}
+
 	// Troca os exames do laudo pelos enviados; itens == null mantém os atuais.
 	// Retorna se o resultado ficou com algum item.
 	private boolean substituirItens(int idPedido, List<PedidoResultadoLaboratorioItemDto> itens) {

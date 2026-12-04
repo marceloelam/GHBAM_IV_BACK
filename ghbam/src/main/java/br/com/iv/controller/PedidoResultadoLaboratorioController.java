@@ -77,6 +77,13 @@ public class PedidoResultadoLaboratorioController {
 		String arquivoPDF = exameRequest.getArquivoPDF();
 
 		pedidoResultadoLaboratorioService.pdfExame(idPedido, arquivoPDF, servidor, exameRequest.getResultadosInfecciosos());
+		try {
+			pedidoResultadoLaboratorioService.substituirItensDoLaudo(idPedido, exameRequest.getItens());
+		} catch (RuntimeException falha) {
+			// O laudo ja foi trocado; os itens estruturados sao complemento (tendencia, valor critico, RNDS).
+			org.jboss.logging.Logger.getLogger(PedidoResultadoLaboratorioController.class)
+					.errorf("Laboratorio: falha ao gravar itens do pedido %d: %s", idPedido, falha.getClass().getSimpleName());
+		}
 		return Response.ok().build();
 	}
 	

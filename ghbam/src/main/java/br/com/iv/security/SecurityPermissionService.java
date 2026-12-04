@@ -202,6 +202,22 @@ public class SecurityPermissionService {
         return resolveFromHeaderLookup(httpHeaders::getHeaderString);
     }
 
+    // Matricula de um Bearer de PESSOA valido e ativo; "" quando a requisicao veio pelo
+    // header legado (X-GHBAM-MATRICULA), por token de sistema integrador ou sem token.
+    // Usado por operacoes que agem em nome do profissional com validade legal
+    // (assinatura ICP-Brasil feita no servidor): header legado nunca basta.
+    public String matriculaDoBearerValido(ContainerRequestContext requestContext) {
+        String authorization = requestContext == null ? null : requestContext.getHeaderString(HttpHeaders.AUTHORIZATION);
+        String bearerToken = bearerToken(authorization);
+        if (bearerToken.isBlank() || clienteDoAuthorization(authorization) != null) {
+            return "";
+        }
+        if (tokenRevocationService.isAuthorizationRevoked(authorization) || !sessaoAtivaService.tokenAtivo(bearerToken)) {
+            return "";
+        }
+        return identityFromAuthorization(authorization).matricula();
+    }
+
     private AuthenticatedUser resolveFromHeaderLookup(java.util.function.Function<String, String> headerLookup) {
         String authorization = headerLookup.apply(HttpHeaders.AUTHORIZATION);
         String bearerToken = bearerToken(authorization);

@@ -33,6 +33,8 @@ public class PedidoResultadoLaboratorioRepository implements PanacheRepository<P
 	}
 
 	// Laudo guardado no MinIO: o banco fica so com a chave.
+	// @Transactional: chamado fora de transacao por pdfExame(…, resultadosInfecciosos); sem ela o UPDATE falha.
+	@Transactional
 	public void pdfExameArmazenado(int idpedido, String chave) {
 		String sql = "UPDATE pedidoresultadolaboratorio set arquivo = '', armazenamento_chave = :chave where idpedidoresultado = :idpedidoresultado";
 		entityManager.createNativeQuery(sql).setParameter("idpedidoresultado", idpedido).setParameter("chave", chave).executeUpdate();

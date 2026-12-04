@@ -13,6 +13,17 @@ public class ExameRequest {
         this.resultadosInfecciosos = resultadosInfecciosos;
     }
 
+    /** Exames lidos do PDF no navegador (laboratorioLoinc.js); null = nao lido, mantem os itens atuais. */
+    private java.util.List<br.com.iv.dto.PedidoResultadoLaboratorioItemDto> itens;
+
+    public java.util.List<br.com.iv.dto.PedidoResultadoLaboratorioItemDto> getItens() {
+        return itens;
+    }
+
+    public void setItens(java.util.List<br.com.iv.dto.PedidoResultadoLaboratorioItemDto> itens) {
+        this.itens = itens;
+    }
+
     public String getArquivoPDF() {
         return arquivoPDF;
     }

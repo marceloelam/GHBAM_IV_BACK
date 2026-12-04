@@ -132,9 +132,13 @@ public class Servidor extends PanacheEntityBase implements Serializable {
 	private String biometriaSourceafis;
 	@Column(length = 30)
 	private String usuarioad;
+	// Certificado A1 e senha: entram pelo cadastro, mas NUNCA saem em resposta JSON
+	// (a assinatura com ele e feita no servidor, em AssinaturaIcpService).
 	@Column(columnDefinition = "TEXT")
+	@com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
 	private String certificadoPfxBase64;
 	@Column(length = 200)
+	@com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
 	private String certificadoPfxSenha;
 	@Column(length = 200)
 	private String certificadoTitular;

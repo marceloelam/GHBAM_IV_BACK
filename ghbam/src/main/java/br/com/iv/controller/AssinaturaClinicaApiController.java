@@ -126,7 +126,7 @@ public class AssinaturaClinicaApiController {
     @Path("/assinar")
     public Response assinar(AssinaturaClinicaDto dto) {
         try {
-            AssinaturaClinica assinatura = service.assinar(dto, currentUser());
+            AssinaturaClinica assinatura = service.assinar(dto, currentUser(), securityPermissionService.matriculaDoBearerValido(requestContext));
             return Response.status(Response.Status.CREATED).entity(assinatura).build();
         } catch (IllegalArgumentException e) {
             return Response.status(Response.Status.BAD_REQUEST).entity("{\"erro\":\"" + e.getMessage() + "\"}").build();

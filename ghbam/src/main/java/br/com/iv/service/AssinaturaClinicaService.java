@@ -66,6 +66,9 @@ public class AssinaturaClinicaService implements Serializable {
     @Inject
     FhirDispatchService fhirDispatchService;
 
+    @Inject
+    AssinaturaIcpService assinaturaIcpService;
+
     public List<AssinaturaClinica> listarPorBam(String tipoDocumento, Integer idbam) {
         return repository.listarPorBam(tipoDocumento, idbam);
     }
@@ -107,6 +110,16 @@ public class AssinaturaClinicaService implements Serializable {
 
     @Transactional
     public AssinaturaClinica assinar(AssinaturaClinicaDto dto, AuthenticatedUser user) {
+        return assinar(dto, user, "");
+    }
+
+    /**
+     * matriculaIcp: matricula vinda de um Bearer valido (nunca do header legado). Quando
+     * coincide com quem assina, o servidor assina com o certificado ICP-Brasil do profissional
+     * (sessao em nuvem ou A1 do cadastro), substituindo a assinatura local do navegador.
+     */
+    @Transactional
+    public AssinaturaClinica assinar(AssinaturaClinicaDto dto, AuthenticatedUser user, String matriculaIcp) {
         if (dto == null || vazio(dto.getTipoDocumento())) {
             throw new IllegalArgumentException("Tipo do documento e obrigatorio.");
         }
@@ -156,6 +169,7 @@ public class AssinaturaClinicaService implements Serializable {
         assinatura.setAlgoritmoAssinatura(safe(dto.getAlgoritmoAssinatura()));
         assinatura.setChavePublica(safeText(dto.getChavePublica()));
         assinatura.setAssinadoEm(LocalDateTime.now());
+        aplicarAssinaturaIcpServidor(assinatura, matriculaIcp);
         assinatura.persist();
         if (RESUMO_ALTA.equals(tipoDocumento)) {
             fhirDispatchService.enfileirarAposAssinatura(assinatura);
@@ -168,6 +182,22 @@ public class AssinaturaClinicaService implements Serializable {
             }
         }
         return assinatura;
+    }
+
+    private void aplicarAssinaturaIcpServidor(AssinaturaClinica assinatura, String matriculaIcp) {
+        if (vazio(matriculaIcp) || !safe(matriculaIcp).equals(safe(assinatura.getAssinadoPorMatricula()))) {
+            return;
+        }
+        if ("ICP_BRASIL_WEBPKI".equals(assinatura.getAlgoritmoAssinatura())) {
+            return; // token A3 da maquina ja assinou com ICP-Brasil
+        }
+        AssinaturaIcpService.Resultado icp = assinaturaIcpService.assinar(safe(matriculaIcp), assinatura.getConteudoHash());
+        if (icp == null) {
+            return; // profissional sem certificado: fica a assinatura do navegador (integridade, sem validade legal)
+        }
+        assinatura.setAssinaturaDigital(icp.assinaturaHex());
+        assinatura.setAlgoritmoAssinatura(icp.algoritmo());
+        assinatura.setChavePublica(icp.certificadoBase64());
     }
 
     private void validarEscopoDaAssinatura(AssinaturaClinicaDto dto, AuthenticatedUser user) {
@@ -409,6 +439,17 @@ public class AssinaturaClinicaService implements Serializable {
             boolean ok = verificarRsaPfx(assinaturaDigital, conteudoHash, matricula);
             result.put("verificacaoCriptografica", ok);
             result.put("motivoCripto", ok ? "Assinatura RSA ICP-Brasil verificada com sucesso." : "Falha na verificacao RSA com certificado do banco.");
+        } else if (AssinaturaIcpService.ALG_PFX_SERVIDOR.equals(algoritmoAssinatura)
+                || (algoritmoAssinatura != null && algoritmoAssinatura.startsWith(AssinaturaIcpService.ALG_NUVEM_PREFIXO))) {
+            boolean ok = assinaturaIcpService.verificarComCertificado(assinaturaDigital, conteudoHash, chavePublica);
+            result.put("verificacaoCriptografica", ok);
+            result.put("certificado", assinaturaIcpService.dadosCertificado(chavePublica));
+            String origem = AssinaturaIcpService.ALG_PFX_SERVIDOR.equals(algoritmoAssinatura)
+                    ? "certificado A1 do cadastro"
+                    : "certificado em nuvem " + algoritmoAssinatura.substring(AssinaturaIcpService.ALG_NUVEM_PREFIXO.length());
+            result.put("motivoCripto", ok
+                    ? "Assinatura ICP-Brasil verificada com o " + origem + "."
+                    : "Falha na verificacao com o " + origem + ".");
         } else if ("ICP_BRASIL_WEBPKI".equals(algoritmoAssinatura)) {
             result.put("verificacaoCriptografica", null);
             result.put("motivoCripto", "Certificado ICP-Brasil validado pelo middleware no momento da assinatura (verificacao externa).");

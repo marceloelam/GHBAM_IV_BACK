@@ -207,9 +207,11 @@ public class ServidorService implements Serializable {
 		if (servidor == null || servidor.getCertificadoPfxBase64() == null || servidor.getCertificadoPfxBase64().isBlank()) {
 			return null;
 		}
+		// So metadados: o PFX e a senha ficam no servidor (a assinatura e feita la).
 		Map<String, String> resultado = new HashMap<>();
-		resultado.put("certificadoPfxBase64", servidor.getCertificadoPfxBase64());
-		resultado.put("certificadoPfxSenha", servidor.getCertificadoPfxSenha());
+		resultado.put("possuiCertificado", "true");
+		resultado.put("certificadoTitular", servidor.getCertificadoTitular());
+		resultado.put("certificadoValidade", servidor.getCertificadoValidade());
 		return resultado;
 	}
 
