@@ -36,7 +36,10 @@ public class OdontologiaController {
     @Path("/fila/{unidade}")
     public Response fila(@PathParam("unidade") String unidade) {
         if (!podeAcessar()) return proibido();
-        List<OdontologiaFilaDto> fila = service.filaOdontologica(unidade, currentUser().idServidor());
+        // a fila e sempre a da unidade do login; a da URL so vale quando o token nao traz unidade
+        String unidadeSessao = currentUser().unidade();
+        String unidadeFila = unidadeSessao != null && !unidadeSessao.isBlank() ? unidadeSessao : unidade;
+        List<OdontologiaFilaDto> fila = service.filaOdontologica(unidadeFila, currentUser().idServidor());
         return Response.ok(fila).build();
     }
 

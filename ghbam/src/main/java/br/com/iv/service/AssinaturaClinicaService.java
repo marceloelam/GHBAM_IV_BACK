@@ -69,6 +69,9 @@ public class AssinaturaClinicaService implements Serializable {
     @Inject
     AssinaturaIcpService assinaturaIcpService;
 
+    @Inject
+    AssinaturaGovBrService assinaturaGovBrService;
+
     public List<AssinaturaClinica> listarPorBam(String tipoDocumento, Integer idbam) {
         return repository.listarPorBam(tipoDocumento, idbam);
     }
@@ -193,7 +196,17 @@ public class AssinaturaClinicaService implements Serializable {
         }
         AssinaturaIcpService.Resultado icp = assinaturaIcpService.assinar(safe(matriculaIcp), assinatura.getConteudoHash());
         if (icp == null) {
-            return; // profissional sem certificado: fica a assinatura do navegador (integridade, sem validade legal)
+            // gov.br e assinatura AVANCADA (Lei 14.063, art. 14): receituario pode ter controle especial,
+            // que exige ICP qualificada (art. 13) — nele o gov.br nao entra.
+            if (!RECEITUARIO_MEDICO.equals(assinatura.getTipoDocumento())) {
+                AssinaturaGovBrService.Resultado govbr = assinaturaGovBrService.assinar(safe(matriculaIcp), assinatura.getConteudoHash());
+                if (govbr != null) {
+                    assinatura.setAssinaturaDigital(govbr.assinaturaHex());
+                    assinatura.setAlgoritmoAssinatura(govbr.algoritmo());
+                    assinatura.setChavePublica(govbr.certificadoBase64());
+                }
+            }
+            return; // sem certificado: fica a assinatura do navegador (integridade, sem validade legal)
         }
         assinatura.setAssinaturaDigital(icp.assinaturaHex());
         assinatura.setAlgoritmoAssinatura(icp.algoritmo());
@@ -450,6 +463,13 @@ public class AssinaturaClinicaService implements Serializable {
             result.put("motivoCripto", ok
                     ? "Assinatura ICP-Brasil verificada com o " + origem + "."
                     : "Falha na verificacao com o " + origem + ".");
+        } else if (AssinaturaGovBrService.ALGORITMO.equals(algoritmoAssinatura)) {
+            boolean ok = assinaturaGovBrService.verificar(assinaturaDigital, conteudoHash, chavePublica);
+            result.put("verificacaoCriptografica", ok);
+            result.put("certificado", assinaturaIcpService.dadosCertificado(chavePublica));
+            result.put("motivoCripto", ok
+                    ? "Assinatura eletronica avancada gov.br verificada (PKCS#7, Lei 14.063/2020 art. 14)."
+                    : "Falha na verificacao da assinatura gov.br.");
         } else if ("ICP_BRASIL_WEBPKI".equals(algoritmoAssinatura)) {
             result.put("verificacaoCriptografica", null);
             result.put("motivoCripto", "Certificado ICP-Brasil validado pelo middleware no momento da assinatura (verificacao externa).");

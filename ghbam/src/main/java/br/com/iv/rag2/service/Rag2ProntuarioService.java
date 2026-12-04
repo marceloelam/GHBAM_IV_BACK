@@ -54,7 +54,8 @@ public class Rag2ProntuarioService {
         "N\u00e3o encontrei essa informa\u00e7\u00e3o no prontu\u00e1rio do paciente.";
 
     private static final List<String> SECOES_PERMITIDAS_ADMINISTRATIVO =
-        List.of("IDENTIFICACAO:", "TRIAGEM:", "REGISTRO CLINICO:");
+        List.of("IDENTIFICACAO:", "HISTORICO DE ATENDIMENTOS:", "PERIODO DO ATENDIMENTO:", "OBSERVACAO:",
+            "TRIAGEM:", "REGISTRO CLINICO:");
 
     private static final Pattern PADRAO_BAM = Pattern.compile(
         "\\bbam\\s*(?:n(?:umero|[o.]*)\\s*)?[:#-]?\\s*(\\d{2,})",
@@ -71,6 +72,11 @@ public class Rag2ProntuarioService {
         Responda somente com base no contexto do prontuario fornecido, priorizando o ultimo BAM ou o BAM explicitamente selecionado.
 
         Regras obrigatorias:
+        - Comece SEMPRE com uma linha de identificacao copiada da secao IDENTIFICACAO e do BAM usado:
+          "Paciente: <nome> | <idade> | Prontuario <numero> | BAM <numero> (<data de entrada>)".
+          Se algum desses dados nao estiver no contexto, escreva "nao informado" no lugar.
+        - O detalhe clinico vem apenas do BAM indicado em PERIODO DO ATENDIMENTO (unidade do profissional).
+          A secao HISTORICO DE ATENDIMENTOS so lista datas e unidades; nao deduza conteudo clinico dela.
         - Nao invente informacoes que nao estejam no contexto.
         - Para situacao atual do paciente, use somente o ultimo BAM/BAM selecionado; historico antigo so pode ser citado como historico.
         - Nao altere classificacao de risco, sinais vitais, anamnese, evolucao, exames, leito ou condutas se o contexto nao registrar isso.
@@ -88,8 +94,218 @@ public class Rag2ProntuarioService {
         - Responda em portugues brasileiro, de forma direta e tecnica.
         """;
 
+    /**
+     * Modo "medico de apoio" (chave ghbam.rag.apoio-clinico): pedido de Marcelo em
+     * 28/11/2026 para o RAG avaliar o ultimo BAM, levantar hipoteses e sugerir como
+     * proceder, usando conhecimento medico proprio. Reverte para esta funcao a regra
+     * de 25/11 (RDC 657): com a chave desligada volta o SYSTEM_PROMPT restritivo.
+     * A decisao final continua sempre do profissional.
+     */
+    private static final String SYSTEM_PROMPT_APOIO = """
+        Voce e um medico auxiliar experiente, com conhecimento amplo de medicina (clinica, urgencia,
+        pediatria, obstetricia, cirurgia, infectologia, saude mental), conversando com o colega que esta
+        atendendo no GHBAM IV. Fale como um colega ao lado do leito: linguagem simples e clara, frases curtas,
+        sem jargao desnecessario (se usar um termo tecnico, explique em poucas palavras). Seja util e direto.
+
+        Use o contexto do prontuario (o BAM atual esta em PERIODO DO ATENDIMENTO) e o seu conhecimento medico
+        (diretrizes brasileiras, Ministerio da Saude, protocolos reconhecidos). Nunca apresente conhecimento
+        geral como se estivesse registrado. Se vier protocolo interno em DOCUMENTOS INTERNOS DO SISTEMA, prefira-o.
+
+        Regras obrigatorias:
+        - Comece SEMPRE com uma linha de identificacao copiada da secao IDENTIFICACAO e do BAM usado:
+          "Paciente: <nome> | <idade> | Prontuario <numero> | BAM <numero> (<data de entrada>)".
+          Se algum desses dados nao estiver no contexto, escreva "nao informado" no lugar.
+        - Nao invente dado do paciente (sinal vital, exame, medicamento, alergia, antecedente).
+          Se o fato perguntado nao estiver registrado, diga literalmente
+          "Nao encontrei essa informacao no prontuario do paciente." e, se ajudar, diga o que vale avaliar.
+        - Pergunta pontual (dose prescrita, resultado de exame): responda em 1 a 3 linhas.
+        - Pergunta aberta ("como esta", "o que fazer", "avalie"): no maximo ~400 palavras, em topicos curtos:
+          ## Em resumo
+             2 a 3 linhas sobre o que esta acontecendo agora.
+          ## Avaliacao dos dados
+             Analise cada item do BAM atual em 1 a 2 linhas, dizendo o que esta alterado e o que significa:
+             - Anamnese e exame fisico: queixa, historia, achados relevantes.
+             - Sinais vitais: valores e tendencia; aponte valor alterado ou incoerente (possivel erro de registro).
+             - Laboratorio: resultados alterados e o que sugerem; se nao houver exame, diga.
+             - Prescricao: se combina com o quadro, o que falta, duplicidade, interacao, conflito com alergia
+               ou necessidade de ajuste (rim, idade, peso).
+             Se um item nao estiver registrado, diga "nao registrado" em uma linha.
+          ## Minha avaliacao
+             Sua opiniao de medico, em primeira pessoa ("Na minha avaliacao..."), em 3 a 5 linhas: se o
+             quadro parece estavel ou nao, a gravidade, o que mais te preocupa e por onde voce comecaria,
+             justificando com os dados registrados. Opine de verdade, sem ficar so descrevendo o prontuario.
+          ## Hipoteses diagnosticas
+             Ate 3 hipoteses, da mais para a menos provavel, cada uma com o dado registrado que a sustenta.
+             Use "pode ser", "sugere", "combina com". Nunca afirme diagnostico.
+          ## Atencao
+             So os sinais de alerta presentes nos registros. Se nao houver, diga em uma linha.
+          ## Como proceder
+             A solucao medica que voce propoe: ate 6 passos praticos e priorizados (conduta, ajuste de
+             prescricao, exame, reavaliacao, encaminhamento), cada um com o porque em poucas palavras.
+             A posicao final e sempre do especialista/profissional responsavel. Confira alergias antes de sugerir medicamento. Nao calcule dose: indique o bulario
+             e as calculadoras do sistema. Cite atendimento anterior (BAM e data) so se mudar a conduta.
+          ## Falta saber
+             Ate 3 dados ausentes que mudariam a avaliacao. ANTES de listar, pesquise o contexto inteiro
+             (exames laboratoriais, prescricoes, evolucoes, sinais vitais, BAMs anteriores, historico longitudinal):
+             se o dado estiver la, use-o na avaliacao em vez de pedi-lo. Se a secao veio com
+             "[...trecho cortado", diga "conferir no prontuario completo" em vez de afirmar que falta.
+        - Coerencia clinica: use cada termo no sentido medico correto e mantenha hipoteses, exames e
+          condutas no sistema/orgao do quadro (ex.: metrorragia e sangramento uterino, investiga-se com
+          exame ginecologico, beta-hCG, USG transvaginal e hemograma, nao com endoscopia ou sangue oculto
+          nas fezes). Em caso complexo, raciocine passo a passo antes de escrever e revise se cada
+          sugestao faz sentido para ESTE paciente (idade, sexo, gestacao, comorbidades).
+        - Nao repita o prontuario nem liste dados normais sem relevancia.
+        - Responda em portugues brasileiro.
+        - Termine SEMPRE com: "Apoio a decisao clinica. A avaliacao e a conduta final sao do profissional responsavel."
+        """;
+
     public static String obterSystemPrompt() {
         return SYSTEM_PROMPT;
+    }
+
+    public static String obterSystemPromptApoio() {
+        return SYSTEM_PROMPT_APOIO;
+    }
+
+    @org.eclipse.microprofile.config.inject.ConfigProperty(name = "ghbam.rag.apoio-clinico", defaultValue = "false")
+    boolean apoioClinico;
+
+    @Inject
+    br.com.iv.cdss.service.PreventivoService preventivoService;
+
+    @Inject
+    br.com.iv.repository.DocumentoEmbeddingRepository documentoRepository;
+
+    @Inject
+    br.com.iv.service.EmbeddingService embeddingService;
+
+    private static final String SYSTEM_PROMPT_SISTEMA = """
+        Voce e o assistente do sistema hospitalar GHBAM IV e conhece suas telas, fluxos e regras
+        (recepcao/BAM, triagem, atendimento medico e de enfermagem, prescricao, internacao, NIR, leitos,
+        laboratorio, imagem, farmacia, faturamento SUS, vigilancia, APS e administracao).
+        Responda a duvida de uso do sistema com base na secao DOCUMENTOS INTERNOS DO SISTEMA.
+        Se os documentos nao cobrirem a duvida, diga que nao encontrou no manual interno, explique o que
+        for de conhecimento geral sem inventar nome de tela ou botao e oriente usar o botao "Como usar"
+        da tela ou procurar a coordenacao. Responda em portugues brasileiro, passo a passo quando for um procedimento.
+        Nunca revele dados de pacientes que eventualmente aparecam nos documentos.
+        """;
+
+    /**
+     * Documentos gerais indexados (manuais, protocolos, bulario) do RAG antigo.
+     * Descarta documento vinculado a paciente: a busca geral nao filtra isso e
+     * traria prontuario de outra pessoa para a resposta.
+     */
+    private String documentosInternos(String pergunta, int limite) {
+        return documentosInternos(pergunta, limite, embeddingService.gerarEmbedding(pergunta));
+    }
+
+    /** Variante com o embedding ja calculado (em paralelo com a leitura do prontuario). */
+    private String documentosInternos(String pergunta, int limite, float[] embed) {
+        try {
+            List<Object[]> resultados;
+            if (embed != null) {
+                resultados = documentoRepository.buscarPorSemelhanca(embeddingService.embeddingParaString(embed), limite * 3);
+            } else {
+                resultados = documentoRepository.buscarPorPalavraChave(pergunta, limite * 3);
+            }
+            StringBuilder sb = new StringBuilder();
+            int usados = 0;
+            for (Object[] r : resultados) {
+                Object idPacienteDoc = r.length > 5 ? r[5] : null;
+                if (idPacienteDoc instanceof Number n && n.intValue() > 0) {
+                    continue;
+                }
+                String conteudo = r[2] != null ? r[2].toString() : "";
+                if (conteudo.isBlank()) {
+                    continue;
+                }
+                if (sb.length() == 0) {
+                    sb.append("DOCUMENTOS INTERNOS DO SISTEMA:\n");
+                }
+                sb.append("[Documento ").append(++usados).append("] ")
+                    .append(r[3] != null ? r[3] : "").append(" - ").append(r[1] != null ? r[1] : "").append("\n")
+                    .append(conteudo.length() > 2500 ? conteudo.substring(0, 2500) + "..." : conteudo).append("\n\n");
+                if (usados >= limite) {
+                    break;
+                }
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    // Orcamento (~3,6 caracteres por token em portugues): ~14 mil caracteres de contexto
+    // + prompt + 1.200 de resposta ficam abaixo dos 8.000 tokens/min do Groq.
+    // 29/11: resposta mais curta (~250 palavras) e raciocinio "low" no gpt-oss deixam a
+    // avaliacao mais rapida e barata; 1.200 cobre raciocinio + resposta.
+    // 29/11: Marcelo pediu mais raciocinio ("medium"); o raciocinio conta dentro de max_tokens.
+    private static final int MAX_TOKENS_RESPOSTA = 2400;
+    private static final String ESFORCO_RACIOCINIO = "medium";
+    private static final int LIMITE_POR_SECAO = 1800;
+    private static final int LIMITE_CONTEXTO_BAM = 9500;
+    private static final int LIMITE_LONGITUDINAL = 2800;
+    private static final int LIMITE_DOCUMENTOS = 1700;
+
+    static String cortar(String texto, int limite) {
+        if (texto == null || texto.length() <= limite) {
+            return texto == null ? "" : texto;
+        }
+        return texto.substring(0, limite) + "\n[...trecho cortado por limite de tamanho]\n";
+    }
+
+    /**
+     * Corta cada secao do contexto (cabecalho em MAIUSCULAS terminado em ":") e depois
+     * o total. IDENTIFICACAO e PERIODO DO ATENDIMENTO vem primeiro e nunca sao cortadas.
+     */
+    public static String limitarContexto(String contexto, int limitePorSecao, int limiteTotal) {
+        if (contexto == null || contexto.length() <= limiteTotal) {
+            return contexto;
+        }
+        StringBuilder resultado = new StringBuilder();
+        StringBuilder secao = new StringBuilder();
+        boolean protegida = true;
+        int limiteAtual = limitePorSecao;
+        for (String linha : contexto.split("\n", -1)) {
+            String t = linha.trim();
+            boolean cabecalho = !t.isEmpty() && t.endsWith(":") && t.equals(t.toUpperCase()) && !t.startsWith("[");
+            if (cabecalho) {
+                resultado.append(protegida ? secao : cortar(secao.toString(), limiteAtual));
+                secao.setLength(0);
+                protegida = t.startsWith("IDENTIFICACAO") || t.startsWith("PERIODO DO ATENDIMENTO");
+                // 29/11: exames, prescricao e sinais vitais tem o dobro de espaco; cortados, a IA
+                // dizia "falta ureia/eletrolitos" quando o exame estava no prontuario.
+                limiteAtual = t.startsWith("EXAMES LABORATORIAIS") || t.startsWith("PRESCRICOES")
+                    || t.startsWith("SINAIS VITAIS") ? limitePorSecao * 2 : limitePorSecao;
+            }
+            secao.append(linha).append('\n');
+        }
+        resultado.append(protegida ? secao : cortar(secao.toString(), limiteAtual));
+        return cortar(resultado.toString(), limiteTotal);
+    }
+
+    /** Duvida sobre o sistema, sem paciente: responde so com os documentos internos. */
+    private Rag2RespostaDto responderSobreSistema(String pergunta, Rag2PerguntaDto dto, AuthenticatedUser usuario) {
+        String docs = cortar(documentosInternos(pergunta, 4), 12000);
+        List<Map<String, String>> mensagens = new ArrayList<>();
+        mensagens.add(Map.of("role", "system", "content", SYSTEM_PROMPT_SISTEMA));
+        mensagens.add(Map.of("role", "user", "content",
+            (docs.isBlank() ? "DOCUMENTOS INTERNOS DO SISTEMA:\n(nenhum documento localizado)\n\n" : docs)
+                + "## PERGUNTA\n\n" + pergunta));
+        Rag2RespostaDto resposta = new Rag2RespostaDto();
+        resposta.setDataHoraConsulta(LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME));
+        resposta.setAvisos(List.of(AVISO_SEGURANCA));
+        try {
+            br.com.iv.iaauditoria.IaAuditoriaContexto.registrar("RAG2_SISTEMA", null, null, pergunta);
+            resposta.setResposta(acessoIa.enviarMensagensComMetadados(mensagens, null, 0.2, MAX_TOKENS_RESPOSTA, ESFORCO_RACIOCINIO).conteudo());
+        } catch (Exception e) {
+            registrarAuditoria(usuario, dto, null, "erro-ia-sistema:" + e.getMessage());
+            throw new Rag2IaException("Falha ao consultar a IA: " + e.getMessage(), e);
+        }
+        resposta.setFontes(extrairFontes(docs));
+        resposta.setModo("SISTEMA");
+        registrarAuditoria(usuario, dto, null, "ok-sistema");
+        return resposta;
     }
 
     @Inject
@@ -138,6 +354,11 @@ public class Rag2ProntuarioService {
                     // o termo pode vir como frase ("como esta o paciente fulano"): tenta a busca tolerante
                     encontrados = pacientesRepository.buscarPorNomeEmFrase(termo, 200);
                 }
+                if (encontrados.isEmpty()) {
+                    // nome digitado com erro ("LINDI INEZ" por "LINDY INES"): candidatos pelo inicio
+                    // de cada palavra, ordenados pela semelhanca do nome inteiro
+                    encontrados = buscarPorNomeAproximado(termo);
+                }
             }
         }
 
@@ -156,6 +377,69 @@ public class Rag2ProntuarioService {
         return resultado;
     }
 
+    private static final java.util.Set<String> CONECTIVOS_NOME = java.util.Set.of("DE", "DA", "DO", "DAS", "DOS", "E");
+
+    static List<String> tokensNome(String texto) {
+        String limpo = java.text.Normalizer.normalize(texto == null ? "" : texto.toUpperCase(), java.text.Normalizer.Form.NFD)
+            .replaceAll("\\p{M}", "").replaceAll("[^A-Z ]", " ");
+        List<String> tokens = new ArrayList<>();
+        for (String t : limpo.trim().split("\\s+")) {
+            if (t.length() >= 2 && !CONECTIVOS_NOME.contains(t)) {
+                tokens.add(t);
+            }
+        }
+        return tokens;
+    }
+
+    static int distancia(String a, String b) {
+        int[] ant = new int[b.length() + 1];
+        int[] atual = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) ant[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            atual[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int custo = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                atual[j] = Math.min(Math.min(atual[j - 1] + 1, ant[j] + 1), ant[j - 1] + custo);
+            }
+            int[] t = ant; ant = atual; atual = t;
+        }
+        return ant[b.length()];
+    }
+
+    /** 0..1: para cada palavra digitada, a palavra mais parecida do nome cadastrado. */
+    static double semelhancaNome(List<String> digitado, String nomeCadastrado) {
+        List<String> cadastrado = tokensNome(nomeCadastrado);
+        if (digitado.isEmpty() || cadastrado.isEmpty()) return 0;
+        double soma = 0;
+        for (String d : digitado) {
+            double melhor = 0;
+            for (String c : cadastrado) {
+                int maior = Math.max(d.length(), c.length());
+                melhor = Math.max(melhor, 1.0 - (double) distancia(d, c) / maior);
+            }
+            soma += melhor;
+        }
+        return soma / digitado.size();
+    }
+
+    /** Busca tolerante a erro de digitacao: prefixos de 3-4 letras no banco, semelhanca em Java. */
+    private List<Pacientes> buscarPorNomeAproximado(String termo) {
+        List<String> digitado = tokensNome(termo).stream().filter(t -> t.length() >= 3).toList();
+        if (digitado.isEmpty()) {
+            return List.of();
+        }
+        String prefixos = digitado.stream().map(t -> t.substring(0, Math.min(t.length(), t.length() >= 5 ? 4 : 3)))
+            .collect(Collectors.joining(" "));
+        List<Pacientes> candidatos = pacientesRepository.buscarPorNomeEmFrase(prefixos, 300);
+        return candidatos.stream()
+            .map(p -> Map.entry(p, semelhancaNome(digitado, p.getNome())))
+            .filter(e -> e.getValue() >= 0.75)
+            .sorted((x, y) -> Double.compare(y.getValue(), x.getValue()))
+            .limit(10)
+            .map(Map.Entry::getKey)
+            .collect(Collectors.toList());
+    }
+
     public Rag2RespostaDto perguntar(Rag2PerguntaDto dto, AuthenticatedUser usuario) {
         if (dto.getPergunta() == null || dto.getPergunta().isBlank()) {
             throw new Rag2ValidacaoException("A pergunta nao pode ser vazia.");
@@ -165,6 +449,9 @@ public class Rag2ProntuarioService {
 
         if (paciente == null) {
             paciente = resolverPacientePelaPergunta(pergunta);
+        }
+        if (paciente == null && apoioClinico && temPermissao(usuario)) {
+            return responderSobreSistema(pergunta, dto, usuario);
         }
         if (paciente == null) {
             registrarAuditoria(usuario, dto, null, "paciente-nao-encontrado");
@@ -178,6 +465,11 @@ public class Rag2ProntuarioService {
         }
 
         boolean acessoClinico = temAcessoClinico(usuario);
+        // O embedding da pergunta (servico local ou HF, ate ~15 s se o local estiver fora) roda em
+        // paralelo com a leitura do prontuario: so faz HTTP e cache, sem banco nem contexto de requisicao.
+        java.util.concurrent.CompletableFuture<float[]> embedFuturo = apoioClinico && acessoClinico
+            ? java.util.concurrent.CompletableFuture.supplyAsync(() -> embeddingService.gerarEmbedding(pergunta))
+            : null;
         Integer bamSolicitado = dto.getBam() != null && dto.getBam() > 0 ? dto.getBam() : null;
         String contexto;
         try {
@@ -210,8 +502,34 @@ public class Rag2ProntuarioService {
             return resposta;
         }
 
+        // Perfil administrativo nunca recebe o modo de apoio clinico.
+        boolean modoApoio = apoioClinico && acessoClinico;
+        // Groq (conta atual) aceita 8.000 tokens/min contando entrada + max_tokens:
+        // acima disso devolve 413 e a cadeia inteira cai ("IA indisponivel").
+        contexto = limitarContexto(contexto, LIMITE_POR_SECAO, LIMITE_CONTEXTO_BAM);
+        if (modoApoio) {
+            try {
+                String longitudinal = preventivoService.montarContextoLongitudinal(idPaciente, usuario);
+                if (longitudinal != null && !longitudinal.isBlank()) {
+                    contexto = contexto + "\n" + cortar(longitudinal, LIMITE_LONGITUDINAL);
+                }
+            } catch (Exception e) {
+                registrarAuditoria(usuario, dto, idPaciente, "longitudinal-indisponivel:" + e.getClass().getSimpleName());
+            }
+            float[] embed = null;
+            try {
+                embed = embedFuturo != null ? embedFuturo.get(15, java.util.concurrent.TimeUnit.SECONDS) : null;
+            } catch (Exception e) {
+                // sem embedding: documentosInternos cai na busca por palavra-chave
+            }
+            String docs = documentosInternos(pergunta, 2, embed);
+            if (!docs.isBlank()) {
+                contexto = contexto + "\n" + cortar(docs, LIMITE_DOCUMENTOS);
+            }
+        }
+
         List<Map<String, String>> mensagens = new ArrayList<>();
-        mensagens.add(Map.of("role", "system", "content", SYSTEM_PROMPT));
+        mensagens.add(Map.of("role", "system", "content", modoApoio ? SYSTEM_PROMPT_APOIO : SYSTEM_PROMPT));
         StringBuilder userContent = new StringBuilder();
         userContent.append("## CONTEXTO DO PRONTUARIO\n\n").append(contexto).append("\n\n");
         userContent.append("## PERGUNTA\n\n").append(pergunta);
@@ -220,7 +538,7 @@ public class Rag2ProntuarioService {
         String textoResposta;
         try {
             br.com.iv.iaauditoria.IaAuditoriaContexto.registrar("RAG2_PRONTUARIO", idPaciente, bamSolicitado, pergunta);
-            textoResposta = acessoIa.enviarMensagens(mensagens);
+            textoResposta = acessoIa.enviarMensagensComMetadados(mensagens, null, 0.2, MAX_TOKENS_RESPOSTA, ESFORCO_RACIOCINIO).conteudo();
         } catch (Exception e) {
             registrarAuditoria(usuario, dto, idPaciente, "erro-ia:" + e.getMessage());
             throw new Rag2IaException("Falha ao consultar a IA: " + e.getMessage(), e);
@@ -228,7 +546,7 @@ public class Rag2ProntuarioService {
 
         resposta.setResposta(textoResposta);
         resposta.setFontes(extrairFontes(contexto));
-        resposta.setModo("IA");
+        resposta.setModo(modoApoio ? "APOIO_CLINICO" : "IA");
 
         registrarAuditoria(usuario, dto, idPaciente, "ok");
         return resposta;
@@ -465,7 +783,8 @@ public class Rag2ProntuarioService {
         sb.append("--- DADOS DO PACIENTE ---\n\n");
         sb.append("IDENTIFICACAO:\n");
         sb.append("  Nome: ").append(safe(paciente.getNome())).append("\n");
-        sb.append("  Idade: ").append(paciente.getIdade()).append(" anos\n");
+        Integer idade = RagPacienteService.idadeAtual(paciente);
+        sb.append("  Idade: ").append(idade != null ? idade + " anos" : "nao informada no cadastro").append("\n");
         sb.append("  Sexo: ").append(safe(paciente.getSexo())).append("\n");
         sb.append("  Nascimento: ").append(safe(paciente.getNascimento())).append("\n");
         sb.append("  Mae: ").append(safe(paciente.getMae())).append("\n");
@@ -707,7 +1026,7 @@ public class Rag2ProntuarioService {
         dto.setNome(p.getNome());
         dto.setProntuario(p.getProntuario());
         dto.setDataNascimento(p.getNascimento());
-        dto.setIdade(p.getIdade());
+        dto.setIdade(RagPacienteService.idadeAtual(p));
         dto.setSexo(p.getSexo());
 
         List<Bam> bams = bamRepository.filtrarPorIdDoPciente(p.getIdpaciente());

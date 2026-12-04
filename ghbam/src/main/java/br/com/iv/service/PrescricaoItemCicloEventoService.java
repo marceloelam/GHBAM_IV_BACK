@@ -9,6 +9,7 @@ import br.com.iv.entity.PrescricaoItemCicloEvento;
 import br.com.iv.entity.PrescricaoItemEstruturado;
 import br.com.iv.repository.PrescricaoItemCicloEventoRepository;
 import br.com.iv.repository.PrescricaoItemEstruturadoRepository;
+import br.com.iv.security.AuthenticatedUser;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
@@ -33,9 +34,20 @@ public class PrescricaoItemCicloEventoService implements Serializable {
 
     @Transactional
     public PrescricaoItemCicloEvento registrar(int iditem, PrescricaoItemCicloEventoDto dto) {
+        return registrar(iditem, dto, null);
+    }
+
+    @Transactional
+    public PrescricaoItemCicloEvento registrar(int iditem, PrescricaoItemCicloEventoDto dto, AuthenticatedUser usuario) {
         PrescricaoItemEstruturado item = itemRepository.findById(iditem);
         if (item == null) {
             return null;
+        }
+        if (usuario != null && !safe(usuario.matricula()).isBlank()) {
+            // Sessao manda: autoria e unidade nao podem ser escolhidas pelo cliente.
+            dto.setResponsavel(usuario.nome());
+            dto.setResponsavelMatricula(usuario.matricula());
+            dto.setUnidade(null);
         }
 
         PrescricaoItemCicloEvento evento = new PrescricaoItemCicloEvento();

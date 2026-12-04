@@ -111,7 +111,11 @@ public class RagPacienteService {
                 .limit(1)
                 .collect(Collectors.toList());
         }
-        if (bams.isEmpty()) return "";
+        boolean escopoPorUnidade = unidade != null && !unidade.isBlank();
+        // Sem BAM na unidade, o RAG Prontuario ficava sem contexto nenhum e
+        // respondia "nao encontrei" ate para nome/idade. Os outros callers
+        // (sem unidade) seguem recebendo "" como antes.
+        if (bams.isEmpty() && !escopoPorUnidade) return "";
 
         sb.append("--- DADOS DO PACIENTE ---\n\n");
         Map<String, String> cacheExplicacaoMedicamento = new HashMap<>();
@@ -119,17 +123,29 @@ public class RagPacienteService {
         // DADOS CADASTRAIS
         Pacientes pac = pacientesRepository.filtrarPorUnicoPacienteId(idpaciente);
         if (pac != null) {
+            Integer idade = idadeAtual(pac);
             sb.append("IDENTIFICACAO:\n");
             sb.append("  Nome: ").append(pac.getNome() != null ? pac.getNome() : "N/A").append("\n");
-            sb.append("  Idade: ").append(pac.getIdade()).append(" anos\n");
+            sb.append("  Idade: ").append(idade != null ? idade + " anos" : "nao informada no cadastro").append("\n");
             sb.append("  Sexo: ").append(pac.getSexo() != null ? pac.getSexo() : "N/A").append("\n");
-            sb.append("  Nascimento: ").append(pac.getNascimento() != null ? pac.getNascimento() : "N/A").append("\n");
+            sb.append("  Nascimento: ").append(formatarData(pac.getNascimento())).append("\n");
             sb.append("  Mae: ").append(pac.getMae() != null ? pac.getMae() : "N/A").append("\n");
             sb.append("  Prontuario: ").append(pac.getProntuario() != null ? pac.getProntuario() : "N/A").append("\n");
-            sb.append("  CPF: ").append(pac.getCpf() != null ? pac.getCpf() : "N/A").append("\n");
+            // CPF nao vai para a IA (LGPD: minimo necessario; nome + prontuario identificam).
             if (pac.getPacienteespecial() != null && !pac.getPacienteespecial().isBlank())
                 sb.append("  Classificacao: ").append(pac.getPacienteespecial()).append("\n");
             sb.append("\n");
+        }
+
+        if (escopoPorUnidade) {
+            adicionarHistoricoAtendimentos(sb, idpaciente, unidade);
+        }
+        if (bams.isEmpty()) {
+            sb.append("OBSERVACAO:\n  Nenhum BAM deste paciente foi localizado na unidade ")
+                .append(unidade.trim())
+                .append(". Os dados clinicos detalhados vem apenas do BAM da unidade do profissional; ")
+                .append("atendimentos de outras unidades aparecem somente no historico acima.\n");
+            return sb.toString();
         }
 
         // DIAGNOSTICO / TRIAGEM do BAM selecionado. Sem BAM explicito, usa o ultimo BAM do paciente.
@@ -151,7 +167,9 @@ public class RagPacienteService {
                 sb.append("DIAGNOSTICO PROVISORIO:\n").append(diag.trim()).append("\n\n");
             }
         }
-        String[] cores = {"SEM", "VERMELHO", "LARANJA", "AMARELO", "VERDE", "AZUL"};
+        // bam.cor segue o padrao do sistema: 1=Azul ... 5=Vermelho (ver ROTULOS_RISCO no frontend).
+        // A ordem estava invertida e a IA recebia VERMELHO para paciente AZUL (corrigido 29/11).
+        String[] cores = {"SEM", "AZUL", "VERDE", "AMARELO", "LARANJA", "VERMELHO"};
         int corIdx = primeiroBam.getCor();
         sb.append("TRIAGEM:\n");
         String riscoBam = corIdx >= 0 && corIdx < cores.length ? cores[corIdx] : "N/A";
@@ -319,6 +337,58 @@ public class RagPacienteService {
         }
 
         return sb.toString();
+    }
+
+    /**
+     * Idade pela data de nascimento: paciente.idade e gravada no cadastro e
+     * envelhece errada (mesma regra de FluxoPacientesService.idadeExibida).
+     */
+    public static Integer idadeAtual(Pacientes pac) {
+        if (pac == null) {
+            return null;
+        }
+        Integer idade = FluxoPacientesService.idadeExibida(
+            FluxoPacientesService.data(pac.getNascimento()), null, null, pac.getIdade(), LocalDate.now());
+        return idade != null && idade >= 0 ? idade : null;
+    }
+
+    // Linha do tempo resumida (todas as unidades) para a IA responder
+    // "quando/onde foi atendido" sem trazer o conteudo clinico de outra unidade.
+    private void adicionarHistoricoAtendimentos(StringBuilder sb, int idpaciente, String unidade) {
+        List<Bam> todos = bamRepository.filtrarPorIdDoPciente(idpaciente);
+        if (todos.isEmpty()) {
+            return;
+        }
+        sb.append("HISTORICO DE ATENDIMENTOS:\n");
+        sb.append("  Total de BAMs no sistema: ").append(todos.size()).append("\n");
+        for (Bam bam : todos.stream().limit(10).collect(Collectors.toList())) {
+            sb.append("  - BAM ").append(bam.getIdbam())
+                .append(" | ").append(formatarData(bam.getData()))
+                .append(" | Unidade: ").append(temTexto(bam.getUnidade()) ? bam.getUnidade().trim() : "N/A");
+            if (bam.getRegistro() != null && temTexto(bam.getRegistro().getSetor())) {
+                sb.append(" | Setor: ").append(bam.getRegistro().getSetor().trim());
+            }
+            if (temTexto(bam.getUnidade()) && bam.getUnidade().trim().equalsIgnoreCase(unidade.trim())) {
+                sb.append(" (unidade atual)");
+            }
+            sb.append("\n");
+        }
+        sb.append("\n");
+
+        // Diagnosticos registrados nos BAMs anteriores: base para a IA relacionar
+        // doenca previa com o quadro atual. Fora das secoes do perfil administrativo.
+        StringBuilder diagnosticos = new StringBuilder();
+        for (Bam bam : todos.stream().skip(1).limit(15).collect(Collectors.toList())) {
+            String diag = bam.getTratamento() != null ? bam.getTratamento().getDiagnostico_provisorio() : null;
+            if (temTexto(diag)) {
+                diagnosticos.append("  - BAM ").append(bam.getIdbam()).append(" (").append(formatarData(bam.getData()))
+                    .append(", ").append(temTexto(bam.getUnidade()) ? bam.getUnidade().trim() : "N/A").append("): ")
+                    .append(resumirCampo(diag.trim(), 300)).append("\n");
+            }
+        }
+        if (diagnosticos.length() > 0) {
+            sb.append("DIAGNOSTICOS DE BAMS ANTERIORES:\n").append(diagnosticos).append("\n");
+        }
     }
 
     private void adicionarProfissional(StringBuilder sb, String rotulo, Servidor servidor) {

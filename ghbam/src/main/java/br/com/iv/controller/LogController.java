@@ -34,7 +34,10 @@ public class LogController {
 
 	@Inject
 	LogService logService;
-	
+
+	@Inject
+	br.com.iv.security.SecurityPermissionService securityPermissionService;
+
 	@GET
 	public Response listarLog() {
 		List<Log> cbo = logService.listarTodosLogs();
@@ -81,6 +84,27 @@ public class LogController {
 		} catch (IllegalArgumentException e) {
 			return Response.status(Response.Status.NOT_FOUND).build();
 		}
+	}
+
+	/**
+	 * Prefixo profissional de quem aparece no log ("Dr(a).", "Enf.", "Téc."...), pelo cargo do cadastro;
+	 * cargo genérico (ex.: SERVIDOR) cai no CBO. Sem prefixo conhecido devolve vazio.
+	 */
+	@GET
+	@Path("/prefixo/{matricula}")
+	public Response prefixoDoUsuario(@PathParam("matricula") String matricula) {
+		String m = matricula == null ? "" : matricula.trim();
+		if (m.isEmpty() || m.length() > 20) return Response.ok(java.util.Map.of("prefixo", "")).build();
+		br.com.iv.entity.Servidor servidor = servidorRepository.localizarMatricula(m);
+		String prefixo = servidor == null ? null : br.com.iv.service.ChamadaService.prefixoProfissional(servidor.getCargo());
+		if (prefixo == null && servidor != null) {
+			String cbo = servidor.getCbo() == null ? "" : servidor.getCbo().replaceAll("\\D", "");
+			if (cbo.startsWith("2235")) prefixo = "Enf.";
+			else if (cbo.startsWith("3222")) prefixo = "Téc.";
+			else if (cbo.startsWith("225") || cbo.startsWith("2232")) prefixo = "Dr(a).";
+		}
+		return Response.ok(java.util.Map.of("prefixo", prefixo == null ? "" : prefixo))
+				.header("Cache-Control", "private, max-age=3600").build();
 	}
 
 	@GET
@@ -130,9 +154,16 @@ public class LogController {
 		String evento = dto.getEvento() == null ? "" : dto.getEvento().trim();
 		String nome = user.nome() == null || user.nome().isBlank() ? "Usuario autenticado" : user.nome().trim();
 		String cargo = user.cargo() == null ? "" : user.cargo().trim();
+		String tela = br.com.iv.security.AuditRequestFilter.telaDoCabecalho(
+				requestContext.getHeaderString(br.com.iv.security.AuditRequestFilter.CABECALHO_TELA));
 		dto.setEvento("usuario=" + nome + " | matricula=" + user.matricula()
 				+ (cargo.isBlank() ? "" : " | cargo=" + cargo)
+				+ (tela.isBlank() ? "" : " | tela=" + tela)
 				+ " | acao=" + (evento.isBlank() ? "acao nao informada" : evento));
-		dto.setUnidade(user.unidade());
+		// Unidade em que a sessao esta aberta (claim do JWT, muda na troca de unidade).
+		// user.unidade() e a unidade do cadastro: quem trabalha em mais de uma unidade
+		// aparecia no log da unidade de cadastro em vez da unidade onde agiu.
+		String unidadeSessao = securityPermissionService.unidadeDaSessao(requestContext);
+		dto.setUnidade(unidadeSessao.isBlank() ? user.unidade() : unidadeSessao);
 	}
 	}

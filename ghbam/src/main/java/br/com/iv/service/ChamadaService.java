@@ -1,6 +1,7 @@
 package br.com.iv.service;
 
 import java.io.Serializable;
+import java.text.Normalizer;
 import java.util.List;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -10,6 +11,7 @@ import jakarta.transaction.Transactional;
 import br.com.iv.dto.ChamadaDto;
 import br.com.iv.entity.ChamadaPaciente;
 import br.com.iv.repository.ChamadaRepository;
+import br.com.iv.security.AuthenticatedUser;
 
 @ApplicationScoped
 public class ChamadaService implements Serializable {
@@ -35,8 +37,12 @@ public class ChamadaService implements Serializable {
 
 	// Salvar
 	@Transactional
-	public ChamadaPaciente salvarChamada(ChamadaDto dto) {
+	public ChamadaPaciente salvarChamada(ChamadaDto dto, AuthenticatedUser usuario) {
 		ChamadaPaciente chamada = new ChamadaPaciente();
+		if (usuario != null && usuario.nome() != null && !usuario.nome().isBlank()) {
+			chamada.setProfissional(limitar(usuario.nome().trim(), 80));
+			chamada.setProfissionalprefixo(prefixoProfissional(usuario.cargo()));
+		}
 		chamada.setNome(dto.getNome());
 		chamada.setLocal(dto.getLocal());
 		chamada.setChamou(dto.isChamou());
@@ -61,6 +67,27 @@ public class ChamadaService implements Serializable {
 		//entityManager.persist(chamada);
 		//entityManager.flush();
 		return chamada;
+	}
+
+	// Mesmo criterio de getAbreviacaoProfissional (frontend services/professionalRegistry.js).
+	public static String prefixoProfissional(String cargo) {
+		String c = Normalizer.normalize(cargo == null ? "" : cargo, Normalizer.Form.NFD)
+				.replaceAll("\\p{M}", "").toUpperCase().trim();
+		if (c.contains("MEDICO")) return "Dr(a).";
+		if (c.contains("ENFERMEIRO")) return "Enf.";
+		if (c.equals("TEC") || c.contains("TECNICO") || c.contains("ENFERMAGEM")) return "Téc.";
+		if (c.contains("ASSISTENTE")) return "Ass. Social";
+		if (c.contains("FARMACEUTICO")) return "Farm.";
+		if (c.contains("FISIOTERAPEUTA")) return "Fisio.";
+		if (c.contains("FONOAUDIO")) return "Fono.";
+		if (c.contains("NUTRICIONISTA")) return "Nutri.";
+		if (c.contains("PSIC")) return "Psi.";
+		if (c.contains("DENTISTA") || c.contains("ODONTO")) return "Dr(a).";
+		return null;
+	}
+
+	private static String limitar(String valor, int max) {
+		return valor.length() > max ? valor.substring(0, max) : valor;
 	}
 
 	@Transactional

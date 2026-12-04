@@ -107,4 +107,50 @@ class Rag2ProntuarioServiceTest {
         assertTrue(Rag2ProntuarioService.extrairFontes(null).isEmpty());
         assertTrue(Rag2ProntuarioService.extrairFontes("   ").isEmpty());
     }
+
+    @Test
+    void promptExigeLinhaDeIdentificacaoDoPaciente() {
+        String prompt = Rag2ProntuarioService.obterSystemPrompt();
+        assertTrue(prompt.contains("Paciente: <nome> | <idade> | Prontuario <numero> | BAM <numero>"),
+                "Toda resposta precisa abrir identificando paciente, idade, prontuario e BAM.");
+    }
+
+    @Test
+    void modoApoioAvaliaMasNaoInventaNemTiraADecisaoDoProfissional() {
+        String prompt = Rag2ProntuarioService.obterSystemPromptApoio();
+        assertTrue(prompt.contains("Paciente: <nome> | <idade> | Prontuario <numero> | BAM <numero>"));
+        assertTrue(prompt.contains("Nao invente dado do paciente"));
+        assertTrue(prompt.contains("Nunca afirme diagnostico"));
+        assertTrue(prompt.contains("Nao encontrei essa informacao no prontuario do paciente."));
+        assertTrue(prompt.contains("A avaliacao e a conduta final sao do profissional responsavel."));
+        assertTrue(prompt.contains("## Como proceder"));
+    }
+
+    @Test
+    void contextoGrandeECortadoSemPerderIdentificacao() {
+        StringBuilder ctx = new StringBuilder("--- DADOS DO PACIENTE ---\n\nIDENTIFICACAO:\n  Nome: TESTE FICTICIO\n\n"
+                + "PERIODO DO ATENDIMENTO:\n  BAM: 123\n\nPRESCRICOES (BAM 123):\n");
+        for (int i = 0; i < 2000; i++) ctx.append("- item de prescricao ficticio ").append(i).append('\n');
+        ctx.append("EXAMES LABORATORIAIS (BAM 123):\n[01-01-2026] Hemograma\n");
+        String r = Rag2ProntuarioService.limitarContexto(ctx.toString(), 1800, 9500);
+        assertTrue(r.length() < 9600, "contexto precisa caber no limite de tokens do Groq");
+        assertTrue(r.contains("Nome: TESTE FICTICIO") && r.contains("BAM: 123"));
+        assertTrue(r.contains("EXAMES LABORATORIAIS"), "secao grande nao pode engolir as seguintes");
+    }
+
+    @Test
+    void idadeVemDoNascimentoENaoDoCampoGravado() {
+        br.com.iv.entity.Pacientes p = new br.com.iv.entity.Pacientes();
+        p.setIdade(3); // gravado no cadastro anos atras
+        java.time.LocalDate nasc = java.time.LocalDate.now().minusYears(40).minusDays(2);
+        p.setNascimento(nasc.format(java.time.format.DateTimeFormatter.ofPattern("yyyy/MM/dd")));
+        assertEquals(40, br.com.iv.service.RagPacienteService.idadeAtual(p));
+
+        p.setNascimento(nasc.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")));
+        assertEquals(40, br.com.iv.service.RagPacienteService.idadeAtual(p));
+
+        p.setNascimento(null);
+        p.setIdade(0);
+        assertEquals(null, br.com.iv.service.RagPacienteService.idadeAtual(p));
+    }
 }

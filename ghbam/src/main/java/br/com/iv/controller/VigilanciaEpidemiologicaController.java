@@ -1024,6 +1024,104 @@ public class VigilanciaEpidemiologicaController {
      * diagnostico provisorio no GHBAM; CID-10/CIAP do problema do atendimento no G-PEC)
      * e devolve os que passaram de 2x a media das 4 janelas anteriores. So agregados.
      */
+    /** Prazo de investigacao de obito materno/MIF (Portaria 1.119/2008) e infantil (Portaria 72/2010). */
+    static final int DIAS_INVESTIGACAO_OBITO = 120;
+
+    /** Mesma lista de obitos do Sumario de Obito; em escopo municipal (unidade vazia) vale para todas as unidades. */
+    static final String SQL_OBITOS_INVESTIGACAO = SumarioObitoController.SQL_OBITOS
+            .replace("b.unidade = :unidade", "(:unidade = '' OR b.unidade = :unidade)")
+            .replace("s.unidade = :unidade", "s.unidade = b.unidade");
+
+    /**
+     * Obitos dos ultimos 120 dias com investigacao obrigatoria (materno, mulher em idade fertil,
+     * infantil), com ou sem Sumario de Obito. So lembra a vigilancia: nao abre investigacao sozinho.
+     */
+    @GET @Path("obitos-investigacao")
+    @Transactional
+    public Response obitosInvestigacao(@QueryParam("unidade") String unidadeInformada) {
+        String unidade = unidadeEfetiva(unidadeInformada);
+        List<?> linhas = em.createNativeQuery(SQL_OBITOS_INVESTIGACAO).setParameter("unidade", unidade).getResultList();
+        LocalDate limite = LocalDate.now().minusDays(DIAS_INVESTIGACAO_OBITO);
+        List<Object[]> candidatos = new ArrayList<>();
+        List<Integer> idsSumario = new ArrayList<>();
+        List<String> bams = new ArrayList<>();
+        for (Object linha : linhas) {
+            Object[] c = (Object[]) linha;
+            LocalDate dataObito = ObitoInvestigacao.data(texto(c[15]));
+            if (dataObito == null || dataObito.isBefore(limite)) continue;
+            candidatos.add(c);
+            bams.add(texto(c[0]));
+            if (c[19] instanceof Number id) idsSumario.add(id.intValue());
+        }
+        Map<Integer, Object[]> sumarios = new java.util.HashMap<>();
+        if (!idsSumario.isEmpty()) {
+            for (Object linha : em.createNativeQuery("SELECT id, periodomulher, investigacaotipo, numerodo FROM sumarioobito WHERE id IN (:ids)")
+                    .setParameter("ids", idsSumario).getResultList()) {
+                Object[] s = (Object[]) linha;
+                sumarios.put(((Number) s[0]).intValue(), s);
+            }
+        }
+        Map<String, Object[]> ciencias = new java.util.HashMap<>();
+        if (!bams.isEmpty()) {
+            for (Object linha : em.createNativeQuery("SELECT unidade, bam, ciente_por, ciente_em FROM obito_investigacao_ciencia WHERE bam IN (:bams)")
+                    .setParameter("bams", bams).getResultList()) {
+                Object[] k = (Object[]) linha;
+                ciencias.put(texto(k[0]) + "|" + texto(k[1]), k);
+            }
+        }
+        List<Map<String, Object>> itens = new ArrayList<>();
+        for (Object[] c : candidatos) {
+            Object[] s = c[19] instanceof Number id ? sumarios.get(id.intValue()) : null;
+            boolean sumarioAtivo = s != null && !"CANCELADO".equals(texto(c[20]));
+            LocalDate dataObito = ObitoInvestigacao.data(texto(c[15]));
+            String tipo = sumarioAtivo && !texto(s[2]).isBlank() ? texto(s[2])
+                    : ObitoInvestigacao.classificar(texto(c[5]), texto(c[4]), texto(c[3]), dataObito, sumarioAtivo ? texto(s[1]) : null);
+            if (tipo == null) continue;
+            Object[] k = ciencias.get(texto(c[26]) + "|" + texto(c[0]));
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("bam", texto(c[0]));
+            item.put("unidade", texto(c[26]));
+            item.put("paciente", texto(c[1]));
+            item.put("prontuario", texto(c[2]));
+            item.put("sexo", texto(c[5]));
+            item.put("idade", texto(c[4]));
+            item.put("dataObito", dataObito.toString());
+            item.put("prazoInvestigacao", dataObito.plusDays(DIAS_INVESTIGACAO_OBITO).toString());
+            item.put("tipo", tipo);
+            item.put("temSumario", sumarioAtivo);
+            item.put("numeroDO", sumarioAtivo ? texto(s[3]) : "");
+            item.put("cientePor", k == null ? "" : texto(k[2]));
+            item.put("cienteEm", k == null ? "" : texto(k[3]));
+            itens.add(item);
+        }
+        // Sem ciencia primeiro; dentro de cada grupo, o obito mais antigo (prazo mais perto) primeiro.
+        itens.sort(java.util.Comparator.<Map<String, Object>, Boolean>comparing(i -> !texto(i.get("cientePor")).isBlank())
+                .thenComparing(i -> texto(i.get("dataObito"))));
+        return Response.ok(Map.of("dias", DIAS_INVESTIGACAO_OBITO, "itens", itens)).build();
+    }
+
+    /** Marca que a vigilancia viu o obito. Idempotente: a primeira ciencia vale. */
+    @POST @Path("obitos-investigacao/{bam}/ciencia")
+    @Transactional
+    public Response cienciaObitoInvestigacao(@PathParam("bam") String bam, @QueryParam("unidade") String unidadeInformada) {
+        if (bam == null || !bam.matches("\\d{1,9}")) return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("erro", "BAM invalido.")).build();
+        String unidade = unidadeEfetiva(unidadeInformada);
+        List<?> doBam = em.createNativeQuery("SELECT unidade FROM bam WHERE idbam = CAST(:bam AS integer)").setParameter("bam", bam).getResultList();
+        if (doBam.isEmpty()) return Response.status(Response.Status.NOT_FOUND).build();
+        String unidadeBam = texto(doBam.get(0));
+        if (!unidade.isBlank() && !unidade.equals(unidadeBam)) return Response.status(Response.Status.FORBIDDEN).entity(Map.of("erro", "BAM de outra unidade.")).build();
+        Object valor = requestContext == null ? null : requestContext.getProperty("ghbam.user");
+        String quem = valor instanceof br.com.iv.security.AuthenticatedUser u
+                ? ((u.nome() == null ? "" : u.nome().trim()) + " (" + u.matricula() + ")").trim()
+                : "nao identificado";
+        em.createNativeQuery("""
+                INSERT INTO obito_investigacao_ciencia (unidade, bam, ciente_por) VALUES (:unidade, :bam, :quem)
+                ON CONFLICT (unidade, bam) DO NOTHING""")
+                .setParameter("unidade", unidadeBam).setParameter("bam", bam).setParameter("quem", quem).executeUpdate();
+        LOG.infof("Ciencia de obito a investigar registrada: bam=%s unidade=%s", bam, unidadeBam);
+        return Response.ok(Map.of("ok", true)).build();
+    }
+
     @GET @Path("emergentes")
     @Transactional
     public Response emergentes(@QueryParam("inicio") String inicio,
@@ -1654,6 +1752,96 @@ public class VigilanciaEpidemiologicaController {
             LOG.errorf(e, "Falha na analise sindromica. chave=%s", chave);
             return Response.status(Response.Status.SERVICE_UNAVAILABLE)
                     .entity(Map.of("erro", "Não foi possível calcular a análise por síndrome.")).build();
+        }
+    }
+
+    /**
+     * Pacientes do periodo compativeis com uma hipotese de uma sindrome (os "N caso(s)" do painel), um por
+     * paciente, com o atendimento mais recente. Dado identificado: o RBAC de vigilancia-epidemiologica so
+     * libera vigilancia, CCIH e administracao, e o acesso fica no log sem dado do paciente.
+     */
+    @GET @Path("sindromes/casos")
+    @Transactional
+    @SuppressWarnings("unchecked")
+    public Response casosDaHipotese(@QueryParam("inicio") String inicio, @QueryParam("fim") String fim,
+                                    @QueryParam("codigo") String codigo, @QueryParam("hipotese") String hipotese,
+                                    @QueryParam("unidade") String unidade) {
+        try {
+            LocalDate dataFim = LocalDate.parse(texto(fim));
+            LocalDate dataInicio = LocalDate.parse(texto(inicio));
+            if (dataFim.isBefore(dataInicio) || dataInicio.plusDays(30).isBefore(dataFim) || texto(codigo).isBlank() || texto(hipotese).isBlank()) {
+                return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("erro", "Informe síndrome, hipótese e intervalo de até 31 dias.")).build();
+            }
+            String unidadeSessao = unidadeEfetiva(unidade);
+            if (unidadeSessao.isBlank()) {
+                return Response.status(Response.Status.BAD_REQUEST)
+                        .entity(Map.of("erro", "Unidade de trabalho nao identificada. Saia e entre novamente selecionando a unidade no login.")).build();
+            }
+            List<Object[]> brutas = em.createNativeQuery(sqlVarredura(true))
+                    .setParameter("inicio", dataInicio)
+                    .setParameter("fim", dataFim)
+                    .setParameter("unidade", unidadeSessao)
+                    .setParameter("origem", "TODOS")
+                    .setParameter("padroes", padroesDe(SindromeEpidemiologica.termosDeBusca()))
+                    .setParameter("acentos", ACENTOS)
+                    .setParameter("semAcentos", SEM_ACENTOS)
+                    .getResultList();
+            java.util.regex.Pattern negacao = java.util.regex.Pattern.compile(
+                    regexMencaoNegada(String.join(",", SindromeEpidemiologica.termosNegaveis())));
+            Map<String, Map<String, Object>> porPaciente = new LinkedHashMap<>();
+            for (Object[] row : brutas) {
+                // Mais recente primeiro: fica o atendimento mais recente de cada paciente.
+                if (porPaciente.containsKey(texto(row[1]))) continue;
+                String txt = " " + texto(row[13]).trim() + " ";
+                String limpo = "GPEC".equals(row[0]) ? txt : negacao.matcher(txt).replaceAll(" ");
+                if (row.length > 14 && !texto(row[14]).isBlank()) limpo = limpo + texto(row[14]).trim() + " ";
+                Map<String, Object> detalhe = SindromeEpidemiologica.casoDaHipotese(limpo, texto(codigo), texto(hipotese));
+                if (detalhe == null) continue;
+                Map<String, Object> caso = new LinkedHashMap<>();
+                caso.put("fonte", texto(row[0]));
+                caso.put("atendimento", texto(row[2]));
+                // Id so do GHBAM: e o que a ficha SINAN usa para vir preenchida.
+                caso.put("idpaciente", "GHBAM".equals(row[0]) ? texto(row[1]) : "");
+                caso.put("paciente", texto(row[3]));
+                caso.put("data", texto(row[4]));
+                caso.put("bairro", GeocodificacaoPacienteService.bairroPadronizado(texto(row[7])));
+                caso.put("setor", texto(row[10]));
+                caso.put("diagnostico", texto(row[12]));
+                caso.putAll(detalhe);
+                porPaciente.put(texto(row[1]), caso);
+            }
+            // Endereco e telefone para a busca ativa da vigilancia; so dos pacientes GHBAM da lista.
+            List<Long> ids = porPaciente.values().stream().map(c -> texto(c.get("idpaciente")))
+                    .filter(id -> id.matches("\\d+")).map(Long::valueOf).toList();
+            if (!ids.isEmpty()) {
+                List<Object[]> contatos = em.createNativeQuery(
+                        "SELECT CAST(idpaciente AS varchar), endereco, numero, bairro, municipio, telefone FROM pacientes WHERE idpaciente IN (:ids)")
+                        .setParameter("ids", ids).getResultList();
+                Map<String, Object[]> porId = new java.util.HashMap<>();
+                for (Object[] c : contatos) porId.put(texto(c[0]), c);
+                for (Map<String, Object> caso : porPaciente.values()) {
+                    Object[] c = porId.get(texto(caso.get("idpaciente")));
+                    if (c == null) continue;
+                    String rua = texto(c[1]).trim();
+                    String numero = texto(c[2]).trim();
+                    String endereco = String.join(", ", java.util.stream.Stream.of(
+                            rua.isBlank() ? "" : (numero.isBlank() ? rua : rua + ", " + numero), texto(c[3]).trim(), texto(c[4]).trim())
+                            .filter(p -> !p.isBlank()).toList());
+                    caso.put("endereco", endereco);
+                    caso.put("telefone", texto(c[5]).trim());
+                }
+            }
+            var usuario = securityPermissionService.resolve(requestContext);
+            LOG.infof("Casos da hipotese consultados: unidade=%s, sindrome=%s, matricula=%s, pacientes=%d", unidadeSessao, texto(codigo),
+                    usuario == null ? "" : usuario.matricula(), porPaciente.size());
+            return Response.ok(Map.of("casos", new ArrayList<>(porPaciente.values()))).build();
+        } catch (java.time.format.DateTimeParseException e) {
+            return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("erro", "Data inválida. Use o formato aaaa-mm-dd.")).build();
+        } catch (java.util.NoSuchElementException e) {
+            return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("erro", "Síndrome ou hipótese desconhecida.")).build();
+        } catch (Exception e) {
+            LOG.error("Falha ao listar casos da hipotese", e);
+            return Response.status(Response.Status.SERVICE_UNAVAILABLE).entity(Map.of("erro", "Não foi possível listar os casos.")).build();
         }
     }
 

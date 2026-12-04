@@ -392,15 +392,17 @@ public class HistoricoPacienteController {
                        MAX(CAST(b.data AS date)) AS ultima_data
                 FROM pacientes p
                 JOIN bam b ON b.paciente_idpaciente = p.idpaciente
-                WHERE REPLACE(UPPER(p.nome), ' ', '') LIKE REPLACE(UPPER(:nome), ' ', '')
-                  
+                WHERE UPPER(p.nome) LIKE UPPER(:nome)
                 GROUP BY p.idpaciente, p.nome, p.idade, p.prontuario, p.mae, p.cns
                 ORDER BY ultimo_bam DESC
                 LIMIT 12
                 """;
         // Cadastro unico: o paciente pode ter BAM so em outro municipio; no historico completo procura em todos.
         return deTodosMunicipios(unidade, 12, () -> rows(
-                entityManager.createNativeQuery(sql).setParameter("nome", nome + "%"),
+                // Palavras em ordem com qualquer coisa entre elas: "MOACIR DUARTE" acha
+                // "MOACIR DA SILVA DUARTE". Antes tirava os espacos e exigia o nome colado.
+                entityManager.createNativeQuery(sql).setParameter("nome",
+                        String.join("%", (nome == null ? "" : nome.trim().replace("%", "").replace("_", "")).split("\\s+")) + "%"),
                 "idpaciente", "nome", "idade", "prontuario", "mae", "cns", "ultimoBam", "ultimaData"));
     }
 

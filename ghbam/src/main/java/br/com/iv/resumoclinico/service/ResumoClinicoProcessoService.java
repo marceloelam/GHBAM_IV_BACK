@@ -5,6 +5,8 @@ import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.eclipse.microprofile.context.ManagedExecutor;
+import org.eclipse.microprofile.context.ThreadContext;
+import jakarta.annotation.PreDestroy;
 import br.com.iv.resumoclinico.dto.*;
 import br.com.iv.security.AuthenticatedUser;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -17,7 +19,20 @@ public class ResumoClinicoProcessoService {
     private final ConcurrentHashMap<String, Processo> processos = new ConcurrentHashMap<>();
 
     @Inject ResumoClinicoService resumoClinicoService;
-    @Inject ManagedExecutor executor;
+
+    // Executor proprio: NAO herda o contexto da requisicao. O padrao propagava o contexto
+    // da chamada "iniciar", que termina logo; a thread ficava com contexto morto e o
+    // Hibernate (multitenant) falhava com "no tenant identifier specified".
+    // Mesmo padrao do ImagemIaService.
+    private final ManagedExecutor executor = ManagedExecutor.builder()
+            .propagated(ThreadContext.NONE)
+            .cleared(ThreadContext.ALL_REMAINING)
+            .build();
+
+    @PreDestroy
+    void encerrar() {
+        executor.shutdown();
+    }
 
     public IniciarResumoClinicoResponse iniciar(GerarResumoClinicoRequest requisicao,
                                                  AuthenticatedUser usuario, String ip) {
@@ -33,7 +48,25 @@ public class ResumoClinicoProcessoService {
         br.com.iv.plataforma.municipio.MunicipioRoteamento municipios = io.quarkus.arc.Arc.container()
                 .instance(br.com.iv.plataforma.municipio.MunicipioRoteamento.class).get();
         String municipio = municipios.atual();
-        executor.runAsync(() -> municipios.executarEm(municipio, () -> executar(processo, requisicao, usuario, ip)));
+        executor.runAsync(() -> {
+            // Contexto de requisicao proprio da thread (vale tambem com a separacao desligada).
+            io.quarkus.arc.ManagedContext contexto = io.quarkus.arc.Arc.container().requestContext();
+            boolean ativar = !contexto.isActive();
+            if (ativar) {
+                contexto.activate();
+            }
+            try {
+                municipios.executarEm(municipio, () -> executar(processo, requisicao, usuario, ip));
+            } catch (RuntimeException e) {
+                processo.erro = mensagemSegura(e);
+                processo.status = "ERRO";
+                processo.atualizar("ERRO", "Não foi possível concluir o resumo.", 100);
+            } finally {
+                if (ativar) {
+                    contexto.terminate();
+                }
+            }
+        });
         return new IniciarResumoClinicoResponse(processoId);
     }
 

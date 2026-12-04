@@ -79,6 +79,22 @@ public class AcessoIa {
         return auditado(mensagens, () -> enviarMensagensComMetadadosSemAuditoria(mensagens, modelo, temperatura, maxTokens));
     }
 
+    /** Esforco de raciocinio ("low"/"medium"/"high") so para modelos gpt-oss no Groq; os demais ignoram. */
+    private static final ThreadLocal<String> ESFORCO_RACIOCINIO = new ThreadLocal<>();
+
+    /**
+     * Igual a {@link #enviarMensagensComMetadados}, mas com o esforco de raciocinio do gpt-oss:
+     * "low" responde bem mais rapido e gasta menos tokens (usado pelo RAG Prontuario).
+     */
+    public RespostaIa enviarMensagensComMetadados(List<Map<String, String>> mensagens, String modelo, Double temperatura, Integer maxTokens, String esforcoRaciocinio) throws Exception {
+        ESFORCO_RACIOCINIO.set(esforcoRaciocinio);
+        try {
+            return enviarMensagensComMetadados(mensagens, modelo, temperatura, maxTokens);
+        } finally {
+            ESFORCO_RACIOCINIO.remove();
+        }
+    }
+
     private <T> T auditado(List<Map<String, String>> mensagens, ChamadaIa<T> chamada) throws Exception {
         long inicio = System.nanoTime();
         DESTINO.remove();
@@ -353,6 +369,12 @@ public class AcessoIa {
             throw new IllegalStateException("Groq API key nao configurada em AppSecrets");
         }
         String json = montarJsonMensagens(modelo, mensagens, temperatura, maxTokens);
+        String esforco = ESFORCO_RACIOCINIO.get();
+        if (esforco != null && !esforco.isBlank() && modelo != null && modelo.startsWith("openai/gpt-oss")) {
+            ObjectNode corpo = (ObjectNode) objectMapper.readTree(json);
+            corpo.put("reasoning_effort", esforco);
+            json = objectMapper.writeValueAsString(corpo);
+        }
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(GROQ_API_URL))
                 .header("Authorization", "Bearer " + AppSecrets.GROQ_API_KEY)
@@ -361,6 +383,22 @@ public class AcessoIa {
                 .timeout(Duration.ofSeconds(60))
                 .build();
         HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+        Integer menorMaxTokens = response.statusCode() == 413 ? maxTokensQueCabe(response.body(), maxTokens) : null;
+        if (menorMaxTokens != null) {
+            // 413 do Groq (tokens/min): entrada + max_tokens passou do limite. Tenta uma vez com
+            // menos saida em vez de cair para HF/OpenRouter, bem mais lentos (visto no 119 em 29/11).
+            System.out.println("[AcessoIa] Groq 413: repetindo com max_tokens=" + menorMaxTokens);
+            ObjectNode corpo = (ObjectNode) objectMapper.readTree(json);
+            corpo.put("max_tokens", menorMaxTokens);
+            HttpRequest repeticao = HttpRequest.newBuilder()
+                    .uri(URI.create(GROQ_API_URL))
+                    .header("Authorization", "Bearer " + AppSecrets.GROQ_API_KEY)
+                    .header("Content-Type", MediaType.APPLICATION_JSON)
+                    .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(corpo)))
+                    .timeout(Duration.ofSeconds(60))
+                    .build();
+            response = httpClient.send(repeticao, HttpResponse.BodyHandlers.ofString());
+        }
         if (response.statusCode() != 200) {
             throw new RuntimeException("Erro na API Groq: " + response.statusCode() + " - " + response.body());
         }
@@ -385,6 +423,22 @@ public class AcessoIa {
             throw new RuntimeException("Erro no HF Router: " + response.statusCode() + " - " + response.body());
         }
         return montarRespostaComMetadados(response.body(), "huggingface");
+    }
+
+    private static final java.util.regex.Pattern LIMITE_TPM =
+            java.util.regex.Pattern.compile("Limit (\\d+), Requested (\\d+)");
+
+    /** Le "Limit 8000, Requested 8386" do 413 e devolve um max_tokens que cabe (minimo 700), ou null. */
+    static Integer maxTokensQueCabe(String corpo413, Integer maxTokens) {
+        if (corpo413 == null) return null;
+        java.util.regex.Matcher m = LIMITE_TPM.matcher(corpo413);
+        if (!m.find()) return null;
+        int limite = Integer.parseInt(m.group(1));
+        int pedido = Integer.parseInt(m.group(2));
+        int atual = maxTokens != null ? maxTokens : 4000;
+        // folga de 500: na producao a contagem do Groq variou entre a 1a e a 2a tentativa
+        int novo = atual - (pedido - limite) - 500;
+        return novo >= 600 && novo < atual ? novo : null;
     }
 
     private RespostaIa montarRespostaComMetadados(String jsonResponse, String provedor) {

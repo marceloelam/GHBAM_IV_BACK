@@ -30,7 +30,14 @@ public final class UsuarioAdRegras {
 
     public static boolean isento(String valor) {
         String normalizado = normalizar(valor);
-        return "semad".equals(normalizado) || "sem ad".equals(normalizado) || "admin".equals(normalizado);
+        // "livre": isencao permanente, sem o prazo do "semad" (decisao 01/12/2026).
+        return semAd(valor) || "livre".equals(normalizado) || "admin".equals(normalizado);
+    }
+
+    /** Isencao provisoria: vale por SemAdValidadeService.DIAS e depois volta para "-". "admin" nao expira. */
+    public static boolean semAd(String valor) {
+        String normalizado = normalizar(valor);
+        return "semad".equals(normalizado) || "sem ad".equals(normalizado);
     }
 
     /**

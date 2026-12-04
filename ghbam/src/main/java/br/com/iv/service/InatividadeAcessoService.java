@@ -150,7 +150,7 @@ public class InatividadeAcessoService {
 	}
 
 	/** O Hibernate (Quarkus) devolve java.time; JDBC puro devolve java.sql. Aceita os dois. */
-	static LocalDateTime paraDataHora(Object v) {
+	public static LocalDateTime paraDataHora(Object v) {
 		if (v instanceof LocalDateTime t) return t;
 		if (v instanceof Timestamp t) return t.toLocalDateTime();
 		if (v instanceof java.time.OffsetDateTime t) return t.toLocalDateTime();

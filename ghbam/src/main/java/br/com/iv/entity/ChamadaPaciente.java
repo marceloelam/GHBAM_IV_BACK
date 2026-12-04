@@ -41,6 +41,13 @@ public class ChamadaPaciente  extends PanacheEntityBase  implements Serializable
 
     @Column(length = 20)
     private String pacienteespecial;
+
+    // Quem chamou (V275). Preenchido pelo backend com o usuario autenticado.
+    @Column(length = 80)
+    private String profissional;
+
+    @Column(length = 15)
+    private String profissionalprefixo;
 	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
     private boolean p1;
 	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")

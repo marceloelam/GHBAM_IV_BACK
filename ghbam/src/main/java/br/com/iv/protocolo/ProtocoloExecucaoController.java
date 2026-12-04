@@ -32,7 +32,8 @@ import java.util.Map;
 public class ProtocoloExecucaoController {
 
     // pprotocoloaprovacao: enfermagem/multi da comissao precisam abrir a tela para aprovar.
-    static final List<String> ACESSO = List.of("kmedico", "kadm", "pprotocoloaprovacao");
+    // kenfermagem: enfermeiro abre o protocolo (triagem/ECG/glicemia); passos medicos sao barrados no service.
+    static final List<String> ACESSO = List.of("kmedico", "kenfermagem", "kadm", "pprotocoloaprovacao");
 
     @Context
     ContainerRequestContext request;
@@ -94,6 +95,10 @@ public class ProtocoloExecucaoController {
                 || ProtocoloExecucaoService.limitar(titulo, 200) == null || ProtocoloExecucaoService.limitar(idpaciente, 40) == null) {
             return erro(Response.Status.BAD_REQUEST, "Informe protocolo, versão e paciente.");
         }
+        if (!service.podeRegistrar(protocoloId.trim(), versao.trim())) {
+            return erro(Response.Status.CONFLICT,
+                    "Protocolo ainda não aprovado pela Comissão de protocolos: use em consulta, sem registro no paciente.");
+        }
         long id = service.iniciar(protocoloId, versao, titulo, idpaciente, texto(corpo, "bam"),
                 unidade(user), user.matricula().trim(), user.nome(), ProtocoloExecucaoService.registroProfissional(user));
         return Response.status(Response.Status.CREATED).entity(Map.of("id", id)).build();
@@ -104,11 +109,20 @@ public class ProtocoloExecucaoController {
     public Response atualizar(@PathParam("id") long id, Map<String, Object> corpo) {
         AuthenticatedUser user = usuario();
         if (!service.gravacaoAtiva()) return erro(Response.Status.CONFLICT, "Gravação de protocolos desligada.");
+        boolean medico = user.hasAnyPermission(List.of("kmedico"));
+        String papel = medico ? "MEDICO" : user.hasAnyPermission(List.of("kenfermagem")) ? "ENFERMAGEM" : "OUTRO";
+        ProtocoloExecucaoService.Autor autor = new ProtocoloExecucaoService.Autor(user.matricula().trim(), user.nome(),
+                ProtocoloExecucaoService.registroProfissional(user), papel, medico);
         try {
-            boolean ok = service.atualizar(id, user.matricula().trim(), unidade(user), corpo == null ? null : corpo.get("passos"),
-                    texto(corpo, "status"), texto(corpo, "desfecho"), texto(corpo, "justificativa"), texto(corpo, "resumo"));
-            if (!ok) return erro(Response.Status.CONFLICT, "Execução já encerrada ou de outro profissional.");
+            boolean ok = service.atualizar(id, autor, unidade(user), corpo == null ? null : corpo.get("passos"),
+                    texto(corpo, "status"), texto(corpo, "desfecho"), texto(corpo, "justificativa"), texto(corpo, "resumo"),
+                    Boolean.TRUE.equals(corpo == null ? null : corpo.get("desfechoExigeMedico")));
+            if (!ok) return erro(Response.Status.CONFLICT, "Execução já encerrada ou de outra unidade.");
             return Response.noContent().build();
+        } catch (SecurityException e) {
+            return erro(Response.Status.FORBIDDEN, e.getMessage());
+        } catch (IllegalStateException e) {
+            return erro(Response.Status.CONFLICT, e.getMessage());
         } catch (IllegalArgumentException e) {
             return erro(Response.Status.BAD_REQUEST, e.getMessage());
         }

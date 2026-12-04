@@ -43,6 +43,9 @@ public class ServidorController {
 	ServidorService servidorService;
 
 	@Inject
+	br.com.iv.ad.SemAdValidadeService semAdValidadeService;
+
+	@Inject
 	LoginRateLimitService loginRateLimitService;
 
 	@Inject
@@ -349,6 +352,9 @@ public class ServidorController {
 				return recusa;
 			}
 			Servidor servidor = servidorService.salvarServidor(dto);
+			if (servidor != null && UsuarioAdRegras.semAd(dto.getUsuarioad())) {
+				semAdValidadeService.registrarConcessao(servidor.getIdservidor(), servidor.getMatricula());
+			}
 			return Response.ok(servidor).status(201).build();
 		} catch (IllegalStateException e) {
 			return Response.status(Response.Status.CONFLICT)
@@ -374,6 +380,11 @@ public class ServidorController {
 				return recusa;
 			}
 			servidorService.atualizarServidor(id, dto);
+			// Nova concessão (inclusive depois de vencida, quando já voltou para "-"): mais 7 dias.
+			if (UsuarioAdRegras.semAd(dto.getUsuarioad())
+					&& !UsuarioAdRegras.semAd(cadastrado == null ? null : cadastrado.getUsuarioad())) {
+				semAdValidadeService.registrarConcessao(id, dto.getMatricula());
+			}
 			if (dto.getPwd() != null && !dto.getPwd().isBlank() && dto.getMatricula() != null) {
 				loginRateLimitService.registrarSucessoMatricula(dto.getMatricula());
 			}

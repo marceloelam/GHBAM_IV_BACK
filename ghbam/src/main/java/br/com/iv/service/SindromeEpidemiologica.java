@@ -357,6 +357,27 @@ public final class SindromeEpidemiologica {
         return new ArrayList<>(termos);
     }
 
+    /**
+     * Detalhe de um caso para a lista da hipotese: null quando o texto nao cumpre a sindrome ou nao e
+     * compativel com a hipotese. Mesma regra do painel, para a lista bater com a contagem.
+     *
+     * @throws java.util.NoSuchElementException sindrome ou hipotese inexistente
+     */
+    public static Map<String, Object> casoDaHipotese(String textoNormalizado, String codigo, String hipotese) {
+        Sindrome s = sindrome(codigo);
+        Hipotese h = s.hipoteses().stream().filter(x -> x.nome().equals(hipotese)).findFirst().orElseThrow();
+        String texto = comEspacos(textoNormalizado);
+        if (!sindromesDoTexto(texto).contains(codigo)) return null;
+        AvaliacaoHipotese a = avaliar(h, texto);
+        if (!a.compativel()) return null;
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("aFavor", a.aFavor());
+        out.put("contra", a.contra());
+        out.put("hipoteseEscrita", a.registrada());
+        out.put("vinculo", a.vinculo());
+        return out;
+    }
+
     // ---- painel agregado ------------------------------------------------------------------------
 
     private static final int JANELAS = 5; // 4 anteriores de mesmo tamanho + a atual

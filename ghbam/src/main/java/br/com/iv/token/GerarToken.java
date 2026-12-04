@@ -195,6 +195,24 @@ public class GerarToken {
         return Response.ok(body).build();
     }
 
+    @Inject
+    br.com.iv.ad.SemAdValidadeService semAdValidadeService;
+
+    // Aviso logo após o login: acesso provisório sem AD (7 dias, V274) e quanto falta.
+    // Só o próprio usuário consulta a própria situação; valida o Bearer como minhasUnidades().
+    @GET
+    @Path("/acesso-provisorio")
+    public Response acessoProvisorio(@Context HttpHeaders httpHeaders) {
+        AuthenticatedUser atual = securityPermissionService.resolveFromHeaders(httpHeaders);
+        if (atual.matricula().isBlank() || safe(atual.idServidor()).isBlank()) {
+            return Response.status(Response.Status.UNAUTHORIZED)
+                    .entity(Map.of("mensagem", "Sessao invalida."))
+                    .build();
+        }
+        br.com.iv.entity.Servidor servidor = br.com.iv.entity.Servidor.findById(Integer.valueOf(atual.idServidor()));
+        return Response.ok(semAdValidadeService.situacao(servidor)).build();
+    }
+
     // Lista as unidades vinculadas ao servidor autenticado (servidor_unidade,
     // V72) - o front so oferece o seletor de troca em /usuarios-unidade quando
     // vier mais de 1. Fica em "auth" (prefixo publico no RbacRequestFilter) e

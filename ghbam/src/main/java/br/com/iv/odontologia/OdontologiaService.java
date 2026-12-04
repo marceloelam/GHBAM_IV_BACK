@@ -325,6 +325,7 @@ public class OdontologiaService {
         OdontologiaAtendimento atendimento = OdontologiaAtendimento.findById(id);
         if (atendimento == null) return null;
         OdontologiaRules.exigirEditavel(atendimento.getStatus());
+        exigirMesmaUnidade(atendimento, user);
         preencher(atendimento, dto, user);
         substituirRegistros(id, dto.getRegistros());
         sincronizarHistoricoGeral(atendimento, user);
@@ -337,6 +338,7 @@ public class OdontologiaService {
         OdontologiaAtendimento atendimento = OdontologiaAtendimento.findById(id);
         if (atendimento == null) return null;
         OdontologiaRules.exigirEditavel(atendimento.getStatus());
+        exigirMesmaUnidade(atendimento, user);
         if (dto == null || vazio(dto.getConteudoHash())) {
             throw new IllegalArgumentException("Hash do conteudo odontologico e obrigatorio.");
         }
@@ -409,6 +411,17 @@ public class OdontologiaService {
     private void validarDto(OdontologiaAtendimentoDto dto) {
         if (dto == null || dto.getIdpaciente() == null || dto.getIdpaciente() <= 0) {
             throw new IllegalArgumentException("Paciente obrigatorio.");
+        }
+    }
+
+    // Ficha de outra unidade e so leitura: editar ou finalizar exige estar logado na unidade
+    // que abriu o tratamento. Ficha legada sem unidade continua editavel.
+    private void exigirMesmaUnidade(OdontologiaAtendimento atendimento, AuthenticatedUser user) {
+        String unidadeFicha = limpar(atendimento.getUnidade());
+        if (unidadeFicha.isEmpty()) return;
+        if (!unidadeFicha.equalsIgnoreCase(limpar(user.unidade()))) {
+            throw new IllegalStateException("Ficha odontologica da unidade " + unidadeFicha
+                    + ": fora dela o acesso e somente leitura.");
         }
     }
 

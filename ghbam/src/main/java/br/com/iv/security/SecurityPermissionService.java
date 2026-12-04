@@ -68,6 +68,16 @@ public class SecurityPermissionService {
     @Inject
     br.com.iv.service.InatividadeAcessoService inatividadeAcessoService;
 
+    @Inject
+    br.com.iv.ad.SemAdValidadeService semAdValidadeService;
+
+    /** "-" ou isenção provisória de AD vencida (7 dias, V274). */
+    private boolean usuarioAdSemAcesso(Servidor servidor) {
+        return UsuarioAdRegras.bloqueado(servidor.getUsuarioad())
+                // Null só fora do CDI (testes que instanciam com new).
+                || (semAdValidadeService != null && semAdValidadeService.expirada(servidor));
+    }
+
     /**
      * Coordena algum setor numa unidade a que ainda tem acesso (setor_coordenacao): libera o menu e as rotas de
      * coordenacao-setor. Conta inativa/bloqueada ou transferida para outra unidade nao conta.
@@ -147,7 +157,7 @@ public class SecurityPermissionService {
     public boolean senhaConfereMasSemAd(String matricula, String senha, String senhaMontada) {
         Servidor servidor = servidorRepository.localizarMatricula(safe(matricula));
         if (servidor == null || !Boolean.TRUE.equals(servidor.getAtivo())
-                || !UsuarioAdRegras.bloqueado(servidor.getUsuarioad())) {
+                || !usuarioAdSemAcesso(servidor)) {
             return false;
         }
         String storedPassword = safe(servidor.getPwd());
@@ -365,7 +375,7 @@ public class SecurityPermissionService {
     public boolean acessoPermitido(Servidor servidor) {
         return servidor != null
                 && Boolean.TRUE.equals(servidor.getAtivo())
-                && !UsuarioAdRegras.bloqueado(servidor.getUsuarioad())
+                && !usuarioAdSemAcesso(servidor)
                 // 60 dias sem acesso (V265): suspensa até um líder reativar.
                 // Null só fora do CDI (testes que instanciam com new): aí não há controle de inatividade.
                 && (inatividadeAcessoService == null || !inatividadeAcessoService.suspensa(servidor));
@@ -376,7 +386,7 @@ public class SecurityPermissionService {
     public boolean senhaConfereMasSuspensaInatividade(String matricula, String senha, String senhaMontada) {
         Servidor servidor = servidorRepository.localizarMatricula(safe(matricula));
         if (servidor == null || !Boolean.TRUE.equals(servidor.getAtivo())
-                || UsuarioAdRegras.bloqueado(servidor.getUsuarioad())
+                || usuarioAdSemAcesso(servidor)
                 || inatividadeAcessoService == null || !inatividadeAcessoService.suspensa(servidor)) {
             return false;
         }

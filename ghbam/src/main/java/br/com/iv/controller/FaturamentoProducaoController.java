@@ -33,6 +33,9 @@ public class FaturamentoProducaoController {
     @Inject
     FaturamentoProducaoService producaoService;
 
+    @Inject
+    br.com.iv.service.RecemNascidoCoberturaService recemNascidoCoberturaService;
+
     private AuthenticatedUser user() {
         Object u = context.getProperty("ghbam.user");
         if (!(u instanceof AuthenticatedUser a) || !a.hasAnyPermission(List.of("kfaturamento", "kadm"))) {
@@ -276,6 +279,24 @@ public class FaturamentoProducaoController {
         try {
             return Response.ok(producaoService.completarCboDosProfissionais(idcompetencia,
                     unidadeDaProducao(u, unidade), u)).build();
+        } catch (IllegalArgumentException e) {
+            return Response.status(Response.Status.BAD_REQUEST).entity(e.getMessage()).build();
+        }
+    }
+
+    // "Resolver" do recem-nascido na tela Faturamento do mes (03/12/2026): a mesma regra do
+    // robo (RecemNascidoCoberturaService) - so marca como coberta pela AIH a linha que cai
+    // dentro da internacao do censo, com as duas datas. O resto fica para a equipe no painel
+    // de RN. Aqui nao depende da chave rn-coberto-aih: quem clica e uma pessoa, como no botao
+    // "Selecionar cobertos" do painel de RN.
+    @POST
+    @Path("rn-cobertos-aih/{idcompetencia}")
+    public Response marcarRnCobertosAih(@PathParam("idcompetencia") Integer idcompetencia,
+            @QueryParam("unidade") String unidade) {
+        AuthenticatedUser u = userComPermissaoDeCorrigir();
+        try {
+            return Response.ok(recemNascidoCoberturaService.marcarCobertosPelaAih(idcompetencia,
+                    unidadeDaProducao(u, unidade))).build();
         } catch (IllegalArgumentException e) {
             return Response.status(Response.Status.BAD_REQUEST).entity(e.getMessage()).build();
         }

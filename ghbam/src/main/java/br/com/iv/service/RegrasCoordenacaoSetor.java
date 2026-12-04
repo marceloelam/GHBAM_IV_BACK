@@ -213,6 +213,24 @@ public final class RegrasCoordenacaoSetor {
         return chaves.stream().filter(chave -> acessos.getOrDefault(chave, List.of()).contains(setor)).toList();
     }
 
+    /** Grupos do menu (setores), na ordem do mapa. */
+    public static List<String> gruposDoMenu() {
+        return new ArrayList<>(mapa().menus().keySet());
+    }
+
+    /**
+     * Chaves de permissão da sessão que abrem o grupo do menu: perfis como "k"+perfil (administracao = kadm) e
+     * acessos de servidor2 como "p"+acesso. Usado pelo aviso geral para achar quem é do setor.
+     */
+    public static List<String> permissoesDoGrupo(String setor) {
+        if (!setorDoMenu(setor)) return List.of();
+        Map<String, List<String>> grupo = mapa().menus().get(setor);
+        List<String> out = new ArrayList<>();
+        for (String perfil : grupo.getOrDefault("perfis", List.of())) out.add("administracao".equals(perfil) ? "kadm" : "k" + perfil);
+        for (String acesso : grupo.getOrDefault("acessos", List.of())) out.add("p" + acesso);
+        return out;
+    }
+
     /** Perfis que abrem o grupo do menu e que a coordenacao pode conceder. */
     public static List<String> perfisDoSetor(String setor) {
         if (!setorDoMenu(setor)) return List.of();

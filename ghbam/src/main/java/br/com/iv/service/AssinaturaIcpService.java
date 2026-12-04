@@ -45,7 +45,7 @@ import jakarta.json.JsonValue;
 /**
  * Assinatura ICP-Brasil feita NO SERVIDOR, em nome do profissional autenticado por token:
  * <ul>
- * <li>certificado em nuvem (PSC credenciado no ITI: BirdID, VIDaaS), API OAuth padrao
+ * <li>certificado em nuvem (PSC credenciado no ITI: BirdID), API OAuth padrao
  * pwd_authorize -> certificate-discovery -> signature (hash em hex, formato RAW/PKCS#1);</li>
  * <li>certificado A1 (PFX) guardado no cadastro do servidor.</li>
  * </ul>
@@ -80,13 +80,6 @@ public class AssinaturaIcpService {
     @ConfigProperty(name = "ghbam.assinatura.nuvem.birdid.client-secret")
     Optional<String> birdidClientSecret;
 
-    @ConfigProperty(name = "ghbam.assinatura.nuvem.vidaas.url", defaultValue = "https://certificado.vidaas.com.br/v0")
-    String vidaasUrl;
-    @ConfigProperty(name = "ghbam.assinatura.nuvem.vidaas.client-id")
-    Optional<String> vidaasClientId;
-    @ConfigProperty(name = "ghbam.assinatura.nuvem.vidaas.client-secret")
-    Optional<String> vidaasClientSecret;
-
     public record Resultado(String algoritmo, String assinaturaHex, String certificadoBase64, String titular) {
     }
 
@@ -108,7 +101,6 @@ public class AssinaturaIcpService {
         }
         List<Provedor> lista = new ArrayList<>();
         adicionar(lista, "BIRDID", "BirdID (Soluti)", birdidUrl, birdidClientId, birdidClientSecret);
-        adicionar(lista, "VIDAAS", "VIDaaS (Valid)", vidaasUrl, vidaasClientId, vidaasClientSecret);
         return lista;
     }
 

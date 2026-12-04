@@ -207,8 +207,12 @@ public class AuditRequestFilter implements ContainerRequestFilter, ContainerResp
         dto.setData(LocalDate.now());
         dto.setHora(LocalTime.now().format(HORA_FORMAT));
         dto.setEvento(buildEvent(action, method, path, status, user, clientIp(requestContext),
-                status >= 400 ? motivoDaResposta(responseContext.getEntity()) : ""));
-        dto.setUnidade(trimTo(user.unidade(), 20));
+                status >= 400 ? motivoDaResposta(responseContext.getEntity()) : "",
+                telaDoCabecalho(requestContext.getHeaderString(CABECALHO_TELA))));
+        // Unidade da sessao (claim do JWT, muda na troca de unidade). user.unidade() e a do
+        // cadastro: quem trabalha em mais de uma unidade caia no log da unidade errada.
+        String unidadeSessao = securityPermissionService.unidadeDaSessao(requestContext);
+        dto.setUnidade(trimTo(unidadeSessao.isBlank() ? user.unidade() : unidadeSessao, 20));
         String[] referenciaPaciente = extrairReferenciaPaciente(path);
         if (referenciaPaciente == null) {
             referenciaPaciente = extrairReferenciaPacienteDaQuery(requestContext.getUriInfo().getQueryParameters());
@@ -393,12 +397,24 @@ public class AuditRequestFilter implements ContainerRequestFilter, ContainerResp
         return "";
     }
 
+    /** Rota da tela em que o usuario estava (enviada pelo front). */
+    public static final String CABECALHO_TELA = "X-GHBAM-TELA";
+
+    /** So caracteres de rota, ate 120: o cabecalho vem do cliente e vai para o texto do log. */
+    public static String telaDoCabecalho(String valor) {
+        String limpo = String.valueOf(valor == null ? "" : valor).replaceAll("[^A-Za-z0-9/_.\\-]", "");
+        return limpo.length() <= 120 ? limpo : limpo.substring(0, 120);
+    }
+
     private String buildEvent(String action, String method, String path, int status, AuditUserContext user, String ip,
-            String motivo) {
+            String motivo, String tela) {
         StringBuilder sb = new StringBuilder();
         sb.append(user.nome()).append(" (matricula ").append(user.matricula()).append(") ");
         sb.append(action).append(": ").append(method).append(" /").append(path);
         sb.append(" | status=").append(status);
+        if (tela != null && !tela.isBlank()) {
+            sb.append(" | tela=").append(tela);
+        }
         if (motivo != null && !motivo.isBlank()) {
             sb.append(" | motivo=").append(trimTo(motivo.replaceAll("\\s+", " "), 300));
         }

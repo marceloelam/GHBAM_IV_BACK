@@ -35,6 +35,9 @@ public class RoutePermissionCatalog {
             entry("coordenacao-setor/autorizar-coordenador", "pnirrestaurarinternacao", "prestaurarpaciente", "kadm"),
             entry("coordenacao-setor/autorizar-medico", "pnirrestaurarinternacao", "prestaurarpaciente", "kadm"),
             entry("coordenacao-setor", "pcoordenadorsetor", "kadm"),
+            // Aviso geral (modal com "Entendido"): enviar é da administração e do coordenador (só a própria
+            // equipe, conferido no AvisoGeralResource). Receber ("aviso-geral/meus") é de qualquer autenticado.
+            entry("aviso-geral", "kadm", "pcoordenadorsetor"),
             entry("salas", "pcadsalas", "kadm"),
             entry("setores", "pcadsetores", "kadm"),
             entry("unidades", "pcadunidades", "kadm"),
@@ -44,6 +47,7 @@ public class RoutePermissionCatalog {
             entry("log/pesquisa", "kadm", "plogs", "pauditoriaclinica"),
             // Coordenador de setor vê a foto da equipe (busca e cartões da Coordenação de setor).
             entry("log/foto", "kadm", "plogs", "pauditoriaclinica", "pcoordenadorsetor"),
+            entry("log/prefixo", "kadm", "plogs", "pauditoriaclinica"),
             entry("log", "kadm", "plogs"),
             entry("api/tutorial-log", "kadm", "plogs"),
             entry("producao-medica", "pproducaomedica", "kadm"),
@@ -62,7 +66,7 @@ public class RoutePermissionCatalog {
             entry("ditado", "kmedico", "kenfermagem", "kadm", "kdentista", "kfisioterapia",
                     "kassistencia", "knutricao", "kfonoaudiologia", "kpsicologia"),
             entry("api/usuario-logado", "krecepcao", "ktriagem", "kmedico", "kenfermagem", "kadm"),
-            entry("api/usuarios-conectados", "krecepcao", "ktriagem", "kmedico", "kenfermagem", "kfaturamento", "pchatprofissionais", "kadm", "ksubadm"),
+            entry("api/usuarios-conectados", "krecepcao", "ktriagem", "kmedico", "kenfermagem", "ktcenfermagem", "kfaturamento", "pchatprofissionais", "kadm", "ksubadm"),
             entry("bulario", "kmedico", "kenfermagem", "ktriagem", "kadm"),
             entry("cbo", "krecepcao", "ktriagem", "kmedico", "kenfermagem", "kfaturamento", "kadm"),
             entry("cid", "ktriagem", "kmedico", "kenfermagem", "kfaturamento", "kadm"),
@@ -79,6 +83,11 @@ public class RoutePermissionCatalog {
             entry("imagem-ia", "kmedico", "kenfermagem", "ktcenfermagem", "krx", "ktomografia", "kadm"),
             // Painel do plantao: so leitura, internados da unidade da sessao.
             entry("cdss/plantao", "kenfermagem", "ktcenfermagem", "kmedico", "pnir", "penfermariaseleitos", "kadm"),
+            // "O que voce precisa saber hoje": mesma leitura do plantao, agrupada por pendencia.
+            entry("cdss/hoje", "kenfermagem", "ktcenfermagem", "kmedico", "pnir", "penfermariaseleitos", "kadm"),
+            // Achados clinicos do BAM: perfis clinicos que ja leem o historico do paciente.
+            entry("cdss/achados", "kmedico", "kenfermagem", "ktcenfermagem", "pcomoestaopaciente", "pprontuariocompleto",
+                    "pnir", "pccih", "kadm", "kfisioterapia", "knutricao", "pevolucaomultidisciplinar"),
             // Time de Resposta Rapida (NEWS2): so enfermagem ve (decisao 23/11); ciencia so enfermeiro.
             entry("cdss/resposta-rapida", "kenfermagem", "ktcenfermagem"),
             entry("cdss/resposta-rapida/ciencia", "kenfermagem"),
@@ -456,7 +465,8 @@ public class RoutePermissionCatalog {
             entry("drives", "pdriveenfermagem", "pcaddrives", "kenfermagem", "kadm"),
             entry("imagens", "ppacs", "kadm"),
             entry("listasm3u", "kadm"),
-            entry("monitoramento", "kmedico", "kenfermagem", "krh", "pmonitoramento", "kadm"),
+            // Só leitura (GET tempo-real): técnico de enfermagem vê os leitos no início.
+            entry("monitoramento", "kmedico", "kenfermagem", "ktcenfermagem", "krh", "pmonitoramento", "kadm"),
             entry("fluxo-pacientes", "krecepcao", "ktriagem", "kmedico", "kenfermagem", "ktcenfermagem", "kfaturamento", "ppainelnir", "pfluxopacientes", "kadm"),
             entry("protocolos-fluxograma", "kmedico", "kadm", "pprotocoloaprovacao"),
             entry("rh/ponto", "krh", "prhponto", "kadm"),

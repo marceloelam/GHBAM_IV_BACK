@@ -49,7 +49,10 @@ public class RbacRequestFilter implements ContainerRequestFilter {
             "push/pareamento",
             "push/pareamento/dispositivos",
             // Espelho de ponto do proprio servidor; o controller usa a matricula do token.
-            "rh/ponto/meu");
+            "rh/ponto/meu",
+            // Avisos gerais do proprio usuario (listar e dar "Entendido"); o recurso filtra pela unidade
+            // e pela matricula do token.
+            "aviso-geral/meus");
 
     // Criar uma ocorrencia de sistema (POST na raiz) e' liberado a qualquer
     // usuario autenticado: e' o mesmo endpoint usado tanto por um registro
@@ -528,7 +531,7 @@ public class RbacRequestFilter implements ContainerRequestFilter {
         }
         if (leituraFilaAguardando) {
             adicionais = java.util.stream.Stream.concat(adicionais,
-                    java.util.stream.Stream.of("paguardandoatendimento"));
+                    java.util.stream.Stream.of("paguardandoatendimento", "ktcenfermagem"));
         }
         if (leituraPacientesEmAtendimento) {
             adicionais = java.util.stream.Stream.concat(adicionais,

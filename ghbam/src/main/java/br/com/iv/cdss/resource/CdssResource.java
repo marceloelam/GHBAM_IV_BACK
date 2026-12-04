@@ -72,6 +72,23 @@ public class CdssResource {
     @Inject
     br.com.iv.cdss.service.RespostaRapidaService respostaRapidaService;
 
+    @Inject
+    br.com.iv.cdss.service.PainelHojeService painelHojeService;
+
+    @Inject
+    br.com.iv.cdss.service.AchadosClinicosService achadosService;
+
+    /** "O que o sistema percebeu" no BAM: cruzamentos fixos com a origem de cada achado. So leitura. */
+    @GET
+    @Path("achados/bam/{idbam}")
+    public Response achadosDoBam(@PathParam("idbam") int idbam) {
+        try {
+            return Response.ok(achadosService.analisar(idbam)).build();
+        } catch (IllegalArgumentException e) {
+            return Response.status(Response.Status.NOT_FOUND).entity(Map.of("erro", e.getMessage())).build();
+        }
+    }
+
     @POST
     @Path("prescricao/avaliar")
     public Response avaliarPrescricao(CdssAvaliacaoPrescricaoRequest request) {
@@ -153,6 +170,19 @@ public class CdssResource {
         try {
             // Unidade sempre da sessao: nunca aceita unidade vinda do cliente.
             return Response.ok(plantaoService.montar(usuario == null ? null : usuario.unidade())).build();
+        } catch (SecurityException e) {
+            return Response.status(Response.Status.UNAUTHORIZED).entity(Map.of("erro", e.getMessage())).build();
+        }
+    }
+
+    /** "O que voce precisa saber hoje": internados da unidade da sessao agrupados por pendencia. */
+    @GET
+    @Path("hoje")
+    public Response painelHoje(@Context ContainerRequestContext context) {
+        AuthenticatedUser usuario = usuarioDaSessao(context);
+        try {
+            // Unidade sempre da sessao: nunca aceita unidade vinda do cliente.
+            return Response.ok(painelHojeService.montar(usuario == null ? null : usuario.unidade())).build();
         } catch (SecurityException e) {
             return Response.status(Response.Status.UNAUTHORIZED).entity(Map.of("erro", e.getMessage())).build();
         }

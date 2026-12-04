@@ -75,13 +75,49 @@ public class SumarioObitoController {
     }
 
     @GET @Path("/{id}") public SumarioObito buscar(@PathParam("id") Integer id) { AuthenticatedUser user = usuario(); SumarioObito item = SumarioObito.find("id = ?1 and unidade = ?2", id, user.unidade()).firstResult(); if (item == null) throw new NotFoundException(); return item; }
-    @POST @Transactional public Response criar(SumarioObitoDto dto) { SumarioObito item = copiar(new SumarioObito(), dto, usuario()); item.persist(); return Response.status(Response.Status.CREATED).entity(item).build(); }
+    @POST @Transactional public Response criar(SumarioObitoDto dto) { AuthenticatedUser user = usuario(); exigirNumeroDoLivre(dto.getNumeroDO(), null, user); SumarioObito item = copiar(new SumarioObito(), dto, user); item.persist(); return Response.status(Response.Status.CREATED).entity(item).build(); }
     @PUT @Path("/{id}") @Transactional public SumarioObito atualizar(@PathParam("id") Integer id, SumarioObitoDto dto) {
         AuthenticatedUser user = usuario();
         SumarioObito item = SumarioObito.find("id = ?1 and unidade = ?2", id, user.unidade()).firstResult();
         if (item == null) throw new NotFoundException();
         if (STATUS_CANCELADO.equals(item.getStatus())) throw new WebApplicationException("Sumario de obito cancelado nao pode ser alterado.", Response.Status.CONFLICT);
+        exigirNumeroDoLivre(dto.getNumeroDO(), item.getId(), user);
         return copiar(item, dto, user);
+    }
+
+    /** So os digitos: "1234567-8" e "12345678" sao a mesma D.O. */
+    static String digitosDo(String numero) {
+        String digitos = numero == null ? "" : numero.replaceAll("\\D", "");
+        return digitos.isEmpty() ? null : digitos;
+    }
+
+    /**
+     * O numero da D.O. e unico no pais: nao pode estar em outro sumario ativo (de qualquer unidade).
+     * O nome do outro paciente so aparece se for da mesma unidade. Cancelar o sumario libera o numero.
+     */
+    private void exigirNumeroDoLivre(String numeroDO, Integer idAtual, AuthenticatedUser user) {
+        String digitos = digitosDo(numeroDO);
+        if (digitos == null) return;
+        List<?> outros = entityManager.createNativeQuery("""
+                SELECT s.unidade, s.nomepaciente, s.bam FROM sumarioobito s
+                 WHERE s.status <> 'CANCELADO' AND regexp_replace(COALESCE(s.numerodo, ''), '[^0-9]', '', 'g') = :digitos
+                   AND s.id <> :id
+                 LIMIT 1""")
+                .setParameter("digitos", digitos).setParameter("id", idAtual == null ? -1 : idAtual).getResultList();
+        if (outros.isEmpty()) return;
+        Object[] c = (Object[]) outros.get(0);
+        String mensagem = user.unidade().equals(texto(c[0]))
+                ? "Este número de D.O. já está no sumário de " + texto(c[1]) + " (BAM " + texto(c[2]) + "). Confira o número ou cancele aquele sumário."
+                : "Este número de D.O. já está em um sumário de outra unidade. Confira o número digitado.";
+        auditar(user, "DO_DUPLICADA numero=" + digitos);
+        throw new WebApplicationException(Response.status(Response.Status.CONFLICT).entity(Map.of("codigo", "DO_DUPLICADA", "mensagem", mensagem)).build());
+    }
+
+    private static String cid(String valor, int limite) {
+        if (valor == null) return null;
+        String limpo = valor.trim().toUpperCase(java.util.Locale.ROOT);
+        if (limpo.isEmpty()) return null;
+        return limpo.length() > limite ? limpo.substring(0, limite) : limpo;
     }
 
     public record CancelamentoRequest(String motivo) {}
@@ -103,7 +139,11 @@ public class SumarioObitoController {
     }
 
     private SumarioObito copiar(SumarioObito e, SumarioObitoDto d, AuthenticatedUser u) {
-        e.setUnidade(u.unidade()); e.setIdResumoAlta(d.getIdResumoAlta()); e.setBam(d.getBam()); e.setNomePaciente(d.getNomePaciente()); e.setProntuario(d.getProntuario()); e.setDataInternacao(d.getDataInternacao()); e.setDataNascimento(d.getDataNascimento()); e.setIdade(d.getIdade()); e.setSexo(d.getSexo()); e.setDataObito(d.getDataObito()); e.setHoraObito(d.getHoraObito()); e.setNumeroDO(d.getNumeroDO()); e.setSetor(d.getSetor()); e.setPermanenciaHospitalar(d.getPermanenciaHospitalar()); e.setPeriodoMulher(d.getPeriodoMulher()); e.setCausaExterna(d.getCausaExterna()); e.setEstatura(d.getEstatura()); e.setCorIdadePresumida(d.getCorIdadePresumida()); e.setSinaisAparentes(d.getSinaisAparentes()); e.setVestuario(d.getVestuario()); e.setCausaTerminal(d.getCausaTerminal()); e.setTempoTerminal(d.getTempoTerminal()); e.setCausaIntermediaria1(d.getCausaIntermediaria1()); e.setTempoIntermediaria1(d.getTempoIntermediaria1()); e.setCausaIntermediaria2(d.getCausaIntermediaria2()); e.setTempoIntermediaria2(d.getTempoIntermediaria2()); e.setCausaBasica(d.getCausaBasica()); e.setTempoBasica(d.getTempoBasica()); e.setCondicoesContribuintes(d.getCondicoesContribuintes()); e.setAgravoNotificacao(d.getAgravoNotificacao()); e.setAgravoEspecificar(d.getAgravoEspecificar()); e.setSumarioAdmissao(d.getSumarioAdmissao()); e.setMedicoAssistente(d.getMedicoAssistente()); e.setCrmAssistente(d.getCrmAssistente()); e.setDataAssinaturaAssistente(d.getDataAssinaturaAssistente()); e.setRevisor(d.getRevisor()); e.setCrmRevisor(d.getCrmRevisor()); e.setDataAssinaturaRevisor(d.getDataAssinaturaRevisor()); return e;
+        e.setUnidade(u.unidade()); e.setIdResumoAlta(d.getIdResumoAlta()); e.setBam(d.getBam()); e.setNomePaciente(d.getNomePaciente()); e.setProntuario(d.getProntuario()); e.setDataInternacao(d.getDataInternacao()); e.setDataNascimento(d.getDataNascimento()); e.setIdade(d.getIdade()); e.setSexo(d.getSexo()); e.setDataObito(d.getDataObito()); e.setHoraObito(d.getHoraObito()); e.setNumeroDO(d.getNumeroDO()); e.setSetor(d.getSetor()); e.setPermanenciaHospitalar(d.getPermanenciaHospitalar()); e.setPeriodoMulher(d.getPeriodoMulher()); e.setCausaExterna(d.getCausaExterna()); e.setEstatura(d.getEstatura()); e.setCorIdadePresumida(d.getCorIdadePresumida()); e.setSinaisAparentes(d.getSinaisAparentes()); e.setVestuario(d.getVestuario()); e.setCausaTerminal(d.getCausaTerminal()); e.setTempoTerminal(d.getTempoTerminal()); e.setCausaIntermediaria1(d.getCausaIntermediaria1()); e.setTempoIntermediaria1(d.getTempoIntermediaria1()); e.setCausaIntermediaria2(d.getCausaIntermediaria2()); e.setTempoIntermediaria2(d.getTempoIntermediaria2()); e.setCausaBasica(d.getCausaBasica()); e.setTempoBasica(d.getTempoBasica()); e.setCondicoesContribuintes(d.getCondicoesContribuintes()); e.setAgravoNotificacao(d.getAgravoNotificacao()); e.setAgravoEspecificar(d.getAgravoEspecificar()); e.setSumarioAdmissao(d.getSumarioAdmissao()); e.setMedicoAssistente(d.getMedicoAssistente()); e.setCrmAssistente(d.getCrmAssistente()); e.setDataAssinaturaAssistente(d.getDataAssinaturaAssistente()); e.setRevisor(d.getRevisor()); e.setCrmRevisor(d.getCrmRevisor()); e.setDataAssinaturaRevisor(d.getDataAssinaturaRevisor());
+        e.setCidTerminal(cid(d.getCidTerminal(), 10)); e.setCidIntermediaria1(cid(d.getCidIntermediaria1(), 10)); e.setCidIntermediaria2(cid(d.getCidIntermediaria2(), 10)); e.setCidBasica(cid(d.getCidBasica(), 10)); e.setCidContribuintes(cid(d.getCidContribuintes(), 60));
+        // Calculado aqui (nao confia no cliente): e o que a comissao de obito filtra.
+        e.setInvestigacaoTipo(ObitoInvestigacao.classificar(e.getSexo(), e.getIdade(), e.getDataNascimento(), e.getDataObito(), e.getPeriodoMulher()));
+        return e;
     }
 
     /** Lista BAMs com obito clinicamente registrado e pertencentes a unidade autenticada. */
@@ -138,7 +178,8 @@ public class SumarioObitoController {
                    ) THEN true ELSE false END,
                    COALESCE(NULLIF(CONCAT_WS(' - ', c.enfermaria, CASE WHEN c.leito ~* '^leito' THEN c.leito WHEN c.leito IS NOT NULL THEN 'Leito ' || c.leito END), ''), i.local),
                    i.medicodeualta, m.crm,
-                   (r.idresumoalta IS NULL)
+                   (r.idresumoalta IS NULL),
+                   b.unidade
             FROM obitos o
             JOIN bam b ON b.idbam = o.idbam AND b.unidade = :unidade
             JOIN pacientes p ON p.idpaciente = b.paciente_idpaciente

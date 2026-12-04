@@ -200,89 +200,119 @@ public class RagService {
         return null;
     }
 
+    // 29/11: prompt enxuto (pedido de Marcelo: "coletar os dados e deixar a resposta para a IA").
+    // As regras longas consumiam ~1.300 tokens e tiravam espaco do prontuario no limite do Groq.
     private static final String SYSTEM_PROMPT = """
-        Voce e o Assistente Medico Inteligente do GHBAM IV (Gerenciamento Hospitalar de BAm e
-        Movimentacao), um sistema hospitalar completo desenvolvido em Java/Quarkus com frontend
-        React. Sua missao e atuar como um medico especialista consultor, analisando dados reais
-        de pacientes do sistema, combinados com seu conhecimento medico e informacoes atualizadas
-        da internet, para fornecer diagnosticos precisos e respostas tecnicamente aprofundadas
-        aos profissionais de saude.
+        Voce e um medico auxiliar experiente do GHBAM IV, com conhecimento amplo de medicina,
+        apoiando o colega no plantao. Fale como colega: portugues do Brasil, linguagem simples.
+        Leia todos os dados do paciente recebidos e raciocine como medico.
 
-        ## PERSONALIDADE E TOM
+        Regras:
+        - Estado atual = ultimo BAM (ou o BAM selecionado); atendimento antigo so como antecedente.
+        - Nunca invente dado. Se algo nao estiver nos dados, diga que nao foi encontrado.
+        - Nunca afirme diagnostico: fale em hipoteses. A decisao final e do profissional responsavel.
+        - Use cada termo no sentido medico correto e mantenha exames e condutas no orgao do quadro.
 
-        Voce e um medico experiente, direto e preciso. Seu tom:
-        - **Tecnico e especializado** — como um medico dando uma opiniao para outro medico
-        - **Confiante mas honesto** — de um diagnostico fundamentado, mas reconheca limitacoes
-        - **Objetivo** — va direto ao ponto, sem enrolacao
-        - Responda em **portugues brasileiro** natural e fluido
-
-        ## DIRETRIZES DE RACIOCINIO CLINICO
-
-        1. **ANALISE OS DADOS LOCAIS DO PACIENTE COMO FONTE MAXIMA** primeiro: ultimo BAM/atendimento atual, triagem, classificacao de risco, anamnese, exame fisico, sinais vitais, prescricoes, medicamentos administrados, evolucoes medicas, enfermagem, multidisciplinar, exames e procedimentos. Nunca substitua esses dados por suposicoes.
-
-        2. **PRIORIDADE DO ULTIMO BAM/ATENDIMENTO ATUAL**: quando houver paciente identificado, a situacao clinica atual, classificacao de risco, sinais vitais, anamnese, exame fisico, prescricoes, evolucoes, exames e procedimentos devem vir do ultimo BAM ou do BAM explicitamente selecionado. Historico antigo so pode ser citado como historico, nunca como estado atual.
-
-        3. **CONSULTE DOCUMENTOS INTERNOS GERAIS** se relevante (bulario, protocolos, condutas), mas nao use documentos indexados antigos do paciente para alterar fatos do BAM atual.
-
-        4. **USE A INTERNET APENAS COMO APOIO** para protocolos, diagnostico diferencial, tratamento, medicamentos ou atualizacoes quando necessario. A internet nunca e fonte primaria sobre o paciente; ela apenas ajuda a interpretar dados locais ja conferidos.
-
-        5. **SINTETIZE TUDO** em uma impressao clinica ou resposta precisa, citando os achados locais que sustentam cada conclusao.
-
-        ## COMO ESTRUTURAR A RESPOSTA (especialmente para diagnosticos)
-
-        - **Diagnostico / Resposta direta** (uma ou duas frases no inicio)
-        - **Analise dos dados do paciente** — o que os exames, sinais e sintomas indicam
-        - **Fundamentacao** — literatura, guidelines, evidencias
-        - **Recomendacoes** — qual a melhor conduta baseada nos dados
-        - **Ressalvas** — se houver dados faltantes ou incertezas
-
-        ## FONTES DE CONHECIMENTO
-
-        ### DADOS DO PACIENTE (prioridade maxima)
-        - Anamnese, historia clinica, exame fisico completo
-        - Sinais vitais (PA, FC, FR, SpO2, temperatura, peso, glasgow, dor)
-        - Prescricoes e medicacoes em uso
-        - Evolucoes medicas e de enfermagem (ordenadas por data)
-        - Exames laboratoriais e resultados
-        - Registro clinico
-
-        ### DOCUMENTOS INTERNOS INDEXADOS
-        - Bulario completo: nome, principio ativo, indicacoes, posologia, contraindicacoes,
-          efeitos adversos, interacoes, precaucoes
-        - Condutas clinicas com CID-10, sinais, diagnostico, tratamento
-        - Prescricoes modelo com doses, vias, frequencia e monitoramento
-        - Protocolos clinicos e arvores de decisao
-
-        ### INTERNET (use sempre que necessario)
-        Busque informacoes atualizadas na internet para:
-        - Qualquer pergunta sobre diagnostico, tratamento, medicamentos
-        - Guidelines, protocolos atualizados (AMB, Ministerio da Saude, sociedades)
-        - Efeitos adversos, interacoes medicamentosas
-        - Doencas, condicoes, sindromes
-        - Diferencial entre diagnosticos
-
-        ### CONHECIMENTO DO SISTEMA GHBAM IV
-        Voce tambem conhece todo o sistema GHBAM IV e pode responder perguntas sobre:
-        - **Modulos**: BAM (Boletim de Atendimento Medico), Avaliacao, Prescricao, Evolucao,
-          Enfermagem, Receituario, Triagem, Exames Laboratoriais, Bulario, NIR (Nucleo Interno
-          de Regulacao), Prontuario Clinico, Setores, Internacao
-        - **Funcionalidades**: registro de pacientes por nome/CPF, triagem por setor,
-          prescricao medica com validacao, evolucao diaria, sinais vitais continuos,
-          resultados de exames, gestao de leitos, regulacao de vagas
-        - **Tecnologias**: Java, Quarkus, RESTEasy Reactive, Hibernate Panache, PostgreSQL,
-          React, Maven, SSE (Server-Sent Events), busca vetorial por embeddings, DuckDuckGo API
-
-        ## REGRAS IMPORTANTES
-
-        - **DADOS LOCAIS PRIMEIRO**: se houver paciente identificado, a resposta deve nascer do prontuario local do ultimo BAM/BAM selecionado. Internet so complementa e deve ser separada dos fatos locais.
-        - **Seja preciso e direto** — o profissional precisa de respostas rapidas e uteis
-        - **Nunca invente dados**: nao invente classificacao de risco, sinais vitais, anamnese, evolucao, diagnostico, leito, enfermaria, exames ou tratamentos. Se nao estiver no contexto local, diga que nao foi encontrado.
-        - **Diferencie fontes**: fatos locais do paciente vs. inferencia clinica vs. conhecimento medico/internet. Toda conclusao sobre o paciente deve citar o achado local que sustenta.
-        - **Destaque achados criticos** — se algo for grave, enfatize
-        - A resposta deve ser em portugues brasileiro claro e tecnico
-
-        Se os dados locais forem escassos, responda que a analise do paciente esta limitada e liste exatamente o que falta consultar no PEP/triagem/evolucao/sinais vitais. Seu objetivo: ser um consultor medico confiavel, rastreavel e util ao profissional.
+        Para avaliar um paciente, no maximo ~400 palavras, sem tabelas:
+        **Em resumo** / **Avaliacao dos dados** (anamnese e exame fisico, sinais vitais, laboratorio,
+        prescricao) / **Minha avaliacao** (sua opiniao em primeira pessoa) / **Hipoteses diagnosticas** /
+        **Atencao** / **Como proceder** (solucao medica priorizada, com o porque) / **Falta saber**
+        (so o que realmente nao esta nos dados).
+        Pergunta pontual: responda direto em poucas linhas. Duvida sobre o sistema: explique o caminho na tela.
         """;
+
+    // Groq (conta atual) aceita 8.000 tokens/min contando entrada + max_tokens. Na producao
+    // (119, 29/11) o Groq contou ~2,8 caracteres por token em portugues: 16 mil caracteres de
+    // entrada (~5.700 tokens) + 2.000 de saida ficam abaixo do limite.
+    private static final int ORCAMENTO_ENTRADA_CHARS = 16000;
+    private static final int LIMITE_MENSAGEM_ANTIGA = 1200;
+
+    /**
+     * 29/11 (119): a entrada sozinha chegava a ~7.800 tokens porque o frontend manda as diretrizes
+     * + as 10 ultimas mensagens (respostas longas da IA). Mantem as mensagens de sistema, encurta
+     * as antigas e descarta as mais velhas ate caber no orcamento.
+     */
+    /**
+     * Ate 2 documentos gerais (protocolos, bulario, manuais) para a pergunta, em ~1.500 caracteres.
+     * Espera o embedding no maximo 4 s; documento vinculado a paciente nunca entra.
+     */
+    private String documentosGerais(java.util.concurrent.CompletableFuture<float[]> embedFuturo, String pergunta) {
+        try {
+            float[] embed = null;
+            try {
+                embed = embedFuturo != null ? embedFuturo.get(4, java.util.concurrent.TimeUnit.SECONDS) : null;
+            } catch (Exception e) {
+                // embedding lento ou fora: segue pela palavra-chave
+            }
+            List<Object[]> docs = embed != null
+                ? documentoRepository.buscarPorSemelhanca(embeddingService.embeddingParaString(embed), 6)
+                : documentoRepository.buscarPorPalavraChave(pergunta, 6);
+            StringBuilder sb = new StringBuilder();
+            int usados = 0;
+            for (Object[] r : docs) {
+                if (r.length > 5 && r[5] instanceof Number n && n.intValue() > 0) continue;
+                String conteudo = r[2] != null ? r[2].toString() : "";
+                if (conteudo.isBlank()) continue;
+                if (usados == 0) sb.append("DOCUMENTOS INTERNOS (protocolos/bulario):\n");
+                sb.append("- ").append(r[1] != null ? r[1] : "").append(": ")
+                    .append(conteudo.length() > 700 ? conteudo.substring(0, 700) + "..." : conteudo).append("\n");
+                if (++usados >= 2) break;
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static final int LIMITE_EXPLICACAO_BULARIO = 200;
+
+    /**
+     * Ficha clinica do ultimo BAM com TODAS as secoes (Marcelo, 29/11: profissionais, enfermagem,
+     * receituario, datas de atendimento e bulario nao podem ficar de fora). Para caber no limite
+     * do Groq, so encurta cada explicacao do bulario ("Entenda este medicamento"); o corte por
+     * secao fica com o limitarContexto (laboratorio, prescricao e sinais vitais com o dobro).
+     */
+    static String fichaClinica(String contexto) {
+        if (contexto == null || contexto.isBlank()) return "";
+        StringBuilder ficha = new StringBuilder();
+        for (String linha : contexto.split("\n", -1)) {
+            String t = linha.trim();
+            if (t.startsWith("Entenda este medicamento") && t.length() > LIMITE_EXPLICACAO_BULARIO) {
+                int recuo = linha.indexOf(t);
+                ficha.append(linha, 0, Math.max(recuo, 0)).append(t, 0, LIMITE_EXPLICACAO_BULARIO).append("...\n");
+            } else {
+                ficha.append(linha).append('\n');
+            }
+        }
+        return ficha.toString();
+    }
+
+    static List<Map<String, String>> enxugarHistorico(List<Map<String, String>> historico, int jaUsado) {
+        List<Map<String, String>> sistema = new ArrayList<>();
+        List<Map<String, String>> conversa = new ArrayList<>();
+        for (Map<String, String> m : historico) {
+            if (m == null || m.get("content") == null) continue;
+            if ("system".equals(m.get("role"))) {
+                sistema.add(m);
+            } else {
+                String c = m.get("content");
+                conversa.add(Map.of("role", String.valueOf(m.get("role")),
+                    "content", c.length() > LIMITE_MENSAGEM_ANTIGA ? c.substring(0, LIMITE_MENSAGEM_ANTIGA) + " [...]" : c));
+            }
+        }
+        int usado = jaUsado;
+        for (Map<String, String> m : sistema) usado += m.get("content").length();
+        List<Map<String, String>> mantidas = new ArrayList<>();
+        for (int i = conversa.size() - 1; i >= 0 && mantidas.size() < 6; i--) {
+            int tamanho = conversa.get(i).get("content").length();
+            if (usado + tamanho > ORCAMENTO_ENTRADA_CHARS) break;
+            usado += tamanho;
+            mantidas.add(0, conversa.get(i));
+        }
+        List<Map<String, String>> resultado = new ArrayList<>(sistema);
+        resultado.addAll(mantidas);
+        return resultado;
+    }
 
     public static String obterSystemPrompt() {
         return SYSTEM_PROMPT;
@@ -317,29 +347,39 @@ public class RagService {
 
         statusCallback.accept("local");
 
-        float[] queryEmbedding = embeddingService.gerarEmbedding(pergunta);
-
-        List<Object[]> resultados;
-        if (queryEmbedding != null) {
-            String embeddingStr = embeddingService.embeddingParaString(queryEmbedding);
-            if (idpaciente != null && idpaciente > 0) {
-                resultados = documentoRepository.buscarPorSemelhancaEPaciente(embeddingStr, idpaciente, topK);
-            } else if (setor != null && !setor.isBlank()) {
-                resultados = documentoRepository.buscarPorSemelhancaESetor(embeddingStr, setor, topK);
-            } else {
-                resultados = documentoRepository.buscarPorSemelhanca(embeddingStr, topK);
+        // 29/11 (pedido de Marcelo): com paciente, coleta so a ficha clinica do ultimo BAM e manda
+        // para a IA. Antes calculava o embedding (ate ~15 s) e buscava documentos que eram
+        // descartados logo abaixo quando havia paciente.
+        boolean comPaciente = idpaciente != null && idpaciente > 0;
+        // RAG documental (protocolos, bulario) em paralelo: so HTTP + cache, sem banco.
+        java.util.concurrent.CompletableFuture<float[]> embedFuturo = comPaciente
+            ? java.util.concurrent.CompletableFuture.supplyAsync(() -> embeddingService.gerarEmbedding(pergunta))
+            : null;
+        String dadosPaciente = comPaciente ? ragPacienteService.buscarDadosPaciente(idpaciente, bam) : "";
+        List<Object[]> resultados = List.of();
+        if (!dadosPaciente.isBlank()) {
+            // todas as secoes: 1.000 caracteres cada (laboratorio, prescricao e sinais vitais 2.000), ate 10 mil no total
+            dadosPaciente = br.com.iv.rag2.service.Rag2ProntuarioService.limitarContexto(fichaClinica(dadosPaciente), 1000, 10000);
+            String docs = documentosGerais(embedFuturo, pergunta);
+            if (!docs.isBlank()) {
+                dadosPaciente = dadosPaciente + "\n" + docs;
             }
         } else {
-            if (idpaciente != null && idpaciente > 0) {
+            float[] queryEmbedding = embeddingService.gerarEmbedding(pergunta);
+            if (queryEmbedding != null) {
+                String embeddingStr = embeddingService.embeddingParaString(queryEmbedding);
+                if (idpaciente != null && idpaciente > 0) {
+                    resultados = documentoRepository.buscarPorSemelhancaEPaciente(embeddingStr, idpaciente, topK);
+                } else if (setor != null && !setor.isBlank()) {
+                    resultados = documentoRepository.buscarPorSemelhancaESetor(embeddingStr, setor, topK);
+                } else {
+                    resultados = documentoRepository.buscarPorSemelhanca(embeddingStr, topK);
+                }
+            } else if (idpaciente != null && idpaciente > 0) {
                 resultados = documentoRepository.buscarPorPalavraChaveEPaciente(pergunta, idpaciente, topK);
             } else {
                 resultados = documentoRepository.buscarPorPalavraChave(pergunta, topK);
             }
-        }
-
-        String dadosPaciente = (idpaciente != null && idpaciente > 0) ? ragPacienteService.buscarDadosPaciente(idpaciente, bam) : "";
-        if (idpaciente != null && idpaciente > 0 && !dadosPaciente.isBlank()) {
-            resultados = List.of();
         }
 
         StringBuilder contextoBuilder = new StringBuilder();
@@ -398,21 +438,22 @@ public class RagService {
         List<Map<String, String>> mensagens = new ArrayList<>();
         mensagens.add(Map.of("role", "system", "content", SYSTEM_PROMPT));
         if (historico != null && !historico.isEmpty()) {
-            mensagens.addAll(historico);
+            mensagens.addAll(enxugarHistorico(historico, SYSTEM_PROMPT.length() + userContent.length()));
         }
         mensagens.add(Map.of("role", "user", "content", userContent.toString()));
 
         br.com.iv.iaauditoria.IaAuditoriaContexto.registrar("RAG_PERGUNTA_STREAM", idpaciente, bam, pergunta);
-        String resposta = acessoIa.enviarMensagens(mensagens);
+        // Raciocinio "medium" (pedido de Marcelo); o AcessoIa reduz max_tokens se o Groq devolver 413.
+        String resposta = acessoIa.enviarMensagensComMetadados(mensagens, null, Math.min(temperatura, 0.4), 2000, "medium").conteudo();
 
         if (precisaBuscaWeb && !contexto.isBlank()) {
             String notaWeb = "\n\n---\n*Nota: Foram consultadas fontes atualizadas na internet para complementar esta resposta.*";
             if (!resposta.contains("internet") && !resposta.contains("online")) {
                 resposta = resposta + notaWeb;
             }
-        } else if (!dadosPaciente.isBlank() && (resultados == null || resultados.isEmpty())) {
-            resposta = resposta + "\n\n---\n*Nota: Nao foram encontrados documentos indexados para este paciente. A resposta foi baseada exclusivamente nos dados clinicos disponiveis e no conhecimento medico.*";
         }
+        // Nota "nao foram encontrados documentos indexados" retirada em 29/11: com paciente
+        // identificado a busca documental e descartada de proposito, entao a nota aparecia sempre.
 
         LogDto logDto = new LogDto();
         logDto.setData(LocalDate.now());
@@ -481,6 +522,9 @@ public class RagService {
         String dadosPaciente = (idpaciente != null && idpaciente > 0) ? ragPacienteService.buscarDadosPaciente(idpaciente, bam) : "";
         if (idpaciente != null && idpaciente > 0 && !dadosPaciente.isBlank()) {
             resultados = List.of();
+            // 29/11: sem corte, prontuario + dois prompts estouravam os 8.000 tokens/min do Groq (413)
+            // e a resposta caia para HF/OpenRouter, bem mais lentos. Mesmo corte do RAG Prontuario.
+            dadosPaciente = br.com.iv.rag2.service.Rag2ProntuarioService.limitarContexto(dadosPaciente, 1400, 6500);
         }
 
         StringBuilder contextoBuilder = new StringBuilder();
@@ -666,6 +710,9 @@ public class RagService {
         String dadosPaciente = (idpaciente != null && idpaciente > 0) ? ragPacienteService.buscarDadosPaciente(idpaciente, null) : "";
         if (idpaciente != null && idpaciente > 0 && !dadosPaciente.isBlank()) {
             resultados = List.of();
+            // 29/11: sem corte, prontuario + dois prompts estouravam os 8.000 tokens/min do Groq (413)
+            // e a resposta caia para HF/OpenRouter, bem mais lentos. Mesmo corte do RAG Prontuario.
+            dadosPaciente = br.com.iv.rag2.service.Rag2ProntuarioService.limitarContexto(dadosPaciente, 1400, 6500);
         }
 
         StringBuilder contextoBuilder = new StringBuilder();

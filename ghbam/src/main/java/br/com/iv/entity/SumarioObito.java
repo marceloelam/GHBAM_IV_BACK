@@ -26,6 +26,11 @@ public class SumarioObito extends PanacheEntityBase {
     @Column(columnDefinition="TEXT") private String sinaisAparentes, vestuario;
     @Column(length=255) private String causaTerminal, causaIntermediaria1, causaIntermediaria2, causaBasica;
     @Column(length=30) private String tempoTerminal, tempoIntermediaria1, tempoIntermediaria2, tempoBasica;
+    // CID de cada linha da sequencia causal (V279); o texto livre acima continua valendo.
+    @Column(length=10) private String cidTerminal, cidIntermediaria1, cidIntermediaria2, cidBasica;
+    @Column(length=60) private String cidContribuintes;
+    // MATERNO, MULHER_IDADE_FERTIL ou INFANTIL: calculado pelo servidor ao salvar (ObitoInvestigacao).
+    @Column(length=30) private String investigacaoTipo;
     @Column(columnDefinition="TEXT") private String condicoesContribuintes, sumarioAdmissao;
     @Column(length=30) private String agravoNotificacao;
     @Column(length=255) private String agravoEspecificar;

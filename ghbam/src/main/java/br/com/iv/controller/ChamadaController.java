@@ -4,6 +4,7 @@ import java.util.List;
 
 import br.com.iv.dto.ChamadaDto;
 import br.com.iv.entity.ChamadaPaciente;
+import br.com.iv.security.AuthenticatedUser;
 import br.com.iv.service.ChamadaService;
 import br.com.iv.service.PainelVozService;
 import jakarta.inject.Inject;
@@ -15,6 +16,8 @@ import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
@@ -66,8 +69,11 @@ public class ChamadaController {
 	}
 	
 	@POST
-	public Response salvarChamada(ChamadaDto dto) {
-		ChamadaPaciente chamada = chamadaService.salvarChamada(dto);
+	public Response salvarChamada(ChamadaDto dto, @Context ContainerRequestContext context) {
+		// Quem chamou vem do token, nunca do corpo da requisicao.
+		Object usuario = context.getProperty("ghbam.user");
+		ChamadaPaciente chamada = chamadaService.salvarChamada(dto,
+				usuario instanceof AuthenticatedUser user ? user : null);
 		// Começa a gerar a voz em segundo plano; nunca lança exceção nem atrasa a resposta.
 		painelVozService.preaquecer(chamada);
 		return Response.ok(chamada).status(201).build();

@@ -60,6 +60,12 @@ public class CicloMedicacaoFilaService {
         return r.isEmpty() || !Boolean.FALSE.equals(r.get(0));
     }
 
+    /** Aprazamento "e" sem checagem do mesmo horario. */
+    static final String DOSE_ABERTA = "not exists (select 1 from prescricao_item_ciclo_evento c"
+            + " where c.iditem = e.iditem and c.tipo_evento = 'CHECAGEM'"
+            + " and (c.data_hora_prevista = e.data_hora_prevista"
+            + " or (c.data_hora_prevista is null and c.criado_em >= e.criado_em)))";
+
     public Map<String, Object> config(String unidade) {
         return Map.of("unidade", unidade(unidade), "farmaciaDispensa", farmaciaDispensa(unidade));
     }
@@ -88,7 +94,15 @@ public class CicloMedicacaoFilaService {
         List<Object[]> linhas = em.createNativeQuery(
                 "select i.idbam, i.medicamento, i.criado_em,"
                         + " bool_or(e.tipo_evento = 'DISPENSACAO'), bool_or(e.tipo_evento = 'RECEBIMENTO_ENFERMAGEM'),"
-                        + " bool_or(e.tipo_evento = 'APRAZAMENTO'), bool_or(e.tipo_evento = 'CHECAGEM'),"
+                        // Por dose: cada APRAZAMENTO e um horario; a CHECAGEM do mesmo horario o resolve
+                        // (checagem antiga, sem horario, resolve os aprazamentos anteriores a ela).
+                        // Aprazado = ainda ha horario por vir ou em aberto; checado = nenhum horario
+                        // devido (ate 1h a frente) sem checagem.
+                        // Hora local da aplicacao (mesma dos eventos gravados), nao o now() do banco, que tem outro fuso.
+                        + " coalesce(bool_or(e.tipo_evento = 'APRAZAMENTO' and (e.data_hora_prevista > :agora or " + DOSE_ABERTA + ")), false),"
+                        + " not coalesce(bool_or(e.tipo_evento = 'APRAZAMENTO'"
+                        + " and coalesce(e.data_hora_prevista, e.data_hora_realizada) <= :limiteDevida"
+                        + " and " + DOSE_ABERTA + "), false),"
                         + " bool_or(e.tipo_evento = 'RECEBIMENTO_ENFERMAGEM' and e.observacao like :papel),"
                         + " bool_or(e.tipo_evento = 'RECEBIMENTO_ENFERMAGEM' and e.observacao like :estoque),"
                         + " upper(coalesce(i.tipo_item, 'MEDICAMENTO')) = 'MEDICAMENTO'"
@@ -99,6 +113,8 @@ public class CicloMedicacaoFilaService {
                         + " and exists (select 1 from novointernado n where n.nbam = i.idbam and coalesce(n.alta, false) = false)"
                         + " group by i.idbam, i.iditem, i.medicamento, i.criado_em, i.tipo_item")
                 .setParameter("u", unidade)
+                .setParameter("agora", LocalDateTime.now())
+                .setParameter("limiteDevida", LocalDateTime.now().plusHours(1))
                 .setParameter("papel", ORIGEM_PAPEL + "%")
                 .setParameter("estoque", ORIGEM_ESTOQUE + "%")
                 .getResultList();
