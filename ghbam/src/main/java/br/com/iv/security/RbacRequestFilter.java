@@ -150,6 +150,8 @@ public class RbacRequestFilter implements ContainerRequestFilter {
             "pontos",
             "hello",
             "escalapaciente/checkin",
+            // Sala de teleconsulta do paciente (link publico); so emite token com TELECONSULTA hoje.
+            "escalapaciente/salapaciente",
             // Paineis de video por unidade ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â telas/TVs de sala de espera sem
             // login (kiosk), confirmado com o cliente em 2026-07-20.
             "video",

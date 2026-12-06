@@ -257,14 +257,43 @@ public class EscalaPacientesRepository implements PanacheRepository<EscalaPacien
 		entityManager.createNativeQuery(sql).setParameter("idbam", idbam).executeUpdate();
 	}
 
+	/**
+	 * Check-in do paciente pela sala de teleconsulta (/sala/:tempcod, rota pública).
+	 * Só marca a TELECONSULTA de hoje — antes marcava todos os agendamentos pendentes do
+	 * paciente, inclusive presenciais e de outros dias. Idempotente: reentrar na sala
+	 * continua retornando true. O aceite do termo (CFM 2.314/2022) vai para os Logs do sistema.
+	 */
 	@Transactional
-	public boolean checkinByTempcod(String tempcod) {
-		int updated = entityManager.createNativeQuery(
-				"UPDATE escalapaciente SET chegou = true WHERE paciente_idpaciente IN " +
-				"(SELECT idpaciente FROM pacientes WHERE tempcod = :tempcod) AND chegou = false")
-				.setParameter("tempcod", tempcod)
-				.executeUpdate();
-		return updated > 0;
+	@SuppressWarnings("unchecked")
+	public boolean checkinByTempcod(String tempcod, boolean consentiu) {
+		if (tempcod == null || tempcod.isBlank()) {
+			return false;
+		}
+		List<Object[]> agendamentos = entityManager.createNativeQuery(
+				"SELECT e.idescalapaciente, e.unidade, e.chegou, p.idpaciente FROM escalapaciente e "
+				+ "JOIN pacientes p ON p.idpaciente = e.paciente_idpaciente "
+				+ "WHERE p.tempcod = :tempcod AND e.inicioagenda = current_date "
+				+ "AND upper(coalesce(e.modalidade, '')) = 'TELECONSULTA'")
+				.setParameter("tempcod", tempcod.trim())
+				.getResultList();
+		if (agendamentos.isEmpty()) {
+			return false;
+		}
+		for (Object[] a : agendamentos) {
+			int id = ((Number) a[0]).intValue();
+			boolean jaChegou = Boolean.TRUE.equals(a[2]);
+			if (!jaChegou) {
+				entityManager.createNativeQuery("UPDATE escalapaciente SET chegou = true WHERE idescalapaciente = :id")
+						.setParameter("id", id)
+						.executeUpdate();
+			}
+			br.com.iv.service.LogSistemaRegistro.registrar(entityManager, a[1] == null ? "" : a[1].toString(),
+					"PACIENTE (link da teleconsulta)", null,
+					"Teleconsulta: paciente idpaciente=" + a[3] + " entrou na sala (agendamento " + id + ")"
+							+ (jaChegou ? " — reentrada" : "")
+							+ "; termo de consentimento (CFM 2.314/2022): " + (consentiu ? "ACEITO" : "NÃO INFORMADO"));
+		}
+		return true;
 	}
 
 	/*

@@ -199,8 +199,8 @@ public void cancelaragendamentonodestino(int idbam) {
 }
 
 @Transactional
-public boolean checkinByTempcod(String tempcod) {
-	return escalaPacientesRepository.checkinByTempcod(tempcod);
+public boolean checkinByTempcod(String tempcod, boolean consentiu) {
+	return escalaPacientesRepository.checkinByTempcod(tempcod, consentiu);
 }
 	
 	

@@ -124,10 +124,53 @@ public class EscalaPacienteController {
 		}
 	}
 
+	@Inject
+	br.com.iv.service.TelemedicinaService telemedicinaService;
+
+	/** Paciente (rota pública /sala/:tempcod): domínio, sala e token só se houver TELECONSULTA hoje. */
+	@GET
+	@Path("/salapaciente/{tempcod}")
+	@Produces(MediaType.APPLICATION_JSON)
+	public Response salaPaciente(@PathParam("tempcod") String tempcod) {
+		boolean hoje = telemedicinaService.temTeleconsultaHoje(tempcod);
+		if (!telemedicinaService.configurada()) {
+			// 8x8.vc: só o primeiro nome, para já entrar identificado
+			return Response.ok(hoje ? java.util.Map.of("nome", telemedicinaService.primeiroNomePaciente(tempcod))
+					: java.util.Map.of()).build();
+		}
+		if (!hoje) {
+			// 200 com marcador (não 404): 404 fica reservado a backend antigo, que o front trata como "usar 8x8.vc"
+			return Response.ok(java.util.Map.of("semConsulta", true)).build();
+		}
+		String nome = telemedicinaService.primeiroNomePaciente(tempcod);
+		java.util.Map<String, Object> r = telemedicinaService.acessoSala(tempcod, nome, false);
+		r.put("nome", nome);
+		return Response.ok(r).build();
+	}
+
+	/** Profissional logado: mesmo acesso, como moderador e com o nome dele. */
+	@GET
+	@Path("/salamedico/{tempcod}")
+	@Produces(MediaType.APPLICATION_JSON)
+	public Response salaMedico(@PathParam("tempcod") String tempcod,
+			@jakarta.ws.rs.core.Context jakarta.ws.rs.container.ContainerRequestContext ctx) {
+		if (tempcod == null || tempcod.isBlank()) {
+			return Response.status(Response.Status.BAD_REQUEST).build();
+		}
+		Object u = ctx.getProperty("ghbam.user");
+		String nome = u instanceof br.com.iv.security.AuthenticatedUser user ? user.nome() : null;
+		// Exibido ao paciente: "Dr(a). Marcelo" (só o primeiro nome)
+		String primeiro = nome == null || nome.isBlank() ? "" : nome.trim().split("\\s+")[0];
+		String exibido = primeiro.isEmpty() ? "Dr(a)."
+				: "Dr(a). " + primeiro.substring(0, 1).toUpperCase() + primeiro.substring(1).toLowerCase();
+		return Response.ok(telemedicinaService.acessoSala(tempcod, exibido, true)).build();
+	}
+
 	@PATCH
 	@Path("/checkin/{tempcod}")
-	public Response checkin(@PathParam("tempcod") String tempcod) {
-		boolean updated = escalaPacientesService.checkinByTempcod(tempcod);
+	public Response checkin(@PathParam("tempcod") String tempcod,
+			@jakarta.ws.rs.QueryParam("consentimento") String consentimento) {
+		boolean updated = escalaPacientesService.checkinByTempcod(tempcod, "1".equals(consentimento));
 		if (updated) {
 			return Response.ok().build();
 		}
