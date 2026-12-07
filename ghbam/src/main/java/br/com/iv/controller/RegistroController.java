@@ -28,6 +28,41 @@ public class RegistroController {
 	@Inject
 	RegistroService registroService;
 
+	@Inject
+	br.com.iv.service.ModoFaturamentoService modoFaturamentoService;
+
+	@Inject
+	br.com.iv.security.SecurityPermissionService security;
+
+	@jakarta.ws.rs.core.Context
+	jakarta.ws.rs.container.ContainerRequestContext request;
+
+	/**
+	 * Quem paga o atendimento, para o campo Convenio da recepcao: modo de faturamento da
+	 * unidade da SESSAO (cadastro da unidade) e as operadoras TISS ativas dela. Fica em
+	 * "registro" porque tiss/contas e so do faturamento e a recepcao precisa da lista.
+	 */
+	@GET
+	@Path("/opcoes-pagador")
+	public Response opcoesPagador() {
+		br.com.iv.security.AuthenticatedUser u = security.resolve(request);
+		if (u == null) {
+			throw new jakarta.ws.rs.NotAuthorizedException("Bearer");
+		}
+		String s = security.unidadeDaSessao(request);
+		String unidade = (s == null || s.isBlank() ? (u.unidade() == null ? "" : u.unidade()) : s).trim().toUpperCase();
+		String modo = modoFaturamentoService.modoDaUnidade(unidade);
+		java.util.List<Map<String, Object>> operadoras = new java.util.ArrayList<>();
+		if (!br.com.iv.service.ModoFaturamentoService.SUS.equals(modo) && !unidade.isEmpty()) {
+			for (br.com.iv.entity.TissOperadora op : br.com.iv.entity.TissOperadora
+					.<br.com.iv.entity.TissOperadora>list("unidade = ?1 and ativo = true order by nome", unidade)) {
+				operadoras.add(Map.of("valor", br.com.iv.service.ModoFaturamentoService.PREFIXO_TISS + op.getRegistroans(),
+						"nome", op.getNome() == null ? op.getRegistroans() : op.getNome()));
+			}
+		}
+		return Response.ok(Map.of("unidade", unidade, "modo", modo, "operadoras", operadoras)).build();
+	}
+
 	@GET
 	public Response listarRegistro() {
 		List<Registro> registro = registroService.listarTodosOsRegistros();

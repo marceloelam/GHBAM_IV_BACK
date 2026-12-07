@@ -100,6 +100,14 @@ public class ConformidadeFaturamentoService {
         String sql = "SELECT b.idbam FROM bam b"
                 + " JOIN tratamento t ON t.idtratamento = b.tratamento_idtratamento"
                 + " WHERE b.data >= :desde"
+                // Fora do SUS (ver ModoFaturamentoService): unidade so de convenio, ou unidade
+                // mista com o BAM marcado como convenio/particular na recepcao.
+                + " AND NOT EXISTS (SELECT 1 FROM configurarunidade cu"
+                + "   LEFT JOIN registro rg ON rg.idregistro = b.registro_idregistro"
+                + "   WHERE upper(trim(cu.sigla)) = upper(trim(b.unidade))"
+                + "     AND (cu.modo_faturamento = 'CONVENIO'"
+                + "       OR (cu.modo_faturamento = 'AMBOS' AND (upper(trim(coalesce(rg.convenio, ''))) = 'PARTICULAR'"
+                + "         OR upper(trim(coalesce(rg.convenio, ''))) LIKE 'TISS_%'))))" // '_' evita ':' no SQL nativo
                 // Bloqueia so linha de MEDICO (CBO 225*), linha sem CBO (pode ser de
                 // medico) ou a chave do proprio AtMedico. Antes qualquer linha bloqueava, e
                 // o acolhimento da triagem fazia o robo pular quase todo BAM da PA.

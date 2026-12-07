@@ -90,6 +90,9 @@ public class ConfiguracaoUnidade  extends PanacheEntityBase implements Serializa
 	private String monaiUrl;
 	@Column(name = "orthanc_url", length = 200)
 	private String orthancUrl;
+	// SUS (padrao) | CONVENIO | AMBOS - ver V283 e ModoFaturamentoService.
+	@Column(name = "modo_faturamento", length = 10, nullable = false)
+	private String modoFaturamento = "SUS";
 
 	public ConfiguracaoUnidade() {
 

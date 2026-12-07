@@ -1,6 +1,11 @@
 package br.com.iv.controller;
 
 import java.util.List;
+import java.util.Map;
+
+import br.com.iv.security.AuthenticatedUser;
+import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.core.Context;
 
 import jakarta.inject.Inject;
 import jakarta.ws.rs.Consumes;
@@ -91,6 +96,38 @@ public class SetoresController {
 	public Response atualizarSetorSigla(@PathParam("siglaAntiga") String siglaAntiga, @PathParam("siglaNova") String siglaNova, SetoresDto dto) {
 		setoresService.atualizarSetorSigla(siglaAntiga, siglaNova, dto);
 		return Response.status(204).build();
+	}
+
+	@Context
+	ContainerRequestContext requestContext;
+
+	/**
+	 * Setor padrão da unidade marcado na tela de setores (antes só no cadastro da unidade, que é
+	 * do superusuário e regrava a unidade inteira). Grava só configuracaounidade.setorpadrao.
+	 * Rota sob "setores": RBAC pcadsetores/kadm; fora o superusuário, só a unidade da sessão.
+	 * Corpo {"setor": "..."}; setor vazio desmarca.
+	 */
+	@PUT
+	@Path("/padrao/{sigla}")
+	public Response definirSetorPadrao(@PathParam("sigla") String sigla, Map<String, String> corpo) {
+		AuthenticatedUser user = requestContext == null ? null
+				: requestContext.getProperty("ghbam.user") instanceof AuthenticatedUser u ? u : null;
+		if (user == null || !(user.hasPermission("pcadsetores") || user.hasPermission("kadm"))) {
+			return Response.status(Response.Status.FORBIDDEN)
+					.entity(Map.of("mensagem", "Sem permissão para definir o setor padrão.")).build();
+		}
+		boolean superusuario = user.hasPermission("ksuperusuario") || user.hasPermission("superusuario");
+		String siglaAlvo = sigla == null ? "" : sigla.trim();
+		if (!superusuario && (user.unidade() == null || !user.unidade().trim().equalsIgnoreCase(siglaAlvo))) {
+			return Response.status(Response.Status.FORBIDDEN)
+					.entity(Map.of("mensagem", "Só é possível definir o setor padrão da sua unidade.")).build();
+		}
+		String setor = corpo == null || corpo.get("setor") == null ? "" : corpo.get("setor").trim();
+		String recusa = setoresService.definirSetorPadrao(siglaAlvo, setor);
+		if (recusa != null) {
+			return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("mensagem", recusa)).build();
+		}
+		return Response.ok(Map.of("sigla", siglaAlvo, "setorPadrao", setor)).build();
 	}
 
 	@DELETE

@@ -70,6 +70,7 @@ public class ConfiguracaoUnidadeDto   implements Serializable {
 	private Boolean monaiHabilitado;
 	private String monaiUrl;
 	private String orthancUrl;
-	
+	private String modoFaturamento;
+
 
 }

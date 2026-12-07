@@ -51,6 +51,7 @@ public class VigilanciaEpidemiologicaController {
     @Inject OcorrenciaSistemaService ocorrenciaSistemaService;
     @Inject NotificacaoSinanService notificacaoSinanService;
     @Inject SecurityPermissionService securityPermissionService;
+    @Inject br.com.iv.util.AcessoIa acessoIa;
     @Context ContainerRequestContext requestContext;
     @org.eclipse.microprofile.config.inject.ConfigProperty(name = "ghbam.vigilancia.laudo-pdf.sugestoes", defaultValue = "false")
     boolean sugestoesLaudoPdf;
@@ -1098,6 +1099,116 @@ public class VigilanciaEpidemiologicaController {
         itens.sort(java.util.Comparator.<Map<String, Object>, Boolean>comparing(i -> !texto(i.get("cientePor")).isBlank())
                 .thenComparing(i -> texto(i.get("dataObito"))));
         return Response.ok(Map.of("dias", DIAS_INVESTIGACAO_OBITO, "itens", itens)).build();
+    }
+
+    /**
+     * Ficha completa de um obito da lista acima (selo do tipo): identificacao, internacao, resumo de
+     * alta, Sumario de Obito integral, classificacao, prazo e ciencia. So leitura; mesmo escopo da lista.
+     */
+    @GET @Path("obitos-investigacao/{bam}")
+    @Transactional
+    public Response obitoInvestigacaoDetalhe(@PathParam("bam") String bam, @QueryParam("unidade") String unidadeInformada) {
+        if (bam == null || !bam.matches("\\d{1,9}")) return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("erro", "BAM invalido.")).build();
+        Map<String, Object> item = detalheObito(bam, unidadeEfetiva(unidadeInformada));
+        if (item == null) return Response.status(Response.Status.NOT_FOUND).entity(Map.of("erro", "Obito nao encontrado nesta unidade.")).build();
+        return Response.ok(item).build();
+    }
+
+    static final String PROMPT_OBITO_SISTEMA = """
+            Voce apoia o nucleo de vigilancia epidemiologica hospitalar no Brasil (SUS) diante de um obito com
+            investigacao obrigatoria (Portaria GM/MS 1.119/2008: materno e mulher em idade fertil; Portaria
+            GM/MS 72/2010: infantil e fetal). Responda em portugues do Brasil, em Markdown curto, com as secoes:
+            1. Visao do caso (2 a 4 linhas; aponte se ha indicio de morte materna presumivel ou nao declarada).
+            2. Para onde enviar (documentos e destinos: D.O., ficha de investigacao cabivel, SIM, SINAN se houver
+               agravo, Comite de Mortalidade Materna/Infantil, vigilancia municipal; diga o prazo).
+            3. Quem avisar (setores e funcoes, internos e externos, em ordem de prioridade).
+            4. Pendencias nos dados (o que falta ou parece inconsistente).
+            Considere tambem outras situacoes: causa externa (D.O. pelo IML e autoridade policial), causa basica
+            mal definida (SVO), agravo de notificacao (SINAN), D.O. sem numero, prazo vencido e sumario ausente.
+            Use so os dados recebidos; quando faltar dado, diga que falta. Nao invente nomes, numeros ou contatos.
+            Termine com: "Apoio a decisao: a posicao final e do medico especialista e da comissao de obito."
+            """;
+
+    /** Visao da IA sobre o obito: para onde enviar e quem avisar. Sem nome, endereco ou telefone. Apoio apenas. */
+    @POST @Path("obitos-investigacao/{bam}/analise-ia")
+    @Transactional
+    public Response obitoInvestigacaoAnaliseIa(@PathParam("bam") String bam, @QueryParam("unidade") String unidadeInformada) {
+        if (bam == null || !bam.matches("\\d{1,9}")) return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("erro", "BAM invalido.")).build();
+        Map<String, Object> d = detalheObito(bam, unidadeEfetiva(unidadeInformada));
+        if (d == null) return Response.status(Response.Status.NOT_FOUND).entity(Map.of("erro", "Obito nao encontrado nesta unidade.")).build();
+        br.com.iv.entity.SumarioObito s = (br.com.iv.entity.SumarioObito) d.get("sumario");
+        boolean ativo = Boolean.TRUE.equals(d.get("temSumario"));
+        StringBuilder t = new StringBuilder();
+        t.append("Tipo de investigacao: ").append(d.get("tipo")).append('\n')
+         .append("Sexo: ").append(d.get("sexo")).append(" | Idade: ").append(d.get("idade")).append(" (anos completos: ").append(d.get("anosCompletos")).append(")\n")
+         .append("Data do obito: ").append(d.get("dataObito")).append(" | Prazo da investigacao: ").append(d.get("prazoInvestigacao")).append('\n')
+         .append("Internacao: ").append(d.get("dataInternacao")).append(" | Setor: ").append(d.get("setor")).append('\n')
+         .append("Resumo de alta: ").append(Boolean.TRUE.equals(d.get("temResumoAlta")) ? "sim" : "nao")
+         .append(" | Causa no resumo: ").append(d.get("causaMorteResumo")).append('\n')
+         .append("Ciencia da vigilancia: ").append(texto(d.get("cientePor")).isBlank() ? "nao" : "sim").append('\n')
+         .append("Sumario de Obito: ").append(ativo ? "sim" : "nao").append('\n');
+        if (ativo && s != null) {
+            t.append("Numero da D.O.: ").append(texto(s.getNumeroDO()).isBlank() ? "nao informado" : "informado").append('\n')
+             .append("Periodo (mulher 10-49): ").append(texto(s.getPeriodoMulher())).append('\n')
+             .append("Causa externa: ").append(texto(s.getCausaExterna())).append('\n')
+             .append("A (terminal): ").append(texto(s.getCausaTerminal())).append(" CID ").append(texto(s.getCidTerminal())).append('\n')
+             .append("B: ").append(texto(s.getCausaIntermediaria1())).append(" CID ").append(texto(s.getCidIntermediaria1())).append('\n')
+             .append("C: ").append(texto(s.getCausaIntermediaria2())).append(" CID ").append(texto(s.getCidIntermediaria2())).append('\n')
+             .append("D (basica): ").append(texto(s.getCausaBasica())).append(" CID ").append(texto(s.getCidBasica())).append('\n')
+             .append("Contribuintes: ").append(texto(s.getCondicoesContribuintes())).append(" CID ").append(texto(s.getCidContribuintes())).append('\n')
+             .append("Agravo de notificacao: ").append(texto(s.getAgravoNotificacao())).append(' ').append(texto(s.getAgravoEspecificar())).append('\n');
+        }
+        String relato = texto(ativo && s != null && !texto(s.getSumarioAdmissao()).isBlank() ? s.getSumarioAdmissao() : d.get("relatoResumo"));
+        if (relato.length() > 2500) relato = relato.substring(0, 2500) + "...";
+        t.append("Relato clinico (pode conter abreviacoes):\n").append(relato);
+        try {
+            var resposta = acessoIa.enviarMensagensComMetadados(List.of(
+                    Map.of("role", "system", "content", PROMPT_OBITO_SISTEMA),
+                    Map.of("role", "user", "content", t.toString())), null, 0.2, 1400);
+            LOG.infof("Analise IA de obito a investigar: bam=%s provedor=%s", bam, resposta.provedor());
+            return Response.ok(Map.of("texto", texto(resposta.conteudo()), "provedor", texto(resposta.provedor()))).build();
+        } catch (Exception e) {
+            LOG.warnf("Falha na analise IA do obito bam=%s: %s", bam, e.getMessage());
+            return Response.status(Response.Status.BAD_GATEWAY).entity(Map.of("erro", "A IA esta indisponivel. Tente novamente.")).build();
+        }
+    }
+
+    private Map<String, Object> detalheObito(String bam, String unidade) {
+        List<?> linhas = em.createNativeQuery("SELECT * FROM (" + SQL_OBITOS_INVESTIGACAO + ") o WHERE o.idbam = CAST(:bam AS integer)")
+                .setParameter("unidade", unidade).setParameter("bam", bam).getResultList();
+        if (linhas.isEmpty()) return null;
+        Object[] c = (Object[]) linhas.get(0);
+        br.com.iv.entity.SumarioObito sumario = null;
+        if (c[19] instanceof Number id) sumario = br.com.iv.entity.SumarioObito.findById(id.intValue());
+        boolean sumarioAtivo = sumario != null && !"CANCELADO".equals(sumario.getStatus());
+        LocalDate dataObito = ObitoInvestigacao.data(texto(c[15]));
+        String tipoSumario = sumarioAtivo ? texto(sumario.getInvestigacaoTipo()) : "";
+        String tipo = !tipoSumario.isBlank() ? tipoSumario
+                : ObitoInvestigacao.classificar(texto(c[5]), texto(c[4]), texto(c[3]), dataObito, sumarioAtivo ? sumario.getPeriodoMulher() : null);
+        Integer anos = ObitoInvestigacao.anosCompletos(texto(c[4]), texto(c[3]), dataObito);
+        List<?> ciencia = em.createNativeQuery("SELECT ciente_por, ciente_em FROM obito_investigacao_ciencia WHERE unidade = :unidade AND bam = :bam")
+                .setParameter("unidade", texto(c[26])).setParameter("bam", bam).getResultList();
+        Object[] k = ciencia.isEmpty() ? null : (Object[]) ciencia.get(0);
+        Map<String, Object> item = new LinkedHashMap<>();
+        String[] nomes = {"bam", "paciente", "prontuario", "dataNascimento", "idade", "sexo", "endereco", "numero", "bairro", "cep",
+                "estado", "municipio", "telefone", null, "dataInternacao", null, "horaObito", "causaMorteResumo", "relatoResumo"};
+        for (int i = 0; i < nomes.length; i++) if (nomes[i] != null) item.put(nomes[i], texto(c[i]));
+        item.put("temResumoAlta", c[13] != null);
+        item.put("setor", texto(c[22]));
+        item.put("medicoAlta", texto(c[23]));
+        item.put("crmMedicoAlta", texto(c[24]));
+        item.put("unidade", texto(c[26]));
+        item.put("dataObito", dataObito == null ? "" : dataObito.toString());
+        item.put("anosCompletos", anos);
+        item.put("tipo", tipo == null ? "" : tipo);
+        item.put("tipoPeloSumario", !tipoSumario.isBlank());
+        item.put("diasInvestigacao", DIAS_INVESTIGACAO_OBITO);
+        item.put("prazoInvestigacao", dataObito == null ? "" : dataObito.plusDays(DIAS_INVESTIGACAO_OBITO).toString());
+        item.put("cientePor", k == null ? "" : texto(k[0]));
+        item.put("cienteEm", k == null ? "" : texto(k[1]));
+        item.put("temSumario", sumarioAtivo);
+        item.put("sumario", sumario);
+        return item;
     }
 
     /** Marca que a vigilancia viu o obito. Idempotente: a primeira ciencia vale. */

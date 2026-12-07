@@ -74,6 +74,18 @@ public class SumarioObitoController {
         return resultado;
     }
 
+    @Inject VigilanciaEpidemiologicaController vigilancia;
+
+    /** Ficha do obito com investigacao obrigatoria para quem usa o Sumario de Obito (mesma da vigilancia, unidade da sessao). */
+    @GET @Path("/investigacao/{bam}") public Response investigacao(@PathParam("bam") String bam) {
+        return vigilancia.obitoInvestigacaoDetalhe(bam, usuario().unidade());
+    }
+
+    /** Visao da IA (apoio): para onde enviar e quem avisar. A posicao final e do medico especialista. */
+    @POST @Path("/investigacao/{bam}/analise-ia") @Transactional public Response investigacaoAnaliseIa(@PathParam("bam") String bam) {
+        return vigilancia.obitoInvestigacaoAnaliseIa(bam, usuario().unidade());
+    }
+
     @GET @Path("/{id}") public SumarioObito buscar(@PathParam("id") Integer id) { AuthenticatedUser user = usuario(); SumarioObito item = SumarioObito.find("id = ?1 and unidade = ?2", id, user.unidade()).firstResult(); if (item == null) throw new NotFoundException(); return item; }
     @POST @Transactional public Response criar(SumarioObitoDto dto) { AuthenticatedUser user = usuario(); exigirNumeroDoLivre(dto.getNumeroDO(), null, user); SumarioObito item = copiar(new SumarioObito(), dto, user); item.persist(); return Response.status(Response.Status.CREATED).entity(item).build(); }
     @PUT @Path("/{id}") @Transactional public SumarioObito atualizar(@PathParam("id") Integer id, SumarioObitoDto dto) {

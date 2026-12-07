@@ -119,6 +119,95 @@ class TissXmlBuilderTest {
         assertFalse(a.equals(b));
     }
 
+    private static TissConta guiaConsulta() {
+        TissConta c = conta();
+        c.setTipoGuia(TissConta.GUIA_CONSULTA);
+        c.setIndicacaoAcidente("9");
+        c.setTipoConsulta("1");
+        c.setRegimeAtendimento("01");
+        return c;
+    }
+
+    private static TissContaItem consulta() {
+        TissContaItem i = procedimento();
+        i.setCodigo("10101012");
+        i.setTabela("22");
+        return i;
+    }
+
+    @Test
+    void guiaConsultaCompletaNaoTemPendencia() {
+        assertTrue(TissXmlBuilder.pendencias(guiaConsulta(), List.of(consulta()), operadora()).isEmpty());
+    }
+
+    @Test
+    void guiaConsultaApontaCamposObrigatoriosDo403() {
+        TissConta c = guiaConsulta();
+        c.setTipoConsulta(null);
+        c.setRegimeAtendimento("99");
+        TissContaItem semValor = consulta();
+        semValor.setValorTotal(BigDecimal.ZERO);
+        List<String> p = TissXmlBuilder.pendencias(c, List.of(semValor), operadora());
+        assertTrue(p.contains("19 - tipo da consulta"));
+        assertTrue(p.contains("28 - regime de atendimento"));
+        assertTrue(p.contains("22 - valor do procedimento"));
+        assertTrue(TissXmlBuilder.pendencias(guiaConsulta(), List.of(consulta(), consulta()), operadora())
+                .contains("a guia de consulta tem exatamente um procedimento"));
+    }
+
+    @Test
+    void montaLoteDeGuiaConsulta() {
+        TissConta c = guiaConsulta();
+        c.setCoberturaEspecial("01");
+        c.setNumeroautorizacao("OP-77");
+        TissXmlBuilder.Resultado r = TissXmlBuilder.montar(operadora(), "3",
+                List.of(new TissXmlBuilder.Guia(c, List.of(consulta()))), LocalDateTime.of(2026, 12, 5, 9, 0, 0));
+        String xml = r.xml();
+        assertTrue(xml.contains("<ans:guiaConsulta><ans:cabecalhoConsulta><ans:registroANS>123456</ans:registroANS>"
+                + "<ans:numeroGuiaPrestador>42</ans:numeroGuiaPrestador></ans:cabecalhoConsulta>"
+                + "<ans:numeroGuiaOperadora>OP-77</ans:numeroGuiaOperadora>"));
+        assertFalse(xml.contains("guiaSP-SADT"));
+        assertTrue(xml.contains("<ans:nomeContratado>Hospital Teste</ans:nomeContratado><ans:CNES>1234567</ans:CNES>"));
+        assertTrue(xml.contains("<ans:indicacaoAcidente>9</ans:indicacaoAcidente><ans:coberturaEspecial>01</ans:coberturaEspecial>"
+                + "<ans:regimeAtendimento>01</ans:regimeAtendimento><ans:dadosAtendimento>"));
+        assertTrue(xml.contains("<ans:dataAtendimento>2026-07-05</ans:dataAtendimento><ans:tipoConsulta>1</ans:tipoConsulta>"));
+        assertTrue(xml.contains("<ans:codigoProcedimento>10101012</ans:codigoProcedimento><ans:valorProcedimento>120.50</ans:valorProcedimento>"));
+        assertEquals(new BigDecimal("120.50"), r.valorTotal());
+        assertTrue(xml.contains("<ans:hash>" + r.hash() + "</ans:hash>"));
+    }
+
+    @Test
+    void identificaPorCnpjENumeracaoPropria() {
+        TissOperadora op = operadora();
+        op.setIdentificacaoPrestador("CNPJ");
+        op.setCnpjPrestador("12.345.678/0001-90");
+        TissConta c = guiaConsulta();
+        c.setNumeroGuiaPrestador("5001");
+        String xml = TissXmlBuilder.montar(op, "1", List.of(new TissXmlBuilder.Guia(c, List.of(consulta()))),
+                LocalDateTime.of(2026, 12, 5, 9, 0, 0)).xml();
+        assertTrue(xml.contains("<ans:identificacaoPrestador><ans:CNPJ>12345678000190</ans:CNPJ>"));
+        assertTrue(xml.contains("<ans:contratadoExecutante><ans:cnpjContratado>12345678000190</ans:cnpjContratado>"));
+        assertTrue(xml.contains("<ans:numeroGuiaPrestador>5001</ans:numeroGuiaPrestador>"));
+        assertFalse(xml.contains("codigoPrestadorNaOperadora"));
+
+        op.setCnpjPrestador("123");
+        assertTrue(TissXmlBuilder.pendencias(c, List.of(consulta()), op).contains("9 - CNPJ do contratado (14 digitos)"));
+    }
+
+    @Test
+    void avisaCarteiraVencidaECarencia() {
+        TissOperadora op = operadora();
+        op.setCarenciaDias(30);
+        br.com.iv.entity.PacienteConvenio cart = new br.com.iv.entity.PacienteConvenio();
+        cart.setValidade("01/12/2026");
+        cart.setDataAdesao("2026-11-20");
+        List<String> a = TissConvenioService.avisosCarteira(cart, op, LocalDate.of(2026, 12, 5));
+        assertEquals(2, a.size());
+        assertTrue(a.get(0).startsWith("Carteira vencida"));
+        assertTrue(a.get(1).contains("carência de 30 dias (termina em 20-12-2026)"));
+        assertTrue(TissConvenioService.avisosCarteira(cart, op, LocalDate.of(2026, 11, 30)).size() == 1);
+    }
+
     @Test
     void regrasAuxiliares() {
         assertEquals("CRM", TissXmlBuilder.sigla("CRM-12345"));

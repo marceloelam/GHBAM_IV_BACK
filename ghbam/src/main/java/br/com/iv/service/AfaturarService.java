@@ -36,6 +36,12 @@ public class AfaturarService implements Serializable {
 	@Inject
 	Event<Afaturar> faturamentoPersistido;
 
+	@Inject
+	ModoFaturamentoService modoFaturamentoService;
+
+	@Inject
+	FaturamentoAuditService faturamentoAuditService;
+
 	@Transactional
 	public List<Afaturar> filtarPorAfaturarPeriodo(String d1, String d2, String unidade) {
 
@@ -168,7 +174,25 @@ public class AfaturarService implements Serializable {
 		// APTO_FATURAMENTO sem nunca ter sido validada - ver
 		// FaturamentoProducaoService.prepararProducaoNova.
 		faturamentoProducaoService.prepararProducaoNova(afaturar, user);
+		// Atendimento de convenio/particular (modo da unidade + escolha da recepcao) nao vai
+		// ao SUS. A linha e gravada mesmo assim - rastreabilidade do que foi feito ao
+		// paciente -, mas como descarte manual: classificacaoManual=true faz a esteira
+		// preservar a decisao, e reverterClassificacaoManual devolve ao SUS pela tela.
+		String pagador = modoFaturamentoService.pagadorDoBam(afaturar.getBam());
+		boolean foraDoSus = !ModoFaturamentoService.SUS.equals(pagador);
+		if (foraDoSus) {
+			afaturar.setInstrumentoRegistro(br.com.iv.enums.InstrumentoRegistro.NAO_FATURAVEL.name());
+			afaturar.setStatus(br.com.iv.enums.ProducaoStatus.NAO_FATURAVEL.name());
+			afaturar.setClassificacaoManual(true);
+			afaturar.setPossuiCritica(false);
+		}
 		afaturar.persist();
+		if (foraDoSus) {
+			faturamentoAuditService.registrar(afaturar.getUnidade(), "DESCARTAR_PRODUCAO", "SUCESSO", "Afaturar",
+					String.valueOf(afaturar.getIdafaturar()), null, "NAO_FATURAVEL",
+					"Atendimento " + (ModoFaturamentoService.PARTICULAR.equals(pagador) ? "particular" : "de convenio") + " - fora do SUS",
+					"automatico: modo de faturamento da unidade/recepcao (BAM " + afaturar.getBam() + ")", user);
+		}
 		faturamentoPersistido.fire(afaturar);
 		return afaturar;
 	}

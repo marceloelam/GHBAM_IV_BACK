@@ -121,6 +121,8 @@ public class ConfiguracaoUnidadeService implements Serializable {
 		configuracaoUnidade.setMonaiHabilitado(Boolean.TRUE.equals(dto.getMonaiHabilitado()));
 		configuracaoUnidade.setMonaiUrl(dto.getMonaiUrl());
 		configuracaoUnidade.setOrthancUrl(dto.getOrthancUrl());
+		// Sem o campo no JSON (tela antiga) mantem o que ja esta gravado; unidade nova nasce SUS.
+		configuracaoUnidade.setModoFaturamento(normalizarModoFaturamento(dto.getModoFaturamento(), configuracaoUnidade.getModoFaturamento()));
 		if (dto.getTokenlaudopacs() != null && !dto.getTokenlaudopacs().isBlank()) {
 			configuracaoUnidade.setTokenlaudopacs(dto.getTokenlaudopacs());
 		}
@@ -159,7 +161,8 @@ public class ConfiguracaoUnidadeService implements Serializable {
 		configuracaoUnidade.setCodigoGestor(dto.getCodigoGestor());
 		configuracaoUnidade.setCnesDoHospital(dto.getCnesDoHospital());
 		configuracaoUnidade.setCnpjDoHospital(dto.getCnpjDoHospital());
-		configuracaoUnidade.setSetorPadrao(dto.getSetorPadrao());
+		// Setor padrão agora é definido em /setores (PUT setores/padrao/{sigla}); a alteração da
+		// unidade mantém o gravado para não sobrescrever com valor desatualizado da tela.
 		configuracaoUnidade.setTipoUnidade(normalizarTipoUnidade(dto.getTipoUnidade()));
 		configuracaoUnidade.setCodIbge(dto.getCodIbge());
 		configuracaoUnidade.setRegistroBPA(dto.getRegistroBPA());
@@ -177,6 +180,8 @@ public class ConfiguracaoUnidadeService implements Serializable {
 		configuracaoUnidade.setMonaiHabilitado(Boolean.TRUE.equals(dto.getMonaiHabilitado()));
 		configuracaoUnidade.setMonaiUrl(dto.getMonaiUrl());
 		configuracaoUnidade.setOrthancUrl(dto.getOrthancUrl());
+		// Sem o campo no JSON (tela antiga) mantem o que ja esta gravado; unidade nova nasce SUS.
+		configuracaoUnidade.setModoFaturamento(normalizarModoFaturamento(dto.getModoFaturamento(), configuracaoUnidade.getModoFaturamento()));
 		if (dto.getTokenlaudopacs() != null && !dto.getTokenlaudopacs().isBlank()) {
 			configuracaoUnidade.setTokenlaudopacs(dto.getTokenlaudopacs());
 		}
@@ -214,5 +219,13 @@ public class ConfiguracaoUnidadeService implements Serializable {
 			return tipo;
 		}
 		return "HOSPITAL";
+	}
+
+	static String normalizarModoFaturamento(String informado, String atual) {
+		String m = informado == null ? "" : informado.trim().toUpperCase();
+		if (m.equals("SUS") || m.equals("CONVENIO") || m.equals("AMBOS")) {
+			return m;
+		}
+		return atual == null || atual.isBlank() ? "SUS" : atual;
 	}
 }

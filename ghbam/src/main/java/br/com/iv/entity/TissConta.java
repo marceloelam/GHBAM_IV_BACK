@@ -93,4 +93,46 @@ public class TissConta extends PanacheEntityBase implements Serializable {
 
     @Column(precision = 14, scale = 2)
     private BigDecimal valorliberado;
+
+    // V281: guia de consulta. Nulo/SPSADT = guia SP/SADT (contas antigas).
+    // Nome da coluna explicito: aqui o Hibernate usa o nome do campo (sem snake_case).
+    @Column(name = "tipo_guia", length = 10)
+    private String tipoGuia;
+
+    @Column(name = "validade_carteira", length = 10)
+    private String validadeCarteira;
+
+    @Column(name = "atendimento_rn")
+    private Boolean atendimentoRn;
+
+    @Column(name = "nome_social", length = 70)
+    private String nomeSocial;
+
+    @Column(name = "indicacao_acidente", length = 1)
+    private String indicacaoAcidente;
+
+    @Column(name = "tipo_consulta", length = 1)
+    private String tipoConsulta;
+
+    @Column(name = "cobertura_especial", length = 2)
+    private String coberturaEspecial;
+
+    @Column(name = "regime_atendimento", length = 2)
+    private String regimeAtendimento;
+
+    @Column(name = "saude_ocupacional", length = 2)
+    private String saudeOcupacional;
+
+    // V282: numeracao propria da operadora e plano do cadastro.
+    @Column(name = "numero_guia_prestador", length = 20)
+    private String numeroGuiaPrestador;
+
+    private Integer idtissplano;
+
+    public static final String GUIA_CONSULTA = "CONSULTA";
+    public static final String GUIA_SPSADT = "SPSADT";
+
+    public boolean isGuiaConsulta() {
+        return GUIA_CONSULTA.equalsIgnoreCase(tipoGuia);
+    }
 }

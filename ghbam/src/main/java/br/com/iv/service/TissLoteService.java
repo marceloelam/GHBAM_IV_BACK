@@ -2,6 +2,7 @@ package br.com.iv.service;
 
 import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -16,7 +17,10 @@ import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
+import br.com.iv.dto.TissGuiaConsultaDto;
+import br.com.iv.entity.PacienteConvenio;
 import br.com.iv.entity.TissConta;
+import br.com.iv.entity.TissPlano;
 import br.com.iv.entity.TissContaItem;
 import br.com.iv.entity.TissGlosa;
 import br.com.iv.entity.TissLote;
@@ -41,6 +45,9 @@ public class TissLoteService {
     @Inject
     TissContaItemRepository itemRepository;
 
+    @Inject
+    TissConvenioService convenioService;
+
     // --- operadoras ---
 
     public List<TissOperadora> listarOperadoras(String unidade) {
@@ -52,9 +59,16 @@ public class TissLoteService {
         String ans = somenteDigitos(dados.getRegistroans());
         if (ans.length() != 6) throw new IllegalArgumentException("Registro ANS deve ter 6 digitos");
         if (vazio(dados.getNome())) throw new IllegalArgumentException("Informe o nome da operadora");
-        if (vazio(dados.getCodigoPrestador())) {
-            throw new IllegalArgumentException("Informe o codigo do prestador na operadora (vem do contrato)");
+        boolean porCnpj = "CNPJ".equalsIgnoreCase(texto(dados.getIdentificacaoPrestador()));
+        if (porCnpj && somenteDigitos(dados.getCnpjPrestador()).length() != 14) {
+            throw new IllegalArgumentException("Identificacao por CNPJ: informe o CNPJ do prestador com 14 digitos");
         }
+        // Com CNPJ, o codigo na operadora pode faltar; a coluna e obrigatoria, entao guarda o CNPJ.
+        if (vazio(dados.getCodigoPrestador())) {
+            if (!porCnpj) throw new IllegalArgumentException("Informe o codigo do prestador na operadora (vem do contrato)");
+            dados.setCodigoPrestador(somenteDigitos(dados.getCnpjPrestador()));
+        }
+        if (dados.getCarenciaDias() < 0) throw new IllegalArgumentException("Carencia nao pode ser negativa");
         TissOperadora op = TissOperadora.find("unidade = ?1 and registroans = ?2", unidade, ans).firstResult();
         if (op == null) {
             op = new TissOperadora();
@@ -70,6 +84,15 @@ public class TissLoteService {
         if (!vazio(dados.getCaraterPadrao())) op.setCaraterPadrao(dados.getCaraterPadrao().trim());
         if (!vazio(dados.getTipoAtendimentoPadrao())) op.setTipoAtendimentoPadrao(dados.getTipoAtendimentoPadrao().trim());
         if (!vazio(dados.getRegimeAtendimentoPadrao())) op.setRegimeAtendimentoPadrao(dados.getRegimeAtendimentoPadrao().trim());
+        op.setIdentificacaoPrestador(porCnpj ? "CNPJ" : "CODIGO");
+        op.setCarenciaDias(dados.getCarenciaDias());
+        if (dados.getProximaGuia() != null && dados.getProximaGuia() < 1) {
+            throw new IllegalArgumentException("Proxima guia deve ser maior que zero");
+        }
+        op.setProximaGuia(dados.getProximaGuia());
+        // Ultimo lote enviado: so sobe (quem migra de outro sistema continua a numeracao);
+        // descer repetiria numero de lote ja enviado.
+        if (dados.getSequencialLote() > op.getSequencialLote()) op.setSequencialLote(dados.getSequencialLote());
         op.setAtivo(dados.isAtivo());
         op.setAtualizadoPor(usuario);
         op.persist();
@@ -83,7 +106,9 @@ public class TissLoteService {
      * pendencia fica fora e volta na lista, para nao derrubar o lote inteiro.
      */
     @Transactional
-    public Map<String, Object> gerarLote(String unidade, String registroans, String d1, String d2, String usuario) {
+    public Map<String, Object> gerarLote(String unidade, String registroans, String d1, String d2, String usuario,
+            String tipoGuia) {
+        boolean consulta = TissConta.GUIA_CONSULTA.equalsIgnoreCase(texto(tipoGuia));
         String ans = somenteDigitos(registroans);
         TissOperadora op = TissOperadora.find("unidade = ?1 and registroans = ?2 and ativo = true", unidade, ans)
                 .firstResult();
@@ -94,6 +119,8 @@ public class TissLoteService {
         List<Map<String, Object>> foraDoLote = new ArrayList<>();
         for (TissConta conta : contaRepository.listarPorPeriodoUnidade(d1, d2, unidade)) {
             if (!ans.equals(somenteDigitos(conta.getRegistroans())) || conta.getIdtisslote() != null) continue;
+            // O padrao nao mistura guia de consulta e SP/SADT no mesmo lote.
+            if (conta.isGuiaConsulta() != consulta) continue;
             List<TissContaItem> itens = itemRepository.listarPorConta(conta.getIdtissconta());
             List<String> pend = TissXmlBuilder.pendencias(conta, itens, op);
             if (pend.isEmpty()) {
@@ -119,6 +146,9 @@ public class TissLoteService {
             r.put("aviso", "Lote limitado a 100 guias pelo padrao TISS; gere outro lote para as demais.");
         }
 
+        // Numeracao propria da operadora: guia que ainda nao tem numero recebe agora.
+        for (TissXmlBuilder.Guia g : guias) atribuirNumeroGuia(op, g.conta());
+
         op.setSequencialLote(op.getSequencialLote() + 1);
         String numero = String.valueOf(op.getSequencialLote());
         TissXmlBuilder.Resultado xml = TissXmlBuilder.montar(op, numero, guias, LocalDateTime.now());
@@ -131,6 +161,7 @@ public class TissLoteService {
         lote.setValorTotal(xml.valorTotal());
         lote.setHash(xml.hash());
         lote.setUsuario(usuario);
+        lote.setTipoGuia(consulta ? TissConta.GUIA_CONSULTA : TissConta.GUIA_SPSADT);
         lote.setXml(xml.xml());
         lote.persist();
         for (TissXmlBuilder.Guia g : guias) {
@@ -138,6 +169,140 @@ public class TissLoteService {
             g.conta().setStatus("ENVIADA_LOTE");
         }
         r.put("lote", lote);
+        return r;
+    }
+
+    // --- guia de consulta (V281) ---
+
+    /**
+     * Cria ou corrige a guia de consulta (conta + um procedimento). Fica VALIDADA quando nao ha
+     * pendencia; senao ABERTA, com a lista do que falta. Guia que ja saiu em lote nao muda.
+     */
+    @Transactional
+    public Map<String, Object> salvarGuiaConsulta(String unidade, TissGuiaConsultaDto d, String usuario,
+            String cnesDaUnidade) {
+        if (d == null) throw new IllegalArgumentException("Dados da guia ausentes");
+        String ans = somenteDigitos(d.getRegistroans());
+        TissOperadora op = TissOperadora.find("unidade = ?1 and registroans = ?2 and ativo = true", unidade, ans)
+                .firstResult();
+        if (op == null) throw new IllegalArgumentException("Escolha uma operadora ativa cadastrada nesta unidade");
+        if (vazio(d.getNomepaciente())) throw new IllegalArgumentException("Informe o paciente (campo 7)");
+        if (TissXmlBuilder.data(d.getDataConsulta()) == null) {
+            throw new IllegalArgumentException("Informe a data da consulta (campo 18)");
+        }
+
+        TissConta conta;
+        TissContaItem item = null;
+        if (d.getIdtissconta() != null && d.getIdtissconta() > 0) {
+            conta = contaRepository.findById((long) d.getIdtissconta());
+            if (conta == null || !unidade.equals(conta.getUnidade()) || !conta.isGuiaConsulta()) {
+                throw new IllegalArgumentException("Guia de consulta nao encontrada nesta unidade");
+            }
+            if (conta.getIdtisslote() != null) {
+                throw new IllegalArgumentException("Guia ja enviada no lote " + conta.getIdtisslote() + "; nao pode mudar");
+            }
+            List<TissContaItem> itens = itemRepository.listarPorConta(conta.getIdtissconta());
+            if (!itens.isEmpty()) item = itens.get(0);
+        } else {
+            conta = new TissConta();
+            conta.setUnidade(unidade);
+            conta.setTipoGuia(TissConta.GUIA_CONSULTA);
+            conta.setTipo("CONSULTA");
+            conta.setOrigem("GUIA_CONSULTA");
+            conta.setCriadoPor(usuario);
+        }
+        String data = TissXmlBuilder.data(d.getDataConsulta()).toString();
+        conta.setBam(d.getBam());
+        conta.setIdpaciente(d.getIdpaciente());
+        conta.setNomepaciente(corta(d.getNomepaciente(), 120));
+        conta.setNomeSocial(corta(d.getNomeSocial(), 70));
+        conta.setOperadora(op.getNome());
+        conta.setRegistroans(ans);
+        conta.setNumerocarteira(corta(d.getNumerocarteira(), 40));
+        conta.setValidadeCarteira(corta(d.getValidadeCarteira(), 10));
+        conta.setAtendimentoRn(Boolean.TRUE.equals(d.getAtendimentoRn()));
+        conta.setNumeroautorizacao(corta(d.getNumeroGuiaOperadora(), 40));
+        conta.setCnesprestador(corta(vazio(d.getCnes()) ? cnesDaUnidade : d.getCnes(), 15));
+        conta.setIndicacaoAcidente(texto(d.getIndicacaoAcidente()));
+        conta.setCoberturaEspecial(texto(d.getCoberturaEspecial()));
+        conta.setRegimeAtendimento(texto(d.getRegimeAtendimento()));
+        conta.setSaudeOcupacional(texto(d.getSaudeOcupacional()));
+        conta.setTipoConsulta(texto(d.getTipoConsulta()));
+        conta.setDataabertura(data);
+        conta.setCompetencia(data.substring(0, 7));
+        conta.setObservacao(corta(d.getObservacao(), 700));
+        conta.setValorTotal(d.getValor());
+        conta.setAtualizadoPor(usuario);
+        conta.setIdtissplano(d.getIdtissplano());
+        conta.setPlano(nomeDoPlano(op, d.getIdtissplano()));
+        if (conta.getIdtissconta() == 0) conta.persist();
+        atribuirNumeroGuia(op, conta);
+
+        if (item == null) {
+            item = new TissContaItem();
+            item.setIdtissconta(conta.getIdtissconta());
+            item.setOrigem("GUIA_CONSULTA");
+        }
+        item.setTipoItem("PROCEDIMENTO");
+        item.setTabela(vazio(d.getTabela()) ? op.getTabelaPadrao() : d.getTabela().trim());
+        item.setCodigo(corta(d.getCodigoProcedimento(), 30));
+        item.setDescricao(corta(vazio(d.getDescricaoProcedimento()) ? "Consulta" : d.getDescricaoProcedimento(), 250));
+        item.setQuantidade(BigDecimal.ONE);
+        item.setValorUnitario(d.getValor());
+        item.setValorTotal(d.getValor());
+        item.setDataExecucao(data);
+        item.setExecutante(corta(d.getExecutante(), 80));
+        item.setConselho(corta((texto(d.getConselho()).toUpperCase() + " " + somenteDigitos(d.getNumeroConselho())).trim(), 20));
+        item.setUfConselho(texto(d.getUfConselho()).toUpperCase());
+        item.setCbo(corta(d.getCbo(), 20));
+        item.setNumeroautorizacao(conta.getNumeroautorizacao());
+        if (item.getIdtisscontaitem() == 0) item.persist();
+
+        conta.setStatus("VALIDADA");
+        List<String> pend = TissXmlBuilder.pendencias(conta, List.of(item), op);
+        if (!pend.isEmpty()) conta.setStatus("ABERTA");
+
+        // Carteirinha fica no paciente para a proxima guia vir preenchida.
+        List<String> avisos = new ArrayList<>();
+        if (d.getIdpaciente() > 0 && !vazio(d.getNumerocarteira())) {
+            PacienteConvenio cart = convenioService.guardarCarteira(d.getIdpaciente(), op, conta.getPlano(),
+                    d.getNumerocarteira(), d.getValidadeCarteira(), null, usuario);
+            avisos.addAll(TissConvenioService.avisosCarteira(cart, op, LocalDate.parse(data)));
+        }
+
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("conta", conta);
+        r.put("item", item);
+        r.put("pendencias", pend);
+        r.put("avisos", avisos);
+        return r;
+    }
+
+    /** Numeracao propria da operadora (campo 2): so para guia que ainda nao tem numero. */
+    void atribuirNumeroGuia(TissOperadora op, TissConta conta) {
+        if (op.getProximaGuia() == null || !vazio(conta.getNumeroGuiaPrestador())) return;
+        conta.setNumeroGuiaPrestador(String.valueOf(op.getProximaGuia()));
+        op.setProximaGuia(op.getProximaGuia() + 1);
+    }
+
+    private static String nomeDoPlano(TissOperadora op, Integer idtissplano) {
+        if (idtissplano == null) return null;
+        TissPlano p = TissPlano.findById(idtissplano);
+        if (p == null || !p.getIdtissoperadora().equals(op.getIdtissoperadora())) {
+            throw new IllegalArgumentException("Plano nao pertence a esta operadora");
+        }
+        return p.getNome();
+    }
+
+    public Map<String, Object> buscarGuiaConsulta(String unidade, int id) {
+        TissConta conta = contaRepository.findById((long) id);
+        if (conta == null || !unidade.equals(conta.getUnidade()) || !conta.isGuiaConsulta()) {
+            throw new IllegalArgumentException("Guia de consulta nao encontrada nesta unidade");
+        }
+        List<TissContaItem> itens = itemRepository.listarPorConta(id);
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("conta", conta);
+        r.put("item", itens.isEmpty() ? null : itens.get(0));
         return r;
     }
 
@@ -175,8 +340,15 @@ public class TissLoteService {
         BigDecimal totalGlosado = BigDecimal.ZERO, totalLiberado = BigDecimal.ZERO;
         Map<Integer, BigDecimal[]> porConta = new LinkedHashMap<>();
         for (LinhaRetorno l : linhas) {
-            Integer id = inteiro(l.numeroGuiaPrestador());
-            TissConta conta = id == null ? null : contaRepository.findById((long) id);
+            // Numeracao propria (V282) primeiro; senao o numero e o id da conta.
+            TissConta conta = vazio(l.numeroGuiaPrestador()) ? null
+                    : TissConta.<TissConta>find("unidade = ?1 and numeroGuiaPrestador = ?2", unidade,
+                            l.numeroGuiaPrestador().trim()).firstResult();
+            if (conta == null) {
+                Integer idConta = inteiro(l.numeroGuiaPrestador());
+                conta = idConta == null ? null : contaRepository.findById((long) idConta);
+            }
+            Integer id = conta == null ? null : conta.getIdtissconta();
             // So mexe em conta desta unidade: o arquivo vem de fora.
             if (conta == null || !unidade.equals(conta.getUnidade())) {
                 ignoradas++;
@@ -311,5 +483,14 @@ public class TissLoteService {
 
     private static boolean vazio(String s) {
         return s == null || s.isBlank();
+    }
+
+    private static String texto(String s) {
+        return s == null ? "" : s.trim();
+    }
+
+    private static String corta(String s, int max) {
+        String t = texto(s);
+        return t.length() <= max ? t : t.substring(0, max);
     }
 }

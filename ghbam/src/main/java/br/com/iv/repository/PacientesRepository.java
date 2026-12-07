@@ -540,9 +540,7 @@ public class PacientesRepository implements PanacheRepository<Pacientes> {
 				+ "WHERE a.avaliado = 0 AND r.eletivo = false "
 				+ "AND " + nascimentoValidoSql + " "
 				+ "AND to_date(a.data, 'YYYY/MM/DD') = CURRENT_DATE "
-				+ "AND r.setor IN (select distinct registro.setor from setoresunidade "
-				+ "inner join registro on registro.setor = setoresunidade.setor "
-				+ "where setoresunidade.triar = true and setoresunidade.siglaunidade = :unidade) "
+				+ "AND r.setor IN (select setor from setoresunidade where triar = true and siglaunidade = :unidade) "
 				+ "AND b.unidade = :unidade "
 				+ "ORDER BY p.idpaciente";
 
@@ -641,7 +639,8 @@ public class PacientesRepository implements PanacheRepository<Pacientes> {
 		String datas = data.format(formatador).toString();
 		datas = datas.replaceAll("-", "/");
 
-		String subConsulta = "(select distinct registro.setor from setoresunidade inner join registro on registro.setor = setoresunidade.setor where setoresunidade.triar = true and setoresunidade.siglaunidade = :unidade)";
+		// Sem JOIN com registro: ele varria a tabela inteira só para repetir os setores da unidade.
+		String subConsulta = "(select setor from setoresunidade where triar = true and siglaunidade = :unidade)";
 
 		String sql = "SELECT DISTINCT p.idpaciente, p.nome, p.idade, p.pacienteespecial, p.mae, p.pai, p.nascimento, a.idavaliacao, a.data, a.avaliado, "
 				+ "b.idbam, b.prioridade, a.hora, r.idregistro, r.eletivo, r.setor, t.idtratamento, t.tratado  FROM pacientes p "

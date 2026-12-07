@@ -59,6 +59,17 @@ public class TissOperadora extends PanacheEntityBase {
     @Column(name = "regime_atendimento_padrao", nullable = false, length = 2)
     private String regimeAtendimentoPadrao = "01";
 
+    /** V282: CODIGO (codigo na operadora) ou CNPJ, no cabecalho e no contratado do XML. */
+    @Column(name = "identificacao_prestador", nullable = false, length = 6)
+    private String identificacaoPrestador = "CODIGO";
+
+    /** V282: proxima guia (campo 2). Nulo = numero da guia e o id da conta. */
+    @Column(name = "proxima_guia")
+    private Integer proximaGuia;
+
+    @Column(name = "carencia_dias", nullable = false)
+    private int carenciaDias;
+
     @Column(name = "sequencial_lote", nullable = false)
     private int sequencialLote;
 

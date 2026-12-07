@@ -18,7 +18,8 @@ public class PreferenciaUsuarioService {
 
     /** Chave -> valores aceitos. Nova preferencia de tela entra aqui. */
     static final Map<String, Set<String>> CHAVES = Map.of(
-            "atmedico.modoFila", Set.of("lista", "cards", "tabela"));
+            "atmedico.modoFila", Set.of("lista", "cards", "tabela"),
+            "tela.zoom", Set.of("90", "100", "110", "125"));
 
     @Inject
     EntityManager em;

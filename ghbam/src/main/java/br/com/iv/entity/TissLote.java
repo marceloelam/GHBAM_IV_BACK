@@ -55,6 +55,10 @@ public class TissLote extends PanacheEntityBase {
     @Column(length = 80)
     private String usuario;
 
+    /** CONSULTA ou SPSADT (V281); nulo = lote antigo, SP/SADT. */
+    @Column(name = "tipo_guia", length = 10)
+    private String tipoGuia;
+
     // Fora da listagem: so sai pelo endpoint de download.
     @JsonIgnore
     @Column(columnDefinition = "text")

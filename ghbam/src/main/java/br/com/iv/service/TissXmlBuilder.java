@@ -22,7 +22,8 @@ import br.com.iv.entity.TissContaItem;
 import br.com.iv.entity.TissOperadora;
 
 /**
- * Monta a mensagem TISS de envio de lote de guias SP/SADT (padrao ANS 4.01.00).
+ * Monta a mensagem TISS de envio de lote de guias SP/SADT ou de consulta (padrao ANS 4.0x; a
+ * versao vem da operadora). Um lote leva um tipo so de guia.
  *
  * Sem banco e sem estado: recebe operadora, contas e itens e devolve o XML e o hash. O hash
  * do epilogo e o MD5 da concatenacao do conteudo de todas as tags anteriores, em ISO-8859-1
@@ -60,12 +61,13 @@ public final class TissXmlBuilder {
 
     /** Pendencias que impedem a guia de entrar no lote; vazio = pode entrar. */
     public static List<String> pendencias(TissConta conta, List<TissContaItem> itens, TissOperadora op) {
+        if (conta.isGuiaConsulta()) return pendenciasConsulta(conta, itens, op);
         List<String> p = new ArrayList<>();
         if (!"VALIDADA".equalsIgnoreCase(conta.getStatus())) p.add("conta nao validada");
         if (vazio(conta.getNumerocarteira())) p.add("carteira do beneficiario");
         if (vazio(conta.getCnesprestador())) p.add("CNES do prestador");
         if (itens == null || itens.isEmpty()) p.add("sem itens");
-        if (op == null || vazio(op.getCodigoPrestador())) p.add("codigo do prestador na operadora");
+        if (!prestadorIdentificado(op)) p.add(porCnpj(op) ? "CNPJ do prestador (14 digitos)" : "codigo do prestador na operadora");
         if (itens != null && itens.stream().noneMatch(i -> despesa(i) == null)) p.add("nenhum procedimento (so despesas)");
         TissContaItem prof = profissional(itens);
         if (prof == null) p.add("profissional com conselho, numero, UF e CBO em algum procedimento");
@@ -77,6 +79,40 @@ public final class TissXmlBuilder {
         }
         return p;
     }
+
+    /**
+     * Guia de consulta: um unico procedimento (a consulta), executor identificado e os campos
+     * obrigatorios do padrao 4.03 (indicacao de acidente, tipo de consulta, regime).
+     */
+    static List<String> pendenciasConsulta(TissConta conta, List<TissContaItem> itens, TissOperadora op) {
+        List<String> p = new ArrayList<>();
+        if (!"VALIDADA".equalsIgnoreCase(conta.getStatus())) p.add("guia nao validada");
+        if (vazio(conta.getNumerocarteira())) p.add("4 - numero do cartao");
+        if (vazio(conta.getCnesprestador())) p.add("11 - CNES");
+        if (!prestadorIdentificado(op)) p.add(porCnpj(op) ? "9 - CNPJ do contratado (14 digitos)" : "9 - codigo do prestador na operadora");
+        if (!INDICACAO_ACIDENTE.contains(texto(conta.getIndicacaoAcidente()))) p.add("17 - indicacao de acidente");
+        if (!TIPO_CONSULTA.contains(texto(conta.getTipoConsulta()))) p.add("19 - tipo da consulta");
+        if (!REGIME.contains(texto(conta.getRegimeAtendimento()))) p.add("28 - regime de atendimento");
+        if (itens == null || itens.size() != 1) {
+            p.add("a guia de consulta tem exatamente um procedimento");
+            return p;
+        }
+        TissContaItem i = itens.get(0);
+        if (vazio(i.getCodigo())) p.add("21 - codigo do procedimento");
+        if (data(i.getDataExecucao()) == null) p.add("18 - data da consulta");
+        if (total(i).signum() <= 0) p.add("22 - valor do procedimento");
+        if (vazio(i.getExecutante())) p.add("12 - nome do executor");
+        if (!CONSELHO.containsKey(sigla(i.getConselho())) || vazio(numeroConselho(i.getConselho()))) {
+            p.add("13/14 - conselho e numero do executor");
+        }
+        if (!UF.containsKey(texto(i.getUfConselho()).toUpperCase())) p.add("15 - UF do conselho");
+        if (vazio(i.getCbo())) p.add("16 - CBO-S");
+        return p;
+    }
+
+    static final List<String> INDICACAO_ACIDENTE = List.of("0", "1", "2", "9");
+    static final List<String> TIPO_CONSULTA = List.of("1", "2", "3", "4");
+    static final List<String> REGIME = List.of("01", "02", "03", "04", "05");
 
     public static Resultado montar(TissOperadora op, String numeroLote, List<Guia> guias, LocalDateTime agora) {
         try {
@@ -105,7 +141,8 @@ public final class TissXmlBuilder {
         fecha();
         abre("origem");
         abre("identificacaoPrestador");
-        el("codigoPrestadorNaOperadora", op.getCodigoPrestador());
+        if (porCnpj(op)) el("CNPJ", digitos(op.getCnpjPrestador()));
+        else el("codigoPrestadorNaOperadora", op.getCodigoPrestador());
         fecha();
         fecha();
         abre("destino");
@@ -139,12 +176,60 @@ public final class TissXmlBuilder {
         return new Resultado(saida.toString(), hash, totalLote);
     }
 
+    /**
+     * guiaConsulta (ctm_consultaGuia). A ordem das tags segue o schema; o nome do beneficiario
+     * nao vai no XML (so na guia impressa), como ja acontece na SP/SADT.
+     */
+    private BigDecimal guiaConsulta(TissOperadora op, Guia g) throws XMLStreamException {
+        TissConta c = g.conta();
+        TissContaItem i = g.itens().get(0);
+        abre("guiaConsulta");
+        abre("cabecalhoConsulta");
+        el("registroANS", op.getRegistroans());
+        el("numeroGuiaPrestador", numeroGuia(c));
+        fecha();
+        if (!vazio(c.getNumeroautorizacao())) el("numeroGuiaOperadora", c.getNumeroautorizacao());
+        abre("dadosBeneficiario");
+        el("numeroCarteira", c.getNumerocarteira());
+        el("atendimentoRN", Boolean.TRUE.equals(c.getAtendimentoRn()) ? "S" : "N");
+        fecha();
+        abre("contratadoExecutante");
+        contratado(op);
+        el("nomeContratado", vazio(op.getNomePrestador()) ? op.getCodigoPrestador() : op.getNomePrestador());
+        el("CNES", c.getCnesprestador());
+        fecha();
+        abre("profissionalExecutante");
+        el("nomeProfissional", i.getExecutante());
+        el("conselhoProfissional", CONSELHO.get(sigla(i.getConselho())));
+        el("numeroConselhoProfissional", numeroConselho(i.getConselho()));
+        el("UF", UF.get(texto(i.getUfConselho()).toUpperCase()));
+        el("CBOS", texto(i.getCbo()));
+        fecha();
+        el("indicacaoAcidente", c.getIndicacaoAcidente());
+        if (!vazio(c.getCoberturaEspecial())) el("coberturaEspecial", c.getCoberturaEspecial());
+        el("regimeAtendimento", c.getRegimeAtendimento());
+        if (!vazio(c.getSaudeOcupacional())) el("saudeOcupacional", c.getSaudeOcupacional());
+        abre("dadosAtendimento");
+        el("dataAtendimento", data(i.getDataExecucao()).format(DATA));
+        el("tipoConsulta", c.getTipoConsulta());
+        abre("procedimento");
+        el("codigoTabela", vazio(i.getTabela()) ? op.getTabelaPadrao() : i.getTabela());
+        el("codigoProcedimento", i.getCodigo());
+        el("valorProcedimento", valor(total(i)));
+        fecha();
+        fecha();
+        if (!vazio(c.getObservacao())) el("observacao", corta(c.getObservacao(), 500));
+        fecha();
+        return total(i);
+    }
+
     private BigDecimal guia(TissOperadora op, Guia g) throws XMLStreamException {
         TissConta c = g.conta();
+        if (c.isGuiaConsulta()) return guiaConsulta(op, g);
         abre("guiaSP-SADT");
         abre("cabecalhoGuia");
         el("registroANS", op.getRegistroans());
-        el("numeroGuiaPrestador", String.valueOf(c.getIdtissconta()));
+        el("numeroGuiaPrestador", numeroGuia(c));
         fecha();
         if (!vazio(c.getNumeroautorizacao())) {
             abre("dadosAutorizacao");
@@ -161,7 +246,7 @@ public final class TissXmlBuilder {
         TissContaItem prof = profissional(g.itens());
         abre("dadosSolicitante");
         abre("contratadoSolicitante");
-        el("codigoPrestadorNaOperadora", op.getCodigoPrestador());
+        contratado(op);
         fecha();
         el("nomeContratadoSolicitante", vazio(op.getNomePrestador()) ? op.getCodigoPrestador() : op.getNomePrestador());
         abre("profissionalSolicitante");
@@ -179,7 +264,7 @@ public final class TissXmlBuilder {
 
         abre("dadosExecutante");
         abre("contratadoExecutante");
-        el("codigoPrestadorNaOperadora", op.getCodigoPrestador());
+        contratado(op);
         fecha();
         el("CNES", c.getCnesprestador());
         fecha();
@@ -275,7 +360,31 @@ public final class TissXmlBuilder {
         conteudo.append(v);
     }
 
+    /** Identificacao do contratado (ct_contratadoDados): codigo na operadora ou CNPJ. */
+    private void contratado(TissOperadora op) throws XMLStreamException {
+        if (porCnpj(op)) el("cnpjContratado", digitos(op.getCnpjPrestador()));
+        else el("codigoPrestadorNaOperadora", op.getCodigoPrestador());
+    }
+
     // --- regras auxiliares (pacote, para teste) ---
+
+    static boolean porCnpj(TissOperadora op) {
+        return op != null && "CNPJ".equalsIgnoreCase(texto(op.getIdentificacaoPrestador()));
+    }
+
+    static boolean prestadorIdentificado(TissOperadora op) {
+        if (op == null) return false;
+        return porCnpj(op) ? digitos(op.getCnpjPrestador()).length() == 14 : !vazio(op.getCodigoPrestador());
+    }
+
+    /** Numero da guia no prestador: o da numeracao propria da operadora, senao o id da conta. */
+    static String numeroGuia(TissConta c) {
+        return vazio(c.getNumeroGuiaPrestador()) ? String.valueOf(c.getIdtissconta()) : c.getNumeroGuiaPrestador().trim();
+    }
+
+    private static String digitos(String s) {
+        return s == null ? "" : s.replaceAll("\\D", "");
+    }
 
     /** Codigo da tabela 25 quando o item e despesa (material, medicamento...); null = procedimento. */
     static String despesa(TissContaItem i) {

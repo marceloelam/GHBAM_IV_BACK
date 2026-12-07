@@ -198,6 +198,84 @@ public class BalancoHidricoCompletoController {
         return Response.ok(payload).build();
     }
 
+    /**
+     * Resumo leve para a lista de pacientes da tela: saldo do dia, último registro,
+     * pendências abertas e plantões fechados. Poucas consultas para todos os BAMs
+     * (sem uma chamada por paciente). Só leitura.
+     */
+    @POST
+    @Path("/resumo-lista")
+    public Response resumoLista(ResumoListaDto dto) {
+        LocalDate data = dto == null ? null : parseData(dto.data);
+        if (dto == null || dto.bams == null || data == null) return badRequest("BAMs e data sao obrigatorios.");
+        List<String> bams = dto.bams.stream()
+            .filter(b -> !isBlank(b))
+            .map(String::trim)
+            .distinct()
+            .limit(400)
+            .toList();
+        Map<String, Map<String, Object>> resumo = new HashMap<>();
+        if (bams.isEmpty()) return Response.ok(resumo).build();
+
+        for (String bam : bams) {
+            Map<String, Object> item = new HashMap<>();
+            item.put("entradasDiaMl", 0d);
+            item.put("saidasDiaMl", 0d);
+            item.put("saldoDiaMl", 0d);
+            item.put("ultimoRegistro", "");
+            item.put("pendenciasAbertas", 0);
+            item.put("plantoesFechados", new java.util.ArrayList<String>());
+            resumo.put(bam, item);
+        }
+
+        String hoje = data.toString();
+        String ontem = data.minusDays(1).toString();
+        List<BalancoHidricoEntrada> entradas = BalancoHidricoEntrada.list(
+            "bam in ?1 AND cast(dataRegistro as date) >= cast(?2 as date) AND cast(dataRegistro as date) <= cast(?3 as date)",
+            bams, ontem, hoje);
+        List<BalancoHidricoSaida> saidas = BalancoHidricoSaida.list(
+            "bam in ?1 AND cast(dataRegistro as date) >= cast(?2 as date) AND cast(dataRegistro as date) <= cast(?3 as date)",
+            bams, ontem, hoje);
+
+        for (BalancoHidricoEntrada e : entradas) {
+            acumularLancamento(resumo.get(e.getBam()), "entradasDiaMl", e.getVolumeMl(), e.getDataRegistro(), e.getHora(), hoje);
+        }
+        for (BalancoHidricoSaida s : saidas) {
+            acumularLancamento(resumo.get(s.getBam()), "saidasDiaMl", s.getVolumeMl(), s.getDataRegistro(), s.getHora(), hoje);
+        }
+        resumo.values().forEach(item ->
+            item.put("saldoDiaMl", asDouble(item.get("entradasDiaMl")) - asDouble(item.get("saidasDiaMl"))));
+
+        List<BalancoHidricoPendencia> pendencias = BalancoHidricoPendencia.list(
+            "bam in ?1 and data = ?2 and (status is null or status not in ('RESOLVIDA', 'CANCELADA'))", bams, data);
+        for (BalancoHidricoPendencia p : pendencias) {
+            Map<String, Object> item = resumo.get(p.bam);
+            if (item != null) item.put("pendenciasAbertas", ((Integer) item.get("pendenciasAbertas")) + 1);
+        }
+
+        List<BalancoHidricoPlantao> plantoes = BalancoHidricoPlantao.list(
+            "bam in ?1 and data = ?2 and (statusFechamento is null or statusFechamento <> 'DESBLOQUEADO')", bams, data);
+        for (BalancoHidricoPlantao p : plantoes) {
+            Map<String, Object> item = resumo.get(p.bam);
+            if (item == null || isBlank(p.turno)) continue;
+            @SuppressWarnings("unchecked")
+            List<String> turnos = (List<String>) item.get("plantoesFechados");
+            if (!turnos.contains(p.turno)) turnos.add(p.turno);
+        }
+        return Response.ok(resumo).build();
+    }
+
+    /** Soma o volume se for do dia pedido e guarda o lançamento mais recente (yyyy-MM-ddTHH:mm). */
+    private void acumularLancamento(Map<String, Object> item, String campo, double volume, String dataRegistro, String hora, String hoje) {
+        if (item == null || isBlank(dataRegistro)) return;
+        String dia = dataRegistro.trim().replace('/', '-');
+        if (dia.length() >= 10) dia = dia.substring(0, 10);
+        if (dia.equals(hoje)) item.put(campo, asDouble(item.get(campo)) + volume);
+        String horaOk = !isBlank(hora) && hora.trim().matches("\\d{2}:\\d{2}.*") ? hora.trim().substring(0, 5) : "00:00";
+        String momento = dia + "T" + horaOk;
+        if (momento.compareTo(String.valueOf(item.get("ultimoRegistro"))) > 0) item.put("ultimoRegistro", momento);
+    }
+
     @POST
     @Path("/auditoria")
     @Transactional
@@ -386,6 +464,11 @@ public class BalancoHidricoCompletoController {
         public String respondidoPor;
         public String resolvidoPor;
         public LocalDateTime resolvidoEm;
+    }
+
+    public static class ResumoListaDto {
+        public List<String> bams;
+        public String data;
     }
 
     public static class DesbloqueioDto {

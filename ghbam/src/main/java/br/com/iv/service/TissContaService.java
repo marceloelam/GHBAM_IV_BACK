@@ -242,7 +242,8 @@ public class TissContaService implements Serializable {
         List<TissConta> contas = tissContaRepository.listarPorPeriodoUnidade(dataInicial, dataFinal, unidade);
         int atualizadas = 0;
         for (TissConta conta : contas) {
-            if (!"ABERTA".equalsIgnoreCase(conta.getStatus())) {
+            // Guia de consulta tem tela propria (V281): o padrao em massa da SP/SADT nao a altera.
+            if (!"ABERTA".equalsIgnoreCase(conta.getStatus()) || conta.isGuiaConsulta()) {
                 continue;
             }
             boolean alterou = false;
@@ -275,7 +276,7 @@ public class TissContaService implements Serializable {
         List<Map<String, Object>> pendencias = new ArrayList<>();
         int validadas = 0;
         for (TissConta conta : contas) {
-            if (!"ABERTA".equalsIgnoreCase(conta.getStatus())) {
+            if (!"ABERTA".equalsIgnoreCase(conta.getStatus()) || conta.isGuiaConsulta()) {
                 continue;
             }
             List<String> erros = pendenciasDaConta(conta);
@@ -520,6 +521,11 @@ public class TissContaService implements Serializable {
             return;
         }
         dto.setCnesprestador(cnesEfetivo(dto.getCnesprestador(), unidade));
+    }
+
+    /** CNES cadastrado na configuracao da unidade (vazio se nao houver). */
+    public String cnesDaUnidade(String unidade) {
+        return cnesEfetivo(null, unidade);
     }
 
     private String cnesEfetivo(String informado, String unidade) {

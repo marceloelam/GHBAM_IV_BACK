@@ -5,13 +5,18 @@ import java.util.Map;
 
 import br.com.iv.dto.TissContaDto;
 import br.com.iv.dto.TissContaItemDto;
+import br.com.iv.dto.TissGuiaConsultaDto;
+import br.com.iv.entity.PacienteConvenio;
 import br.com.iv.entity.TissConta;
 import br.com.iv.entity.TissContaItem;
 import br.com.iv.entity.TissLote;
 import br.com.iv.entity.TissOperadora;
+import br.com.iv.entity.TissOperadoraProfissional;
+import br.com.iv.entity.TissPlano;
 import br.com.iv.security.AuthenticatedUser;
 import br.com.iv.security.SecurityPermissionService;
 import br.com.iv.service.TissContaService;
+import br.com.iv.service.TissConvenioService;
 import br.com.iv.service.TissLoteService;
 import br.com.iv.service.TissXmlBuilder;
 import jakarta.inject.Inject;
@@ -46,7 +51,13 @@ public class TissContaController {
     TissLoteService loteService;
 
     @Inject
+    TissConvenioService convenioService;
+
+    @Inject
     SecurityPermissionService security;
+
+    @Inject
+    br.com.iv.service.ModoFaturamentoService modoFaturamentoService;
 
     @Context
     ContainerRequestContext request;
@@ -65,6 +76,21 @@ public class TissContaController {
         String s = security.unidadeDaSessao(request);
         String unidade = normalizar(s == null || s.isBlank() ? u.unidade() : s);
         if (unidade.isEmpty()) throw new ForbiddenException("Unidade da sessao nao identificada.");
+        return unidade;
+    }
+
+    /**
+     * Unidade da sessao que fatura convenio (cadastro da unidade: modo CONVENIO ou AMBOS).
+     * Unidade SUS nao cria guia, convenio nem lote: o bloqueio nao fica so no menu.
+     */
+    private String unidadeComConvenio() {
+        String unidade = unidadeSessao();
+        if (br.com.iv.service.ModoFaturamentoService.SUS.equals(modoFaturamentoService.modoDaUnidade(unidade))) {
+            throw new ForbiddenException(Response.status(Response.Status.FORBIDDEN).type(MediaType.TEXT_PLAIN)
+                    .entity("A unidade " + unidade + " está cadastrada como 100% SUS. Para usar convenio, o administrador"
+                            + " muda o Modo de faturamento no cadastro da unidade.")
+                    .build());
+        }
         return unidade;
     }
 
@@ -210,6 +236,44 @@ public class TissContaController {
         }
     }
 
+    /** Modo de faturamento da unidade da sessao (SUS, CONVENIO ou AMBOS), para a tela esconder o que nao vale. */
+    @GET
+    @Path("/modo-unidade")
+    public Map<String, String> modoUnidade() {
+        String unidade = unidadeSessao();
+        return Map.of("unidade", unidade, "modo", modoFaturamentoService.modoDaUnidade(unidade));
+    }
+
+    // --- guia de consulta (V281) ---
+
+    @GET
+    @Path("/consulta/cnes")
+    public Map<String, String> cnesDaUnidade() {
+        return Map.of("cnes", tissContaService.cnesDaUnidade(unidadeSessao()));
+    }
+
+    @GET
+    @Path("/consulta/{id}")
+    public Response buscarGuiaConsulta(@PathParam("id") int id) {
+        try {
+            return Response.ok(loteService.buscarGuiaConsulta(unidadeSessao(), id)).build();
+        } catch (IllegalArgumentException e) {
+            return erro(e);
+        }
+    }
+
+    @POST
+    @Path("/consulta")
+    public Response salvarGuiaConsulta(TissGuiaConsultaDto dto) {
+        try {
+            String unidade = unidadeComConvenio();
+            return Response.ok(loteService.salvarGuiaConsulta(unidade, dto, usuario().matricula(),
+                    tissContaService.cnesDaUnidade(unidade))).build();
+        } catch (IllegalArgumentException e) {
+            return erro(e);
+        }
+    }
+
     // --- operadoras da unidade ---
 
     @GET
@@ -222,7 +286,66 @@ public class TissContaController {
     @Path("/operadoras")
     public Response salvarOperadora(TissOperadora dados) {
         try {
-            return Response.ok(loteService.salvarOperadora(unidadeSessao(), dados, usuario().matricula())).build();
+            return Response.ok(loteService.salvarOperadora(unidadeComConvenio(), dados, usuario().matricula())).build();
+        } catch (IllegalArgumentException e) {
+            return erro(e);
+        }
+    }
+
+    // --- planos, credenciados e carteirinha (V282) ---
+
+    @GET
+    @Path("/operadoras/{id}/planos")
+    public Response planos(@PathParam("id") int id) {
+        try {
+            return Response.ok(convenioService.planos(unidadeSessao(), id)).build();
+        } catch (IllegalArgumentException e) {
+            return erro(e);
+        }
+    }
+
+    @POST
+    @Path("/operadoras/{id}/planos")
+    public Response salvarPlano(@PathParam("id") int id, TissPlano dados) {
+        try {
+            return Response.ok(convenioService.salvarPlano(unidadeComConvenio(), id, dados)).build();
+        } catch (IllegalArgumentException e) {
+            return erro(e);
+        }
+    }
+
+    @GET
+    @Path("/operadoras/{id}/profissionais")
+    public Response profissionais(@PathParam("id") int id) {
+        try {
+            return Response.ok(convenioService.profissionais(unidadeSessao(), id)).build();
+        } catch (IllegalArgumentException e) {
+            return erro(e);
+        }
+    }
+
+    @POST
+    @Path("/operadoras/{id}/profissionais")
+    public Response salvarProfissional(@PathParam("id") int id, TissOperadoraProfissional dados) {
+        try {
+            return Response.ok(convenioService.salvarProfissional(unidadeComConvenio(), id, dados)).build();
+        } catch (IllegalArgumentException e) {
+            return erro(e);
+        }
+    }
+
+    @GET
+    @Path("/carteiras/paciente/{idpaciente}")
+    public List<PacienteConvenio> carteiras(@PathParam("idpaciente") int idpaciente) {
+        usuario();
+        return convenioService.carteiras(idpaciente);
+    }
+
+    @POST
+    @Path("/carteiras")
+    public Response salvarCarteira(PacienteConvenio dados) {
+        try {
+            return Response.ok(convenioService.salvarCarteira(unidadeComConvenio(), dados, usuario().matricula())).build();
         } catch (IllegalArgumentException e) {
             return erro(e);
         }
@@ -233,10 +356,10 @@ public class TissContaController {
     @POST
     @Path("/lotes/gerar")
     public Response gerarLote(@QueryParam("registroans") String registroans, @QueryParam("data1") String d1,
-            @QueryParam("data2") String d2) {
+            @QueryParam("data2") String d2, @QueryParam("tipoGuia") String tipoGuia) {
         try {
-            return Response.ok(loteService.gerarLote(unidadeSessao(), registroans, d1, d2, usuario().matricula()))
-                    .build();
+            return Response.ok(loteService.gerarLote(unidadeComConvenio(), registroans, d1, d2, usuario().matricula(),
+                    tipoGuia)).build();
         } catch (IllegalArgumentException e) {
             return erro(e);
         }

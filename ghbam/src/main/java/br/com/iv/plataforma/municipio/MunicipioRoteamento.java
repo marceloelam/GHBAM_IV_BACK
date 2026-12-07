@@ -328,6 +328,9 @@ public class MunicipioRoteamento {
         }
         ClassLoader cl = Thread.currentThread().getContextClassLoader();
         for (String cod : r.municipios()) {
+            if (!r.ehPadrao(cod) && !r.bancoExiste(cod)) {
+                continue;
+            }
             Thread t = new Thread(() -> {
                 Thread.currentThread().setContextClassLoader(cl);
                 try {
@@ -681,6 +684,39 @@ public class MunicipioRoteamento {
         }
     }
 
+    /** Municipios ja avisados como sem banco (evita repetir o aviso a cada execucao de job). */
+    private final java.util.Set<String> semBancoAvisado = ConcurrentHashMap.newKeySet();
+
+    /**
+     * O banco configurado do municipio existe no servidor? Configurado mas apagado (ex.: ensaio
+     * desfeito) faz o job pular o municipio com um unico aviso, em vez de stack trace a cada ciclo.
+     * Sem como conferir (principal fora do ar), considera que existe.
+     */
+    boolean bancoExiste(String codibge) {
+        String nome = nomeBanco(codibge);
+        if (nome == null || padraoDs == null) {
+            return true;
+        }
+        try (java.sql.Connection c = padraoDs.getConnection();
+                java.sql.PreparedStatement ps = c.prepareStatement("SELECT 1 FROM pg_database WHERE datname = ?")) {
+            ps.setString(1, nome);
+            try (java.sql.ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    semBancoAvisado.remove(codibge);
+                    return true;
+                }
+            }
+        } catch (java.sql.SQLException | RuntimeException e) {
+            return true;
+        }
+        if (semBancoAvisado.add(codibge)) {
+            LOG.warn("[MUNICIPIO] banco " + nome + " do municipio " + codibge
+                    + " nao existe no servidor - jobs pulam este municipio ate o banco ser criado "
+                    + "(ou remova-o de ghbam.municipios.bancos)");
+        }
+        return false;
+    }
+
     /** Municipios (codigo IBGE) da plataforma: o padrao e os com banco proprio. */
     public java.util.List<String> municipios() {
         java.util.List<String> out = new java.util.ArrayList<>();
@@ -906,21 +942,66 @@ public class MunicipioRoteamento {
         }
     }
 
-    /** Mesmas migrations do banco da aplicacao (linha V2), aplicadas ao abrir o pool. */
+    /**
+     * Mesmas migrations do banco da aplicacao (linha V2), aplicadas ao abrir o pool.
+     * Copia a configuracao do Flyway do Quarkus (leitor de recursos do build, out-of-order, tabela,
+     * baseline) e so troca o banco. Falha nao impede abrir o pool: registra e segue, como o job.
+     */
     private static void migrar(Config c, AgroalDataSource ds, String codibge) {
         if (!c.getOptionalValue("quarkus.flyway.migrate-at-start", Boolean.class).orElse(true)) {
             return;
         }
-        Flyway.configure()
-                .dataSource(ds)
-                .locations(c.getOptionalValue("quarkus.flyway.locations", String.class).orElse("db/migration-v2")
-                        .split(","))
-                .table(c.getOptionalValue("quarkus.flyway.table", String.class).orElse("ghbam_schema_history_v2"))
-                .baselineOnMigrate(true)
-                .baselineVersion(c.getOptionalValue("quarkus.flyway.baseline-version", String.class).orElse("68"))
-                .load()
-                .migrate();
-        LOG.info("[MUNICIPIO] migrations conferidas no municipio " + codibge);
+        try {
+            io.quarkus.arc.InstanceHandle<Flyway> base = Arc.container().instance(Flyway.class);
+            org.flywaydb.core.api.configuration.FluentConfiguration cfg = base.isAvailable()
+                    ? Flyway.configure().configuration(base.get().getConfiguration())
+                    : Flyway.configure()
+                            .locations(c.getOptionalValue("quarkus.flyway.locations", String.class)
+                                    .orElse("db/migration-v2").split(","))
+                            .table(c.getOptionalValue("quarkus.flyway.table", String.class)
+                                    .orElse("ghbam_schema_history_v2"))
+                            .baselineOnMigrate(true)
+                            .baselineVersion(c.getOptionalValue("quarkus.flyway.baseline-version", String.class)
+                                    .orElse("68"))
+                            .outOfOrder(c.getOptionalValue("quarkus.flyway.out-of-order", Boolean.class)
+                                    .orElse(true));
+            int aplicadas = cfg.dataSource(ds).load().migrate().migrationsExecuted;
+            LOG.info("[MUNICIPIO] migrations conferidas no municipio " + codibge
+                    + (aplicadas > 0 ? " (" + aplicadas + " aplicadas)" : " (em dia)"));
+        } catch (RuntimeException e) {
+            LOG.error("[MUNICIPIO] migrations FALHARAM no municipio " + codibge + ": " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Ao subir, abre o pool de cada municipio com banco proprio para aplicar as migrations novas
+     * ja na subida, e nao so quando um job ou requisicao chegar la. Em thread propria: nao atrasa o boot.
+     */
+    void migrarMunicipiosAoSubir(@jakarta.enterprise.event.Observes io.quarkus.runtime.StartupEvent ev) {
+        if (!ativa() || !ajustes().migrar()) {
+            return;
+        }
+        ClassLoader cl = Thread.currentThread().getContextClassLoader();
+        Thread t = new Thread(() -> {
+            Thread.currentThread().setContextClassLoader(cl);
+            for (String cod : ajustes().bancos().keySet()) {
+                try {
+                    if (bancoExiste(cod)) {
+                        dataSource(cod);
+                    }
+                } catch (RuntimeException e) {
+                    LOG.warn("[MUNICIPIO] nao abriu o banco do municipio " + cod + " na subida: " + e.getMessage());
+                }
+            }
+            // depois das migrations: o que foi criado direto no principal (sem migration)
+            try {
+                Arc.container().instance(MunicipioEstruturaSync.class).get().sincronizarTodos();
+            } catch (RuntimeException e) {
+                LOG.warn("[MUNICIPIO] sincronizacao de estrutura na subida falhou: " + e.getMessage());
+            }
+        }, "municipio-migrations");
+        t.setDaemon(true);
+        t.start();
     }
 
     @PreDestroy
