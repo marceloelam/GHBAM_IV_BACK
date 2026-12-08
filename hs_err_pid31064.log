@@ -1,0 +1,264 @@
+#
+# There is insufficient memory for the Java Runtime Environment to continue.
+# Native memory allocation (mmap) failed to map 104857600 bytes. Error detail: G1 virtual space
+# Possible reasons:
+#   The system is out of physical RAM or swap space
+#   This process is running with CompressedOops enabled, and the Java Heap may be blocking the growth of the native heap
+# Possible solutions:
+#   Reduce memory load on the system
+#   Increase physical memory or swap space
+#   Check if swap backing store is full
+#   Decrease Java heap size (-Xmx/-Xms)
+#   Decrease number of Java threads
+#   Decrease Java thread stack sizes (-Xss)
+#   Set larger code cache with -XX:ReservedCodeCacheSize=
+#   JVM is running with Unscaled Compressed Oops mode in which the Java heap is
+#     placed in the first 4GB address space. The Java Heap base address is the
+#     maximum limit for the native heap growth. Please use -XX:HeapBaseMinAddress
+#     to set the Java Heap base and to place the Java Heap above 4GB virtual address.
+# This output file may be truncated or incomplete.
+#
+#  Out of Memory Error (os_windows.cpp:3573), pid=31064, tid=43872
+#
+# JRE version:  (25.0.4.1+1) (build )
+# Java VM: OpenJDK 64-Bit Server VM (25.0.4.1+1-LTS, mixed mode, sharing, tiered, compressed oops, compressed class ptrs, g1 gc, windows-amd64)
+# No core dump will be written. Minidumps are not enabled by default on client versions of Windows
+#
+
+---------------  S U M M A R Y ------------
+
+Command Line: -DwatchParentProcess=false -Xmx100M -XX:+UseG1GC -XX:+UseStringDeduplication -Xlog:disable com.redhat.qute.ls.QuteServerLauncher
+
+Host: Intel(R) Core(TM) i3-10100F CPU @ 3.60GHz, 8 cores, 39G,  Windows 11 , 64 bit Build 26100 (10.0.26100.9974)
+Time: Mon Dec  7 21:26:36 2026 Hora oficial do Brasil elapsed time: 0.682060 seconds (0d 0h 0m 0s)
+
+---------------  T H R E A D  ---------------
+
+Current thread (0x000002268799e2b0):  JavaThread "Unknown thread" [_thread_in_vm, id=43872, stack(0x00000031a8200000,0x00000031a8300000) (1024K)]
+
+Stack: [0x00000031a8200000,0x00000031a8300000]
+Native frames: (J=compiled Java code, j=interpreted, Vv=VM code, C=native code)
+V  [jvm.dll+0x7aba79]  (no source info available)
+V  [jvm.dll+0x775a3d]  (no source info available)
+V  [jvm.dll+0x9fb9ed]  (no source info available)
+V  [jvm.dll+0x9fdfe1]  (no source info available)
+V  [jvm.dll+0x9fe6f3]  (no source info available)
+V  [jvm.dll+0x2fdb36]  (no source info available)
+V  [jvm.dll+0x7a7c75]  (no source info available)
+V  [jvm.dll+0x79b007]  (no source info available)
+V  [jvm.dll+0x3f6848]  (no source info available)
+V  [jvm.dll+0x3fe7b6]  (no source info available)
+V  [jvm.dll+0x3eaf1e]  (no source info available)
+V  [jvm.dll+0x3eb1d8]  (no source info available)
+V  [jvm.dll+0x3c2025]  (no source info available)
+V  [jvm.dll+0x3c2cae]  (no source info available)
+V  [jvm.dll+0x9c2614]  (no source info available)
+V  [jvm.dll+0x45b4c2]  (no source info available)
+V  [jvm.dll+0x9a6442]  (no source info available)
+V  [jvm.dll+0x4fc461]  (no source info available)
+V  [jvm.dll+0x4fdd51]  (no source info available)
+C  [jli.dll+0x5406]  (no source info available)
+C  [ucrtbase.dll+0x2cd30]  (no source info available)
+C  [KERNEL32.DLL+0x2dda7]  (no source info available)
+C  [ntdll.dll+0xc9c5c]  (no source info available)
+
+Lock stack of current Java thread (top to bottom):
+
+
+---------------  P R O C E S S  ---------------
+
+Threads class SMR info:
+_java_thread_list=0x00007fff3b0a7008, length=0, elements={
+}
+
+Java Threads: ( => current thread )
+Total: 0
+
+Other Threads:
+  0x0000022689cfaf00 WorkerThread "GC Thread#0"                     [id=38576, stack(0x00000031a8300000,0x00000031a8400000) (1024K)]
+  0x0000022689cfd290 ConcurrentGCThread "G1 Main Marker"            [id=45020, stack(0x00000031a8400000,0x00000031a8500000) (1024K)]
+  0x0000022689cfde30 WorkerThread "G1 Conc#0"                       [id=42092, stack(0x00000031a8500000,0x00000031a8600000) (1024K)]
+
+[error occurred during error reporting (printing all threads), id 0xc0000005, EXCEPTION_ACCESS_VIOLATION (0xc0000005) at pc=0x00007fff3a6c6f2a]
+VM state: not at safepoint (not fully initialized)
+
+VM Mutex/Monitor currently owned by a thread:  ([mutex/lock_event])
+[0x00007fff3b12f8d8] Heap_lock - owner thread: 0x000002268799e2b0
+
+Heap address: 0x00000000f9c00000, size: 100 MB, Compressed Oops mode: 32-bit
+
+CDS archive(s) mapped at: [0x0000000000000000-0x0000000000000000-0x0000000000000000), size 0, SharedBaseAddress: 0x0000000800000000, ArchiveRelocationMode: 1.
+UseCompressedClassPointers 1, UseCompactObjectHeaders 0
+Narrow klass pointer bits 32, Max shift 3
+Narrow klass base: 0xffffffffffffffff, Narrow klass shift: -1
+Encoding Range: [0xffffffffffffffff - 0x000000007fffffff), (2147483648 bytes)
+Klass Range:    [0x0000000000000000 - 0x0000000000000000), (0 bytes)
+Klass ID Range:  [4294967295 - 0) (1)
+No protection zone.
+
+GC Precious Log:
+ CardTable entry size: 512
+ Card Set container configuration: InlinePtr #cards 5 size 8 Array Of Cards #cards 10 size 36 Howl #buckets 4 coarsen threshold 1843 Howl Bitmap #cards 512 size 80 coarsen threshold 460 Card regions per heap region 1 cards per card region 2048
+
+Heap:
+ garbage-first heap   total reserved 102400K, committed 0K, used 0K [0x00000000f9c00000, 0x0000000100000000)
+  region size 1024K, 0 young (0K), 0 survivors (0K)
+
+Heap Regions: E=young(eden), S=young(survivor), O=old, HS=humongous(starts), HC=humongous(continues), CS=collection set, F=free, TAMS=top-at-mark-start, PB=parsable bottom
+
+Card table byte_map: [0x0000022689c20000,0x0000022689c60000] _byte_map_base: 0x0000022689452000
+
+Marking Bits: (CMBitMap*) 0x0000022689cfb690
+ Bits: [0x000002269c4b0000, 0x000002269c640000)
+
+GC Heap Usage History (0 events):
+No events
+
+Metaspace Usage History (0 events):
+No events
+
+Dll operation events (2 events):
+Event: 0.015 Attempting to load shared library c:\Users\marce\.vscode\extensions\redhat.java-1.58.0-win32-x64\jre\25.0.4.1-win32-x86_64\bin\java.dll
+Event: 0.037 Loaded shared library c:\Users\marce\.vscode\extensions\redhat.java-1.58.0-win32-x64\jre\25.0.4.1-win32-x86_64\bin\java.dll
+
+Deoptimization events (0 events):
+No events
+
+Classes loaded (0 events):
+No events
+
+Classes unloaded (0 events):
+No events
+
+Classes redefined (0 events):
+No events
+
+Internal exceptions (0 events):
+No events
+
+VM Operations (0 events):
+No events
+
+Memory protections (0 events):
+No events
+
+Nmethod flushes (0 events):
+No events
+
+Events (0 events):
+No events
+
+
+Dynamic libraries:
+0x00007ff6507e0000 - 0x00007ff6507ee000 	c:\Users\marce\.vscode\extensions\redhat.java-1.58.0-win32-x64\jre\25.0.4.1-win32-x86_64\bin\java.exe
+0x00007fffe0090000 - 0x00007fffe02fc000 	C:\WINDOWS\SYSTEM32\ntdll.dll
+0x00007fffdfaa0000 - 0x00007fffdfb6b000 	C:\WINDOWS\System32\KERNEL32.DLL
+0x00007fffdd5e0000 - 0x00007fffdd9e9000 	C:\WINDOWS\System32\KERNELBASE.dll
+0x00007fffdd3c0000 - 0x00007fffdd50c000 	C:\WINDOWS\System32\ucrtbase.dll
+0x00007fffa8100000 - 0x00007fffa8116000 	c:\Users\marce\.vscode\extensions\redhat.java-1.58.0-win32-x64\jre\25.0.4.1-win32-x86_64\bin\jli.dll
+0x00007fffdf650000 - 0x00007fffdf82e000 	C:\WINDOWS\System32\USER32.dll
+0x00007fffddbd0000 - 0x00007fffddbf7000 	C:\WINDOWS\System32\win32u.dll
+0x00007fffdde00000 - 0x00007fffdde2b000 	C:\WINDOWS\System32\GDI32.dll
+0x00007fffddaa0000 - 0x00007fffddbc9000 	C:\WINDOWS\System32\gdi32full.dll
+0x00007fffa7d40000 - 0x00007fffa7d5e000 	c:\Users\marce\.vscode\extensions\redhat.java-1.58.0-win32-x64\jre\25.0.4.1-win32-x86_64\bin\VCRUNTIME140.dll
+0x00007fffdd9f0000 - 0x00007fffdda93000 	C:\WINDOWS\System32\msvcp_win.dll
+0x00007fffc6740000 - 0x00007fffc69d1000 	C:\WINDOWS\WinSxS\amd64_microsoft.windows.common-controls_6595b64144ccf1df_6.0.26100.9818_none_3e071914e3359bdd\COMCTL32.dll
+0x00007fffdde30000 - 0x00007fffdded9000 	C:\WINDOWS\System32\msvcrt.dll
+0x00007fffdfea0000 - 0x00007fffdfed1000 	C:\WINDOWS\System32\IMM32.DLL
+0x00007fffa8240000 - 0x00007fffa824c000 	c:\Users\marce\.vscode\extensions\redhat.java-1.58.0-win32-x64\jre\25.0.4.1-win32-x86_64\bin\vcruntime140_1.dll
+0x00007fff7a340000 - 0x00007fff7a3cd000 	c:\Users\marce\.vscode\extensions\redhat.java-1.58.0-win32-x64\jre\25.0.4.1-win32-x86_64\bin\msvcp140.dll
+0x00007fff3a2f0000 - 0x00007fff3b221000 	c:\Users\marce\.vscode\extensions\redhat.java-1.58.0-win32-x64\jre\25.0.4.1-win32-x86_64\bin\server\jvm.dll
+0x00007fffdfd30000 - 0x00007fffdfdec000 	C:\WINDOWS\System32\ADVAPI32.dll
+0x00007fffddd50000 - 0x00007fffdddf8000 	C:\WINDOWS\System32\sechost.dll
+0x00007fffdff30000 - 0x00007fffe0048000 	C:\WINDOWS\System32\RPCRT4.dll
+0x00007fffdfe00000 - 0x00007fffdfe80000 	C:\WINDOWS\System32\WS2_32.dll
+0x00007fffdcec0000 - 0x00007fffdcf1e000 	C:\WINDOWS\SYSTEM32\POWRPROF.dll
+0x00007fffd1d60000 - 0x00007fffd1d96000 	C:\WINDOWS\SYSTEM32\WINMM.dll
+0x00007fffd4370000 - 0x00007fffd437b000 	C:\WINDOWS\SYSTEM32\VERSION.dll
+0x00007fffdcea0000 - 0x00007fffdceb5000 	C:\WINDOWS\SYSTEM32\UMPDC.dll
+0x00007fffdbe90000 - 0x00007fffdbeab000 	C:\WINDOWS\SYSTEM32\kernel.appcore.dll
+0x00007fffa7d30000 - 0x00007fffa7d3a000 	c:\Users\marce\.vscode\extensions\redhat.java-1.58.0-win32-x64\jre\25.0.4.1-win32-x86_64\bin\jimage.dll
+0x00007fffc1ef0000 - 0x00007fffc213c000 	C:\WINDOWS\SYSTEM32\DBGHELP.DLL
+0x00007fffdf150000 - 0x00007fffdf4f5000 	C:\WINDOWS\System32\combase.dll
+0x00007fffdf9c0000 - 0x00007fffdfa9a000 	C:\WINDOWS\System32\OLEAUT32.dll
+0x00007fffc0d60000 - 0x00007fffc0d9b000 	C:\WINDOWS\SYSTEM32\dbgcore.DLL
+0x00007fffddc00000 - 0x00007fffddcac000 	C:\WINDOWS\System32\bcryptPrimitives.dll
+0x00007fffa4d60000 - 0x00007fffa4d7e000 	c:\Users\marce\.vscode\extensions\redhat.java-1.58.0-win32-x64\jre\25.0.4.1-win32-x86_64\bin\java.dll
+0x00007fffde660000 - 0x00007fffde7f9000 	C:\WINDOWS\System32\ole32.dll
+0x00007fffde970000 - 0x00007fffdf120000 	C:\WINDOWS\System32\SHELL32.dll
+
+JVMTI agents: none
+
+dbghelp: loaded successfully - version: 4.0.5 - missing functions: none
+symbol engine: initialized successfully - sym options: 0x614 - pdb path: .;c:\Users\marce\.vscode\extensions\redhat.java-1.58.0-win32-x64\jre\25.0.4.1-win32-x86_64\bin;C:\WINDOWS\SYSTEM32;C:\WINDOWS\WinSxS\amd64_microsoft.windows.common-controls_6595b64144ccf1df_6.0.26100.9818_none_3e071914e3359bdd;c:\Users\marce\.vscode\extensions\redhat.java-1.58.0-win32-x64\jre\25.0.4.1-win32-x86_64\bin\server
+
+VM Arguments:
+jvm_args: -DwatchParentProcess=false -Xmx100M -XX:+UseG1GC -XX:+UseStringDeduplication -Xlog:disable 
+java_command: com.redhat.qute.ls.QuteServerLauncher
+java_class_path (initial): c:\Users\marce\.vscode\extensions\redhat.vscode-quarkus-1.24.0\server/com.redhat.qute.ls-uber.jar
+Launcher Type: SUN_STANDARD
+
+[Global flags]
+     intx CICompilerCount                          = 4                                         {product} {ergonomic}
+     uint ConcGCThreads                            = 2                                         {product} {ergonomic}
+     uint G1ConcRefinementThreads                  = 8                                         {product} {ergonomic}
+   size_t G1HeapRegionSize                         = 1048576                                   {product} {ergonomic}
+   size_t InitialHeapSize                          = 104857600                                 {product} {ergonomic}
+   size_t MarkStackSize                            = 4194304                                   {product} {ergonomic}
+   size_t MarkStackSizeMax                         = 536870912                                 {product} {ergonomic}
+   size_t MaxHeapSize                              = 104857600                                 {product} {command line}
+   size_t MinHeapDeltaBytes                        = 1048576                                   {product} {ergonomic}
+   size_t MinHeapSize                              = 8388608                                   {product} {ergonomic}
+    uintx NonNMethodCodeHeapSize                   = 5898240                                {pd product} {ergonomic}
+    uintx NonProfiledCodeHeapSize                  = 122945536                              {pd product} {ergonomic}
+    uintx ProfiledCodeHeapSize                     = 122945536                              {pd product} {ergonomic}
+    uintx ReservedCodeCacheSize                    = 251789312                              {pd product} {ergonomic}
+     bool SegmentedCodeCache                       = true                                      {product} {ergonomic}
+   size_t SoftMaxHeapSize                          = 104857600                              {manageable} {ergonomic}
+     bool UseCompressedOops                        = true                           {product lp64_product} {ergonomic}
+     bool UseG1GC                                  = true                                      {product} {command line}
+     bool UseLargePagesIndividualAllocation        = false                                  {pd product} {ergonomic}
+     bool UseStringDeduplication                   = true                                      {product} {command line}
+
+Logging:
+Log output configuration:
+ #0: stdout all=off uptime,level,tags foldmultilines=false
+ #1: stderr all=off uptime,level,tags foldmultilines=false
+
+Release file:
+<release file has not been read>
+Environment Variables:
+JAVA_HOME=C:\Program Files\Java\jdk-21
+PATH=C:\Program Files\Git\bin;C:\Program Files\Common Files\Oracle\Java\javapath;C:\Program Files (x86)\Common Files\Oracle\Java\java8path;C:\Program Files (x86)\Common Files\Oracle\Java\javapath;C:\WINDOWS\system32;C:\WINDOWS;C:\WINDOWS\System32\Wbem;C:\WINDOWS\System32\WindowsPowerShell\v1.0\;C:\WINDOWS\System32\OpenSSH\;C:\Program Files\nodejs\;C:\Program Files\Git\cmd;C:\Program Files\PuTTY\;C:\Program Files\dotnet\;C:\Program Files\k6\;C:\Users\marce\AppData\Local\Programs\Python\Python312\Scripts\;C:\Users\marce\AppData\Local\Programs\Python\Python312\;C:\Users\marce\AppData\Local\Programs\Python\Launcher\;C:\Users\marce\.kimi-code\bin;C:/Users/marce/.p2/pool/plugins/org.eclipse.justj.openjdk.hotspot.jre.full.win32.x86_64_21.0.9.v20251105-0741/jre/bin/server;C:/Users/marce/.p2/pool/plugins/org.eclipse.justj.openjdk.hotspot.jre.full.win32.x86_64_21.0.9.v20251105-0741/jre/bin;C:\Program Files\Common Files\Oracle\Java\javapath;C:\Program Files (x86)\Common Files\Oracle\Java\java8path;C:\Program Files (x86)\Common Files\Oracle\Java\javapath;C:\WINDOWS\system32;C:\WINDOWS;C:\WINDOWS\System32\Wbem;C:\WINDOWS\System32\WindowsPowerShell\v1.0\;C:\WINDOWS\System32\OpenSSH\;C:\Program Files\nodejs\;C:\Program Files\Git\cmd;C:\Program Files\PuTTY\;C:\Users\marce\.local\bin;C:\Users\marce\AppData\Local\Microsoft\WindowsApps;C:\Users\marce\AppData\Local\Programs\Microsoft VS Code\bin;C:\Users\marce\AppData\Roaming\npm;C:\Program Files\nodejs;C:\Users\marce\AppData\Local\GitHubDesktop\bin;C:\Users\marce\AppData\Local\Microsoft\WindowsApps;C:\Users\marce\AppData\Local\Programs\Ollama;C:\eclipse\eclipse;;C:\Users\marce\Downloads\apache-maven-3.9.12-src\apac;C:\Users\marce\.lmstudio\bin;C:\Users\marce\.dotnet\tools;C:\Users\marce\apache-maven\apache-maven-3.9.13\bin;C:\Users\marce\ngrok;C:\Users\marce\AppData\Local\Microsoft\WinGet\Packages\Ngrok.Ngrok_Microsoft.Winget.Source_8wekyb3d8bbwe;C:\Users\marce\AppData\Local\Microsoft\WinGet\Packages\oschwartz10612.Poppler_Microsoft.Winget.Source_8wekyb3d8bbwe\poppler-25.07.0\Library\bin;C:\Users\marce\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.0.2-full_build\bin;
+USERNAME=Marcelo
+OS=Windows_NT
+PROCESSOR_IDENTIFIER=Intel64 Family 6 Model 165 Stepping 3, GenuineIntel
+TMP=C:\Users\marce\AppData\Local\Temp
+TEMP=C:\Users\marce\AppData\Local\Temp
+
+
+
+
+Compilation memory statistics disabled.
+
+Periodic native trim disabled
+
+---------------  S Y S T E M  ---------------
+
+OS:
+ Windows 11 , 64 bit Build 26100 (10.0.26100.9974)
+OS uptime: 4 days 2:29 hours
+Hyper-V role detected
+
+CPU: total 8 (initial active 8) (4 cores per cpu, 2 threads per core) family 6 model 165 stepping 3 microcode 0xea, cx8, cmov, fxsr, ht, mmx, 3dnowpref, sse, sse2, sse3, ssse3, sse4.1, sse4.2, popcnt, lzcnt, tsc, tscinvbit, avx, avx2, aes, erms, clmul, bmi1, bmi2, adx, fma, vzeroupper, clflush, clflushopt, hv, rdtscp, f16c
+Processor Information for the first 8 processors :
+  Max Mhz: 3600, Current Mhz: 3600, Mhz Limit: 3600
+
+Memory: 4k page, system-wide physical 40809M (11987M free)
+TotalPageFile size 69362M (AvailPageFile size 364M)
+current process WorkingSet (physical memory assigned to process): 13M, peak: 13M
+current process commit charge ("private bytes"): 60M, peak: 159M
+
+vm_info: OpenJDK 64-Bit Server VM (25.0.4.1+1-LTS) for windows-amd64 JRE (25.0.4.1+1-LTS), built on 2026-08-18T00:00:00Z with MS VC++ 17.12 (VS2022)
+
+END.
