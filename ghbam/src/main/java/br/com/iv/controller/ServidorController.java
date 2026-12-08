@@ -351,6 +351,10 @@ public class ServidorController {
 			if (recusa != null) {
 				return recusa;
 			}
+			// Depois da recusa de propósito: o padrão "semad" vale mesmo para quem não pode digitá-lo.
+			if (dto != null) {
+				dto.setUsuarioad(UsuarioAdRegras.preencherVazio(dto.getUsuarioad()));
+			}
 			Servidor servidor = servidorService.salvarServidor(dto);
 			if (servidor != null && UsuarioAdRegras.semAd(dto.getUsuarioad())) {
 				semAdValidadeService.registrarConcessao(servidor.getIdservidor(), servidor.getMatricula());
@@ -378,6 +382,10 @@ public class ServidorController {
 			}
 			if (recusa != null) {
 				return recusa;
+			}
+			// null = campo não enviado (mantém o gravado); em branco = vira "semad".
+			if (dto.getUsuarioad() != null) {
+				dto.setUsuarioad(UsuarioAdRegras.preencherVazio(dto.getUsuarioad()));
 			}
 			servidorService.atualizarServidor(id, dto);
 			// Nova concessão (inclusive depois de vencida, quando já voltou para "-"): mais 7 dias.

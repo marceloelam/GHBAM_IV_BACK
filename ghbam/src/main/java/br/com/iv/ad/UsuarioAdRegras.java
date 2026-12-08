@@ -28,6 +28,11 @@ public final class UsuarioAdRegras {
         return "-".equals(normalizar(valor));
     }
 
+    /** O campo nao fica vazio no cadastro: sem usuario informado grava "semad" (isencao provisoria). */
+    public static String preencherVazio(String valor) {
+        return normalizar(valor).isEmpty() ? "semad" : valor;
+    }
+
     public static boolean isento(String valor) {
         String normalizado = normalizar(valor);
         // "livre": isencao permanente, sem o prazo do "semad" (decisao 01/12/2026).
