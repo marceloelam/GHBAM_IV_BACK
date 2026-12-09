@@ -79,9 +79,17 @@ class VigilanciaMencaoNegadaTest {
         assertFalse(comSinais.contains("?"));
         assertFalse(VigilanciaEpidemiologicaController.SINAIS_TRIAGEM_SQL.contains("{"));
         // Text block apaga o espaco final de "AND ": sem o espaco no filtro, o SQL virava "ANDx.txt".
-        assertTrue(semSinais.contains("AND  x.txt LIKE") || semSinais.contains("AND x.txt LIKE"), "AND colado no filtro");
+        assertTrue(semSinais.contains("AND  x.txt ~") || semSinais.contains("AND x.txt ~"), "AND colado no filtro");
         assertFalse(semSinais.contains("ANDx"));
         assertFalse(semSinais.contains("CROSS JOIN LATERAL (SELECT CONCAT_WS"), "sinais so na analise por sindrome");
         assertFalse(VigilanciaEpidemiologicaController.TEXTO_BAM_SQL.contains("?"));
+    }
+
+    @org.junit.jupiter.api.Test
+    void metodosChamadosPeloAlertaNaoMudamOPrazoDaTransacao() throws NoSuchMethodException {
+        // Com a anotacao, o alerta do cabecalho (ja em transacao) passava a responder 503.
+        var mapa = VigilanciaEpidemiologicaController.class.getMethod("mapa",
+                String.class, String.class, String.class, String.class, String.class);
+        assertFalse(mapa.isAnnotationPresent(io.quarkus.narayana.jta.runtime.TransactionConfiguration.class));
     }
 }

@@ -56,14 +56,20 @@
   "hotPaths": [
     {
       "path": "ghbam/src/main/resources/application.properties",
-      "accessCount": 1,
-      "lastAccessed": 1796690100284,
+      "accessCount": 3,
+      "lastAccessed": 1796730280927,
       "type": "directory"
     },
     {
       "path": "ghbam",
       "accessCount": 1,
       "lastAccessed": 1796690176965,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/pom.xml",
+      "accessCount": 1,
+      "lastAccessed": 1796730247847,
       "type": "directory"
     }
   ],

@@ -72,7 +72,7 @@ public class FluxoPacientesService {
         List<Integer> ids = new ArrayList<>();
         for (Object[] l : linhas) ids.add((Integer) l[0]);
         Map<Integer, Object[]> internacoes = internacoes(ids);
-        Map<Integer, Long> exames = examesPendentes(ids);
+        Map<Integer, List<Map<String, Object>>> pedidos = pedidosPorArea(ids);
         Set<String> setoresQueTriam = SituacaoPacienteService.setoresQueTriam(em, unidade);
 
         List<Map<String, Object>> pacientes = new ArrayList<>();
@@ -124,8 +124,20 @@ public class FluxoPacientesService {
                 c.put("minutosEspera", minutos(chegada, agora));
             }
             if ("EM_ATENDIMENTO".equals(status)) c.put("atendidoPor", texto((String) l[16]));
-            if (!encerrado) c.put("examesPendentes", exames.getOrDefault(idbam, 0L));
+            if (!encerrado) {
+                // Pedidos do medico por setor executor: o cartao avisa o que ja foi feito e quando tudo ficou pronto.
+                List<Map<String, Object>> areas = pedidos.getOrDefault(idbam, List.of());
+                long pendentes = 0;
+                for (Map<String, Object> a : areas) pendentes += (Long) a.get("total") - (Long) a.get("feitos");
+                c.put("examesPendentes", pendentes);
+                if (!areas.isEmpty()) {
+                    c.put("pedidos", areas);
+                    c.put("pedidosProntos", pendentes == 0);
+                }
+            }
             if (encerrado) {
+                // Separa a saida do pronto atendimento da alta da internacao (abas do quadro).
+                c.put("passouInternacao", temInternacao);
                 String destino = texto((String) l[11]);
                 if (destino == null || "-".equals(destino)) destino = texto((String) l[12]);
                 c.put("destino", destino);
@@ -240,16 +252,55 @@ public class FluxoPacientesService {
         return r;
     }
 
-    private Map<Integer, Long> examesPendentes(List<Integer> ids) {
-        Map<Integer, Long> r = new HashMap<>();
+    /**
+     * Pedidos do medico (pedidomedico2) agrupados por setor executor: total, feitos e hora do ultimo
+     * item executado (executado_em, V219; itens antigos nao tem). MEDICACAO/MEDICAMENTO viram uma area so.
+     */
+    private Map<Integer, List<Map<String, Object>>> pedidosPorArea(List<Integer> ids) {
+        Map<Integer, List<Map<String, Object>>> r = new HashMap<>();
         if (ids.isEmpty()) return r;
         @SuppressWarnings("unchecked")
-        List<Object[]> rows = em.createQuery(
-                "select p.bam, count(p) from pedidomedico2 p where p.bam in ?1 and p.efetuado = false group by p.bam")
-                .setParameter(1, ids)
+        List<Object[]> rows = em.createNativeQuery(
+                "select bam, upper(trim(local)), count(*), count(*) filter (where coalesce(efetuado, false)), max(executado_em) "
+                        + "from pedidomedico2 where bam in (:ids) and local is not null "
+                        + "group by bam, upper(trim(local)) order by bam, upper(trim(local))")
+                .setParameter("ids", ids)
                 .getResultList();
-        for (Object[] row : rows) r.put((Integer) row[0], (Long) row[1]);
+        for (Object[] row : rows) {
+            int bam = ((Number) row[0]).intValue();
+            String area = areaDoPedido((String) row[1]);
+            if (area == null) continue;
+            List<Map<String, Object>> lista = r.computeIfAbsent(bam, k -> new ArrayList<>());
+            Map<String, Object> a = lista.stream().filter(x -> area.equals(x.get("area"))).findFirst().orElse(null);
+            if (a == null) {
+                a = new LinkedHashMap<>();
+                a.put("area", area);
+                a.put("total", 0L);
+                a.put("feitos", 0L);
+                lista.add(a);
+            }
+            a.put("total", (Long) a.get("total") + ((Number) row[2]).longValue());
+            a.put("feitos", (Long) a.get("feitos") + ((Number) row[3]).longValue());
+            LocalDateTime feitoEm = row[4] instanceof java.sql.Timestamp ts ? ts.toLocalDateTime()
+                    : row[4] instanceof java.time.OffsetDateTime o ? o.atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime()
+                    : row[4] instanceof java.time.Instant i ? LocalDateTime.ofInstant(i, ZoneId.systemDefault())
+                    : row[4] instanceof LocalDateTime ldt ? ldt : null;
+            Object antes = a.get("feitoEm");
+            if (feitoEm != null && (antes == null || feitoEm.toString().compareTo((String) antes) > 0)) a.put("feitoEm", feitoEm.toString());
+        }
         return r;
+    }
+
+    /** Nome curto do setor executor para o cartao; null ignora a linha. */
+    static String areaDoPedido(String local) {
+        if (local == null || local.isBlank()) return null;
+        String l = Normalizer.normalize(local, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toUpperCase().trim();
+        if (l.startsWith("LABORATORIO")) return "Laboratório";
+        if (l.startsWith("RAIO")) return "Raio X";
+        if (l.startsWith("TOMOGRAFIA")) return "Tomografia";
+        if (l.startsWith("ULTRASSON")) return "Ultrassom";
+        if (l.startsWith("MEDICACAO") || l.startsWith("MEDICAMENTO")) return "Medicação";
+        return l.charAt(0) + l.substring(1).toLowerCase();
     }
 
     private static final List<DateTimeFormatter> FORMATOS_DATA = List.of(

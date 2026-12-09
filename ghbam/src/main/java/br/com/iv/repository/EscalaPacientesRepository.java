@@ -270,7 +270,7 @@ public class EscalaPacientesRepository implements PanacheRepository<EscalaPacien
 			return false;
 		}
 		List<Object[]> agendamentos = entityManager.createNativeQuery(
-				"SELECT e.idescalapaciente, e.unidade, e.chegou, p.idpaciente FROM escalapaciente e "
+				"SELECT e.idescalapaciente, e.unidade, e.chegou, p.idpaciente, p.nome, e.medico, e.setor, e.horamarcada FROM escalapaciente e "
 				+ "JOIN pacientes p ON p.idpaciente = e.paciente_idpaciente "
 				+ "WHERE p.tempcod = :tempcod AND e.inicioagenda = current_date "
 				+ "AND upper(coalesce(e.modalidade, '')) = 'TELECONSULTA'")
@@ -287,9 +287,16 @@ public class EscalaPacientesRepository implements PanacheRepository<EscalaPacien
 						.setParameter("id", id)
 						.executeUpdate();
 			}
+			// Autor = o próprio paciente (rota pública, sem usuário logado): nome no lugar do genérico "PACIENTE"
+			String nomePaciente = a[4] == null ? "" : a[4].toString().trim();
 			br.com.iv.service.LogSistemaRegistro.registrar(entityManager, a[1] == null ? "" : a[1].toString(),
-					"PACIENTE (link da teleconsulta)", null,
-					"Teleconsulta: paciente idpaciente=" + a[3] + " entrou na sala (agendamento " + id + ")"
+					(nomePaciente.isEmpty() ? "PACIENTE" : nomePaciente) + " (link da teleconsulta)", null,
+					"Teleconsulta: paciente " + (nomePaciente.isEmpty() ? "" : nomePaciente + " ")
+							+ "(idpaciente=" + a[3] + ") entrou na sala (agendamento " + id
+							+ (a[7] == null || a[7].toString().isBlank() ? "" : ", " + a[7].toString().trim())
+							+ (a[6] == null || a[6].toString().isBlank() ? "" : ", " + a[6].toString().trim())
+							+ (a[5] == null || a[5].toString().isBlank() ? "" : ", médico(a) " + a[5].toString().trim())
+							+ ")"
 							+ (jaChegou ? " — reentrada" : "")
 							+ "; termo de consentimento (CFM 2.314/2022): " + (consentiu ? "ACEITO" : "NÃO INFORMADO"));
 		}

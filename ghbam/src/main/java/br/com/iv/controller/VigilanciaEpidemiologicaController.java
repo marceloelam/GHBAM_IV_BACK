@@ -132,13 +132,22 @@ public class VigilanciaEpidemiologicaController {
      * Nao reutiliza o fluxo legado de marcas.xml e nunca devolve identificadores
      * ou dados cadastrais de pacientes.
      */
+    // Municipio com periodo longo le 5x o periodo e passava dos 120s padrao (500). Abaixo dos 300s do nginx.
+    // So a entrada HTTP leva o prazo: o Quarkus recusa @TransactionConfiguration em transacao ja aberta,
+    // e o alerta do cabecalho chama mapa() de dentro da dele.
     @GET @Path("mapa")
     @Transactional
-    public Response mapa(@QueryParam("inicio") String inicio,
-                         @QueryParam("fim") String fim,
-                         @QueryParam("unidade") String unidade,
-                         @QueryParam("origem") String origem,
-                         @QueryParam("doenca") String doenca) {
+    @io.quarkus.narayana.jta.runtime.TransactionConfiguration(timeout = 280)
+    public Response mapaDaTela(@QueryParam("inicio") String inicio,
+                               @QueryParam("fim") String fim,
+                               @QueryParam("unidade") String unidade,
+                               @QueryParam("origem") String origem,
+                               @QueryParam("doenca") String doenca) {
+        return mapa(inicio, fim, unidade, origem, doenca);
+    }
+
+    @Transactional
+    public Response mapa(String inicio, String fim, String unidade, String origem, String doenca) {
         // Consulta pesada (texto livre de varios campos): mesma consulta em 5 min
         // reaproveita o resultado. Alterar regra limpa o cache (limparCaches).
         // A chave nao leva a doenca: a varredura classifica todas, e trocar o filtro nao consulta o banco de novo.
@@ -314,7 +323,7 @@ public class VigilanciaEpidemiologicaController {
 
     private Response mapaTodasDoencas(LocalDate dataInicio, LocalDate dataFim, String unidade, String origem, List<Map<String, Object>> regras) {
         long diasPeriodo = java.time.temporal.ChronoUnit.DAYS.between(dataInicio, dataFim) + 1;
-        List<Object[]> rows = varrer(regras, dataInicio.minusDays(diasPeriodo * 4), dataFim, unidade, origem);
+        List<Object[]> rows = varrerComHistorico(regras, dataInicio.minusDays(diasPeriodo * 4), dataFim, unidade, origem);
         // A decisao da vigilancia vale aqui tambem: descartado sai do mapa, dos totais e da media anterior.
         List<Map<String, String>> classificacoes = classificacoesPorIndice(regras);
         ClassificacaoCasoEpidemiologico.aplicar(rows, classificacoes);
@@ -1504,9 +1513,12 @@ public class VigilanciaEpidemiologicaController {
      */
     static String sqlVarredura(boolean comSinais) {
         // Espaco no inicio: o text block apaga o espaco final de "AND " e o SQL virava "ANDx.txt".
+        // Uma regex " (a|b) " no lugar de um LIKE por termo: mesmas linhas, sem reler o texto a cada termo.
+        // Os termos sao so [a-z0-9 ]; lista vazia vira NULL (nada casa), como no LIKE ANY de lista vazia.
+        String citaTermo = "x.txt ~ (' (' || NULLIF(REPLACE(REPLACE(:padroes, '% ', ''), ' %', ''), '') || ') ')";
         String filtroTexto = comSinais
-                ? " (x.txt LIKE ANY(CAST(string_to_array(:padroes, '|') AS text[])) OR s.sinais LIKE '%" + SindromeEpidemiologica.FEBRE_MEDIDA + "%')"
-                : " x.txt LIKE ANY(CAST(string_to_array(:padroes, '|') AS text[]))";
+                ? " (" + citaTermo + " OR s.sinais LIKE '%" + SindromeEpidemiologica.FEBRE_MEDIDA + "%')"
+                : " " + citaTermo;
         return """
                     SELECT * FROM (
                         SELECT 'GHBAM' AS fonte, CAST(b.paciente_idpaciente AS varchar) AS paciente_id, CAST(b.idbam AS varchar) AS atendimento,
@@ -1571,6 +1583,32 @@ public class VigilanciaEpidemiologicaController {
                 .setParameter("semAcentos", SEM_ACENTOS)
                 .getResultList();
         return classificar(brutas, regras, criterio);
+    }
+
+    /** Como varrer, com os dias antigos reaproveitados da memoria (HistoricoVarredura). So para o mapa. */
+    private List<Object[]> varrerComHistorico(List<Map<String, Object>> regras, LocalDate inicio, LocalDate fim, String unidade, String origem) {
+        return br.com.iv.service.HistoricoVarredura.obter(chaveHistorico(regras, unidade, origem), inicio, fim, LocalDate.now(),
+                (de, ate) -> varrer(regras, de, ate, unidade, origem));
+    }
+
+    /** As regras entram na chave, na ordem: as linhas guardam o indice de cada uma. */
+    private String chaveHistorico(List<Map<String, Object>> regras, String unidade, String origem) {
+        String assinatura = regras.stream().map(regra -> texto(regra.get("nome")) + "=" + texto(regra.get("termos")))
+                .collect(java.util.stream.Collectors.joining("\n"));
+        String fonte = texto(origem).isBlank() ? "TODOS" : texto(origem).toUpperCase(Locale.ROOT);
+        return porMunicipio(String.join("|", texto(unidade), fonte, assinatura));
+    }
+
+    /** Recarrega de madrugada os dias guardados do mapa do municipio, que e a consulta mais pesada. */
+    public void aquecerHistoricoMunicipal() {
+        io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().timeout(900).run(() -> {
+            garantirEstrutura();
+            List<Map<String, Object>> regras = regrasDaConsulta("", "");
+            if (regras.isEmpty()) return;
+            br.com.iv.service.HistoricoVarredura.esquecer(chaveHistorico(regras, "", "TODOS"));
+            // 200 dias cobrem a base de comparacao de periodos de ate 40 dias; os demais carregam sob demanda.
+            varrerComHistorico(regras, LocalDate.now().minusDays(199), LocalDate.now(), "", "TODOS");
+        });
     }
 
     /** Aplica a definicao de caso de cada regra. Sem acesso a banco, para poder ser medido e testado. */

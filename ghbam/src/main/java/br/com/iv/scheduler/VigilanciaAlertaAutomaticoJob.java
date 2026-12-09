@@ -42,6 +42,21 @@ public class VigilanciaAlertaAutomaticoJob {
         br.com.iv.plataforma.municipio.MunicipioRoteamento.emCadaMunicipio(VigilanciaAlertaAutomaticoJob.class, "varrer", b -> b.varrer());
     }
 
+    /** Deixa pronto o historico do mapa do municipio. Independe da chave do alerta automatico. */
+    @Scheduled(cron = "{ghbam.vigilancia.historico.cron:0 30 2 * * ?}",
+            concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    void historicoAgendado() {
+        br.com.iv.plataforma.municipio.MunicipioRoteamento.emCadaMunicipio(VigilanciaAlertaAutomaticoJob.class, "historico", b -> b.aquecerHistorico());
+    }
+
+    void aquecerHistorico() {
+        try {
+            vigilancia.aquecerHistoricoMunicipal();
+        } catch (RuntimeException e) {
+            LOG.warnf("[VIGILANCIA-HISTORICO] nao foi possivel preparar o mapa: %s", e.getMessage());
+        }
+    }
+
     void varrer() {
         LocalDate fim = LocalDate.now();
         LocalDate inicio = fim.minusDays(6);

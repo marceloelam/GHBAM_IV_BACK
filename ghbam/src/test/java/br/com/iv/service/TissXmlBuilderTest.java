@@ -167,9 +167,11 @@ class TissXmlBuilderTest {
                 + "<ans:numeroGuiaPrestador>42</ans:numeroGuiaPrestador></ans:cabecalhoConsulta>"
                 + "<ans:numeroGuiaOperadora>OP-77</ans:numeroGuiaOperadora>"));
         assertFalse(xml.contains("guiaSP-SADT"));
-        assertTrue(xml.contains("<ans:nomeContratado>Hospital Teste</ans:nomeContratado><ans:CNES>1234567</ans:CNES>"));
-        assertTrue(xml.contains("<ans:indicacaoAcidente>9</ans:indicacaoAcidente><ans:coberturaEspecial>01</ans:coberturaEspecial>"
-                + "<ans:regimeAtendimento>01</ans:regimeAtendimento><ans:dadosAtendimento>"));
+        // 4.03: sem nomeContratado; cobertura e regime ficam dentro de dadosAtendimento.
+        assertFalse(xml.contains("nomeContratado"));
+        assertTrue(xml.contains("<ans:codigoPrestadorNaOperadora>98765</ans:codigoPrestadorNaOperadora><ans:CNES>1234567</ans:CNES>"));
+        assertTrue(xml.contains("<ans:indicacaoAcidente>9</ans:indicacaoAcidente><ans:dadosAtendimento>"
+                + "<ans:coberturaEspecial>01</ans:coberturaEspecial><ans:regimeAtendimento>01</ans:regimeAtendimento>"));
         assertTrue(xml.contains("<ans:dataAtendimento>2026-07-05</ans:dataAtendimento><ans:tipoConsulta>1</ans:tipoConsulta>"));
         assertTrue(xml.contains("<ans:codigoProcedimento>10101012</ans:codigoProcedimento><ans:valorProcedimento>120.50</ans:valorProcedimento>"));
         assertEquals(new BigDecimal("120.50"), r.valorTotal());

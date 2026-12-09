@@ -195,7 +195,7 @@ public final class TissXmlBuilder {
         fecha();
         abre("contratadoExecutante");
         contratado(op);
-        el("nomeContratado", vazio(op.getNomePrestador()) ? op.getCodigoPrestador() : op.getNomePrestador());
+        // 4.0x: o nomeContratado foi retirado do ct_contratadoDados; so o CNES segue o contratado.
         el("CNES", c.getCnesprestador());
         fecha();
         abre("profissionalExecutante");
@@ -206,10 +206,11 @@ public final class TissXmlBuilder {
         el("CBOS", texto(i.getCbo()));
         fecha();
         el("indicacaoAcidente", c.getIndicacaoAcidente());
+        // ctm_consultaAtendimento: cobertura, regime e saude ocupacional ficam DENTRO de dadosAtendimento.
+        abre("dadosAtendimento");
         if (!vazio(c.getCoberturaEspecial())) el("coberturaEspecial", c.getCoberturaEspecial());
         el("regimeAtendimento", c.getRegimeAtendimento());
         if (!vazio(c.getSaudeOcupacional())) el("saudeOcupacional", c.getSaudeOcupacional());
-        abre("dadosAtendimento");
         el("dataAtendimento", data(i.getDataExecucao()).format(DATA));
         el("tipoConsulta", c.getTipoConsulta());
         abre("procedimento");
@@ -270,7 +271,7 @@ public final class TissXmlBuilder {
         fecha();
 
         abre("dadosAtendimento");
-        el("tipoAtendimento", op.getTipoAtendimentoPadrao());
+        el("tipoAtendimento", tipoAtendimento(op.getTipoAtendimentoPadrao()));
         el("indicacaoAcidente", "9");
         el("regimeAtendimento", op.getRegimeAtendimentoPadrao());
         fecha();
@@ -290,7 +291,7 @@ public final class TissXmlBuilder {
             el("codigoProcedimento", i.getCodigo());
             el("descricaoProcedimento", corta(i.getDescricao(), 150));
             fecha();
-            el("quantidadeExecutada", qtd(i.getQuantidade()));
+            el("quantidadeExecutada", qtdInteira(i.getQuantidade()));
             el("reducaoAcrescimo", "1.00");
             el("valorUnitario", valor(i.getValorUnitario()));
             el("valorTotal", valor(total(i)));
@@ -457,6 +458,20 @@ public final class TissXmlBuilder {
 
     private static String qtd(BigDecimal q) {
         return (q == null ? BigDecimal.ONE : q).setScale(2, RoundingMode.HALF_UP).toPlainString();
+    }
+
+    /** procedimentoExecutado: st_numerico3 (inteiro de 1 a 999); as despesas aceitam decimal (qtd). */
+    private static String qtdInteira(BigDecimal q) {
+        int n = (q == null ? BigDecimal.ONE : q).setScale(0, RoundingMode.HALF_UP).intValue();
+        return String.valueOf(Math.max(1, Math.min(999, n)));
+    }
+
+    /**
+     * dm_tipoAtendimento 4.0x: o "11" (Pronto Socorro) foi inativado na 4.00.00; o padrao antigo
+     * gravado nas operadoras vira "13" (pequenos atendimentos) em vez de gerar XML invalido.
+     */
+    private static String tipoAtendimento(String t) {
+        return vazio(t) || "11".equals(t.trim()) ? "13" : t.trim();
     }
 
     private static String corta(String s, int max) {

@@ -95,4 +95,16 @@ class FluxoPacientesServiceTest {
         assertEquals(true, FluxoPacientesService.saidaDeHoje(null, hoje.atTime(8, 0), hoje));
         assertEquals(false, FluxoPacientesService.saidaDeHoje(null, null, hoje));
     }
+
+    @Test
+    void areaDoPedidoAgrupaSetoresExecutores() {
+        assertEquals("Laboratório", FluxoPacientesService.areaDoPedido("LABORATORIO"));
+        assertEquals("Raio X", FluxoPacientesService.areaDoPedido("RAIO X"));
+        assertEquals("Tomografia", FluxoPacientesService.areaDoPedido("TOMOGRAFIA"));
+        assertEquals("Ultrassom", FluxoPacientesService.areaDoPedido("ULTRASSONOGRAFIA"));
+        assertEquals("Medicação", FluxoPacientesService.areaDoPedido("MEDICAMENTO2"));
+        assertEquals("Medicação", FluxoPacientesService.areaDoPedido("medicacao3"));
+        assertEquals("Ecg", FluxoPacientesService.areaDoPedido("ECG"));
+        assertEquals(null, FluxoPacientesService.areaDoPedido("  "));
+    }
 }
