@@ -391,7 +391,7 @@ public class TissContaController {
     @Path("/lotes/{id}/protocolo")
     public Response registrarProtocolo(@PathParam("id") int id, Map<String, String> corpo) {
         try {
-            return Response.ok(loteService.registrarProtocolo(unidadeSessao(), id,
+            return Response.ok(loteService.registrarProtocolo(unidadeComConvenio(), id,
                     corpo == null ? null : corpo.get("protocolo"))).build();
         } catch (IllegalArgumentException e) {
             return erro(e);
@@ -407,7 +407,7 @@ public class TissContaController {
         try {
             if (xml == null || xml.isBlank()) throw new IllegalArgumentException("Envie o XML do demonstrativo");
             if (xml.length() > 20_000_000) throw new IllegalArgumentException("Arquivo grande demais (limite 20 MB)");
-            return Response.ok(loteService.importarRetorno(unidadeSessao(), xml, usuario().matricula())).build();
+            return Response.ok(loteService.importarRetorno(unidadeComConvenio(), xml, usuario().matricula())).build();
         } catch (IllegalArgumentException e) {
             return erro(e);
         }
