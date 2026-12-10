@@ -57,7 +57,7 @@ public class PrescricaoItemEstruturado extends PanacheEntityBase implements Seri
     @Column(columnDefinition = "TEXT")
     private String observacao;
 
-    /** MEDICACAO (SPA), MEDICACAO2 (Maternidade) ou MEDICACAO3 (Pediatria); vazio = SPA. */
+    /** MEDICACAO (SPA), MEDICACAO2 (Maternidade) ou MEDICACAO3 (Pediatria) ou FARMACIA (retirada); vazio = SPA. */
     @Column(name = "setor_execucao", length = 20)
     private String setorExecucao;
 

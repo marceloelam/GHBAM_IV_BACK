@@ -37,6 +37,7 @@ class PharmaciaDispensacaoAtendimentoTest {
         resource.prontuarioClinico = mock(ProntuarioClinicoItemService.class);
         resource.bams = mock(BamService.class);
         resource.prescricaoItens = mock(PrescricaoItemEstruturadoService.class);
+        resource.service = mock(br.com.iv.service.PharmaciaDispensacaoService.class);
         when(resource.scope.unidadeAtual(resource.request)).thenReturn("QA");
     }
 
@@ -98,6 +99,69 @@ class PharmaciaDispensacaoAtendimentoTest {
 
         assertEquals(55, resposta.get("idbam"));
         assertEquals(List.of(medicamento), resposta.get("itens"));
+    }
+
+    @Test
+    void prescricaoTrazOMedicoQueReceitouComCrmDoCadastro() {
+        resource.servidores = mock(br.com.iv.repository.ServidorRepository.class);
+        Bam bam = new Bam();
+        bam.setIdbam(55);
+        PrescricaoItemEstruturado medicamento = item("MEDICAMENTO");
+        medicamento.setPrescritoPor("DR TESTE");
+        medicamento.setPrescritoPorMatricula("999");
+        br.com.iv.entity.Servidor servidor = new br.com.iv.entity.Servidor();
+        servidor.setNome("DR. TESTE FICTICIO");
+        servidor.setCrm("12345-XX");
+        when(resource.bams.filtrarPorIdDoPcienteUltimoBam(7, "QA")).thenReturn(bam);
+        when(resource.prescricaoItens.listarPorBam(55, true)).thenReturn(List.of(medicamento));
+        when(resource.servidores.localizarMatricula("999")).thenReturn(servidor);
+
+        Map<String, Object> resposta = resource.listarPrescricao(7);
+
+        assertEquals(Map.of("nome", "DR. TESTE FICTICIO", "crm", "12345-XX"), resposta.get("prescritor"));
+    }
+
+    @Test
+    void prescritorSemCadastroUsaONomeDoItemEFicaSemCrm() {
+        resource.servidores = mock(br.com.iv.repository.ServidorRepository.class);
+        Bam bam = new Bam();
+        bam.setIdbam(55);
+        PrescricaoItemEstruturado medicamento = item("MEDICAMENTO");
+        medicamento.setPrescritoPor("DR TESTE");
+        medicamento.setPrescritoPorMatricula("999");
+        when(resource.bams.filtrarPorIdDoPcienteUltimoBam(7, "QA")).thenReturn(bam);
+        when(resource.prescricaoItens.listarPorBam(55, true)).thenReturn(List.of(medicamento));
+
+        Map<String, Object> resposta = resource.listarPrescricao(7);
+
+        assertEquals(Map.of("nome", "DR TESTE", "crm", ""), resposta.get("prescritor"));
+    }
+
+    @Test
+    void prescricaoTrazRetiradaDeOutraUnidadeDoMesmoBamEIgnoraDevolvida() {
+        Bam bam = new Bam();
+        bam.setIdbam(55);
+        when(resource.bams.filtrarPorIdDoPcienteUltimoBam(7, "QA")).thenReturn(bam);
+        when(resource.prescricaoItens.listarPorBam(55, true)).thenReturn(List.of());
+        br.com.iv.entity.PharmaciaProduto produto = new br.com.iv.entity.PharmaciaProduto();
+        produto.setPrincipioAtivo("DIPIRONA");
+        br.com.iv.entity.PharmaciaLote lote = new br.com.iv.entity.PharmaciaLote();
+        lote.setProduto(produto);
+        br.com.iv.entity.PharmaciaDispensacao outraUnidade = new br.com.iv.entity.PharmaciaDispensacao();
+        outraUnidade.setLote(lote); outraUnidade.setProdutoNome("DIPIRONA 500MG"); outraUnidade.setUnidadeSigla("UPA-X");
+        outraUnidade.setDataHora(java.time.LocalDateTime.now().minusDays(40)); outraUnidade.setDuracao(5); outraUnidade.setBamId(55);
+        br.com.iv.entity.PharmaciaDispensacao devolvida = new br.com.iv.entity.PharmaciaDispensacao();
+        devolvida.setLote(lote); devolvida.setProdutoNome("DEVOLVIDA"); devolvida.setUnidadeSigla("UPA-Y");
+        devolvida.setDataHora(java.time.LocalDateTime.now()); devolvida.setDuracao(5); devolvida.setBamId(55); devolvida.setAtivo(false);
+        when(resource.service.findByPacienteId(7L)).thenReturn(List.of(outraUnidade, devolvida));
+
+        Map<String, Object> resposta = resource.listarPrescricao(7);
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> retiradas = (List<Map<String, Object>>) resposta.get("retiradas");
+        assertEquals(1, retiradas.size());
+        assertEquals("UPA-X", retiradas.get(0).get("unidade"));
+        assertEquals("DIPIRONA", retiradas.get(0).get("principioAtivo"));
     }
 
     @Test

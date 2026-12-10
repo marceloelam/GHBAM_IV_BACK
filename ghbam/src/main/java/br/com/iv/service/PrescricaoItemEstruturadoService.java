@@ -94,6 +94,8 @@ public class PrescricaoItemEstruturadoService implements Serializable {
         if (!"ATIVO".equalsIgnoreCase(item.getStatus()) || pacienteInternado(item.getIdbam())) return;
 
         String setor = item.getSetorExecucao() == null ? "MEDICACAO" : item.getSetorExecucao();
+        // FARMACIA = retirada pelo paciente: nao ha execucao da enfermagem; a farmacia le o item pela dispensacao.
+        if ("FARMACIA".equals(setor)) return;
         // Nome + posologia no proprio item ("Aciclovir · 800 mg · EV · de 8/8 horas · por 14 dias"): a tela da
         // medicacao mostra a obs como texto livre, e posologia ali virava linha solta sem o medicamento.
         String medicamento = safe(item.getMedicamento());
@@ -170,11 +172,11 @@ public class PrescricaoItemEstruturadoService implements Serializable {
         item.setAtualizadoPorMatricula(safe(dto.getAtualizadoPorMatricula()));
     }
 
-    /** So os tres setores de medicacao da PA; qualquer outro valor fica vazio (= SPA). */
+    /** So os tres setores de medicacao da PA e a FARMACIA; qualquer outro valor fica vazio (= SPA). */
     private String setorExecucao(String value) {
         String setor = safe(value).toUpperCase();
         return switch (setor) {
-            case "MEDICACAO", "MEDICACAO2", "MEDICACAO3" -> setor;
+            case "MEDICACAO", "MEDICACAO2", "MEDICACAO3", "FARMACIA" -> setor;
             default -> null;
         };
     }

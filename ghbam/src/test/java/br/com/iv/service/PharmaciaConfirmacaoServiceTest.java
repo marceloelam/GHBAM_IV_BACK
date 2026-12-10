@@ -57,6 +57,42 @@ class PharmaciaConfirmacaoServiceTest {
         assertEquals("PRODUTO CADASTRADO", c.getValue().getItens().get(0).getProdutoNome());
         verify(service.em).persist(isA(PharmaciaValidacao.class));
     }
+    @SuppressWarnings("unchecked")
+    private void jaRetirado(long produtoId, String ativo, int diasAtras, int duracao, Integer bam) {
+        PharmaciaProduto p = new PharmaciaProduto(); p.setId(produtoId); p.setNomeComercial("ANTERIOR"); p.setPrincipioAtivo(ativo);
+        PharmaciaLote l = new PharmaciaLote(); l.setId(9L); l.setProduto(p);
+        PharmaciaDispensacao a = new PharmaciaDispensacao(); a.setLote(l); a.setProdutoNome("ANTERIOR");
+        a.setDataHora(java.time.LocalDateTime.now().minusDays(diasAtras)); a.setDuracao(duracao); a.setBamId(bam);
+        TypedQuery<PharmaciaDispensacao> q = mock(TypedQuery.class);
+        when(service.em.createQuery(anyString(), eq(PharmaciaDispensacao.class))).thenReturn(q);
+        when(q.setParameter(anyString(), any())).thenReturn(q); when(q.getResultList()).thenReturn(List.of(a));
+    }
+    @Test void mesmoMedicamentoDentroDoPrazoNaoRepete() {
+        jaRetirado(1L, null, 1, 5, 10); req.itens.get(0).setBamId(11);
+        assertThrows(IllegalArgumentException.class, () -> service.confirmar(req));
+        verify(service.dispensacoes, never()).saveBatch(any());
+    }
+    @Test void mesmaSubstanciaEmOutraApresentacaoTambemNaoRepete() {
+        jaRetirado(2L, "Dipirona sódica", 1, 5, 10); req.itens.get(0).setBamId(11);
+        service.em.find(PharmaciaLote.class, 1L).getProduto().setPrincipioAtivo("DIPIRONA");
+        assertThrows(IllegalArgumentException.class, () -> service.confirmar(req));
+        verify(service.dispensacoes, never()).saveBatch(any());
+    }
+    @Test void passadoOPrazoMasNoMesmoBamNaoRepete() {
+        jaRetirado(1L, null, 40, 5, 10); req.itens.get(0).setBamId(10);
+        assertThrows(IllegalArgumentException.class, () -> service.confirmar(req));
+        verify(service.dispensacoes, never()).saveBatch(any());
+    }
+    @Test void passadoOPrazoEComOutroBamLibera() {
+        jaRetirado(1L, null, 40, 5, 10); req.itens.get(0).setBamId(11);
+        service.confirmar(req);
+        verify(service.dispensacoes).saveBatch(any());
+    }
+    @Test void outroMedicamentoDoMesmoBamLibera() {
+        jaRetirado(2L, "PARACETAMOL", 0, 5, 10); req.itens.get(0).setBamId(10);
+        service.confirmar(req);
+        verify(service.dispensacoes).saveBatch(any());
+    }
     @Test void criticoSemJustificativaNaoDispensa() {
         resultado.setPossuiCritico(true);
         assertThrows(IllegalArgumentException.class, () -> service.confirmar(req));

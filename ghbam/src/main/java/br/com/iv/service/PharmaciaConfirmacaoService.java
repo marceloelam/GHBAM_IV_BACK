@@ -37,6 +37,45 @@ public class PharmaciaConfirmacaoService {
         }
     }
 
+    private static String chaveSubstancia(String texto) {
+        if (texto == null) return "";
+        return java.text.Normalizer.normalize(texto, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase().trim();
+    }
+
+    /**
+     * Mesmo medicamento (ou mesma substancia, em outra apresentacao) so volta a ser dispensado ao paciente
+     * depois do fim do periodo da retirada anterior E com outro BAM. Vale para qualquer unidade: o paciente
+     * nao pode repetir a retirada em outra farmacia. Dispensacao devolvida (ativo=false) nao conta.
+     */
+    private void exigirSemRepeticao(List<PharmaciaDispensacao> novos, List<ItemDispensacaoDto> canonicos, List<PharmaciaDispensacao> anteriores) {
+        java.time.LocalDateTime agora = java.time.LocalDateTime.now();
+        for (int i = 0; i < novos.size() && i < canonicos.size(); i++) {
+            PharmaciaDispensacao novo = novos.get(i);
+            ItemDispensacaoDto item = canonicos.get(i);
+            String ativoNovo = chaveSubstancia(item.getPrincipioAtivo());
+            for (PharmaciaDispensacao ant : anteriores) {
+                if (ant.getLote() == null || ant.getLote().getProduto() == null) continue;
+                br.com.iv.entity.PharmaciaProduto produtoAnt = ant.getLote().getProduto();
+                boolean mesmoProduto = item.getProdutoId() != null && Objects.equals(item.getProdutoId(), produtoAnt.getId());
+                String ativoAnt = chaveSubstancia(produtoAnt.getPrincipioAtivo());
+                boolean mesmaSubstancia = ativoNovo.length() >= 4 && ativoAnt.length() >= 4
+                        && (ativoNovo.equals(ativoAnt) || ativoNovo.contains(ativoAnt) || ativoAnt.contains(ativoNovo));
+                if (!mesmoProduto && !mesmaSubstancia) continue;
+                java.time.LocalDateTime libera = ant.getDataHora() != null && ant.getDuracao() != null
+                        ? ant.getDataHora().plusDays(ant.getDuracao()) : null;
+                boolean dentroDoPrazo = libera != null && libera.isAfter(agora);
+                boolean mesmoBam = novo.getBamId() != null && novo.getBamId().equals(ant.getBamId());
+                if (dentroDoPrazo || mesmoBam) {
+                    String ate = libera == null ? "" : " ate " + libera.toLocalDate().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+                    String onde = texto(ant.getUnidadeSigla()).isEmpty() ? "" : " na farmacia " + texto(ant.getUnidadeSigla());
+                    String quando = ant.getDataHora() == null ? "" : " em " + ant.getDataHora().toLocalDate().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+                    throw new IllegalArgumentException("Paciente ja retirou " + texto(ant.getProdutoNome()) + onde + quando
+                            + " (mesmo medicamento de " + texto(item.getProdutoNome()) + "): nova retirada so depois do fim do periodo" + ate + " e com outro BAM.");
+                }
+            }
+        }
+    }
+
     @Transactional
     public List<PharmaciaDispensacao> confirmar(PharmaciaConfirmacaoRequest req) {
         if (req == null || req.itens == null || req.itens.isEmpty() || req.itens.size() > 100) throw new IllegalArgumentException("Informe entre 1 e 100 itens.");
@@ -87,6 +126,7 @@ public class PharmaciaConfirmacaoService {
         }
         List<PharmaciaDispensacao> emCurso = em.createQuery("from PharmaciaDispensacao where pacienteId = :p and ativo = true", PharmaciaDispensacao.class).setParameter("p", primeiro.getPacienteId()).getResultList();
         emCurso.stream().filter(d -> d.getDuracao() != null && d.getDataHora() != null && d.getDataHora().plusDays(d.getDuracao()).isAfter(java.time.LocalDateTime.now())).map(PharmaciaDispensacao::getProdutoNome).filter(Objects::nonNull).forEach(emUso::add);
+        exigirSemRepeticao(req.itens, canonicos, emCurso);
         contexto.setMedicamentosEmUso(emUso.stream().distinct().toList());
         contexto.setItens(canonicos);
         ValidacaoFarmaceuticaResponse resultado = validacao.validar(contexto);
