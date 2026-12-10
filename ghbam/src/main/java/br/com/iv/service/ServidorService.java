@@ -33,6 +33,9 @@ public class ServidorService implements Serializable {
 	ServidorRepository servidorRepository;
 
 	@Inject
+	br.com.iv.biofingertech.BiometricoItaguaiSyncService biometricoItaguai;
+
+	@Inject
 	Servidor2Repository servidor2Repository;
 
 	@Inject
@@ -275,6 +278,7 @@ public class ServidorService implements Serializable {
 		servidor.setFoto(dto.getFoto());
 		servidor.setBiometria(dto.getBiometria());
 		servidor.setFir(dto.getBiometria());
+		biometricoItaguai.preencherSeAusente(servidor); // Itaguai: sem biometria no cadastro, busca pelo CPF
 		aplicarModeloSourceafis(servidor, dto, null);
 		if(servidor.getCorem().equals("") && !servidor.getCrm().equals(""))
 			servidor.setCorem(servidor.getCrm());
@@ -383,6 +387,7 @@ public class ServidorService implements Serializable {
 		} else if (dto.getBiometria() != null) {
 			servidor.setFir(dto.getBiometria());
 		}
+		biometricoItaguai.preencherSeAusente(servidor); // Itaguai: sem biometria no cadastro, busca pelo CPF
 		aplicarModeloSourceafis(servidor, dto, firAnterior);
 		servidor.setUsuarioad(dto.getUsuarioad() != null ? dto.getUsuarioad() : servidor.getUsuarioad());
 		if (dto.getCertificadoPfxBase64() != null && !dto.getCertificadoPfxBase64().isBlank()) {

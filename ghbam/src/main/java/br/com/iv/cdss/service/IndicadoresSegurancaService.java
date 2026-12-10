@@ -36,17 +36,9 @@ public class IndicadoresSegurancaService {
 
     public Map<String, Object> montar(String inicio, String fim, AuthenticatedUser usuario) {
         PlantaoEnfermagemService.exigirProfissional(usuario);
-        LocalDate de;
-        LocalDate ate;
-        try {
-            de = LocalDate.parse(inicio == null ? "" : inicio.trim());
-            ate = LocalDate.parse(fim == null ? "" : fim.trim());
-        } catch (DateTimeParseException e) {
-            throw new IllegalArgumentException("Periodo invalido; use aaaa-mm-dd.");
-        }
-        if (ate.isBefore(de) || ChronoUnit.DAYS.between(de, ate) > 366) {
-            throw new IllegalArgumentException("Periodo invalido (maximo de um ano).");
-        }
+        LocalDate[] periodo = periodo(inicio, fim);
+        LocalDate de = periodo[0];
+        LocalDate ate = periodo[1];
         String unidade = usuario.unidade().trim();
         LocalDateTime ini = de.atStartOfDay();
         LocalDateTime fimExclusivo = ate.plusDays(1).atStartOfDay();
@@ -62,6 +54,159 @@ public class IndicadoresSegurancaService {
                 "nota", "Estimado pela internacao (diainternacao) ate a alta (datadaacao) ou hoje."));
         r.put("pacientesDia", pacientesDia);
         r.put("dispositivos", bloco(() -> dispositivos(de, ate, usuario, pacientesDia)));
+        return r;
+    }
+
+    private static LocalDate[] periodo(String inicio, String fim) {
+        LocalDate de;
+        LocalDate ate;
+        try {
+            de = LocalDate.parse(inicio == null ? "" : inicio.trim());
+            ate = LocalDate.parse(fim == null ? "" : fim.trim());
+        } catch (DateTimeParseException e) {
+            throw new IllegalArgumentException("Periodo invalido; use aaaa-mm-dd.");
+        }
+        if (ate.isBefore(de) || ChronoUnit.DAYS.between(de, ate) > 366) {
+            throw new IllegalArgumentException("Periodo invalido (maximo de um ano).");
+        }
+        return new LocalDate[] { de, ate };
+    }
+
+    static final int LIMITE_DETALHE = 200;
+
+    /**
+     * Pacientes por tras de cada indicador (so leitura, mesma unidade e mesmo periodo).
+     * tipo: atrasadas | passagens | alertas | criticos | reconciliacao.
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> detalhe(String tipo, String inicio, String fim, AuthenticatedUser usuario) {
+        PlantaoEnfermagemService.exigirProfissional(usuario);
+        LocalDate[] periodo = periodo(inicio, fim);
+        String unidade = usuario.unidade().trim();
+        LocalDateTime ini = periodo[0].atStartOfDay();
+        LocalDateTime fimEx = periodo[1].plusDays(1).atStartOfDay();
+        String t = tipo == null ? "" : tipo.trim().toLowerCase();
+        // Cada linha: idbam, titulo, detalhe, quando, responsavel.
+        List<Object[]> base = new ArrayList<>();
+        long total;
+        switch (t) {
+            case "atrasadas" -> {
+                List<Object[]> linhas = em.createNativeQuery(
+                        "select a.idbam, a.aprazado_em, a.horario_aprazado, a.checado_em, a.checado_por, "
+                                + "(select string_agg(distinct i.medicamento, ', ') from prescricao_item_estruturado i "
+                                + "where i.idprescricao = a.idprescricao) "
+                                + "from prescricao_aprazamento_checagem a "
+                                + "where a.checado = true and a.checado_em >= :ini and a.checado_em < :fim "
+                                + "and a.idbam in (select n.nbam from novointernado n where n.unidade = :unidade)")
+                        .setParameter("ini", ini).setParameter("fim", fimEx).setParameter("unidade", unidade)
+                        .getResultList();
+                List<Object[]> atrasadas = new ArrayList<>();
+                for (Object[] l : linhas) {
+                    LocalDateTime checado = dataHora(l[3]);
+                    LocalDateTime previsto = PlantaoEnfermagemService.horarioPrevisto(dataHora(l[1]), (String) l[2]);
+                    if (previsto == null || checado == null
+                            || !"ATRASADA".equals(classificarChecagem(dataHora(l[1]), (String) l[2], checado))) continue;
+                    long atraso = ChronoUnit.MINUTES.between(previsto, checado);
+                    atrasadas.add(new Object[] { l[0], l[5] == null ? "Medicamento" : l[5],
+                            "Previsto " + previsto.toLocalTime().withSecond(0).withNano(0) + " · checado com "
+                                    + atraso + " min de atraso",
+                            checado, l[4], atraso });
+                }
+                atrasadas.sort((x, y) -> Long.compare((Long) y[5], (Long) x[5]));
+                total = atrasadas.size();
+                atrasadas.stream().limit(LIMITE_DETALHE).forEach(x -> base.add(x));
+            }
+            case "passagens" -> {
+                List<Object[]> linhas = em.createNativeQuery(
+                        "select p.idbam, p.situacao, p.entregue_por, p.entregue_em from passagem_plantao p "
+                                + "where p.unidade = :unidade and p.recebido_em is null "
+                                + "and p.entregue_em >= :ini and p.entregue_em < :fim order by p.entregue_em desc")
+                        .setParameter("unidade", unidade).setParameter("ini", ini).setParameter("fim", fimEx)
+                        .getResultList();
+                total = linhas.size();
+                for (Object[] l : linhas.stream().limit(LIMITE_DETALHE).toList()) {
+                    base.add(new Object[] { l[0], "Passagem sem recebimento", resumo((String) l[1]), dataHora(l[3]), l[2] });
+                }
+            }
+            case "alertas", "criticos", "reconciliacao" -> {
+                String filtro = switch (t) {
+                    case "criticos" -> "o.modulo_origem = :mod";
+                    case "reconciliacao" -> "o.modulo_origem = :mod";
+                    default -> "coalesce(o.modulo_origem, '-') not in (:m1, :m2, :m3)";
+                };
+                var q = em.createNativeQuery(
+                        "select o.idbam, o.alerta_codigo, o.justificativa, o.criado_em, o.usuario_nome "
+                                + "from cdss_alerta_override o where o.unidade = :unidade "
+                                + "and o.criado_em >= :ini and o.criado_em < :fim and " + filtro
+                                + " order by o.criado_em desc")
+                        .setParameter("unidade", unidade).setParameter("ini", ini).setParameter("fim", fimEx);
+                if ("criticos".equals(t)) {
+                    q.setParameter("mod", ResultadoCriticoService.MODULO);
+                } else if ("reconciliacao".equals(t)) {
+                    q.setParameter("mod", ReconciliacaoMedicamentosService.MODULO);
+                } else {
+                    q.setParameter("m1", ResultadoCriticoService.MODULO)
+                            .setParameter("m2", ReconciliacaoMedicamentosService.MODULO)
+                            .setParameter("m3", RespostaRapidaService.MODULO);
+                }
+                List<Object[]> linhas = q.getResultList();
+                total = linhas.size();
+                for (Object[] l : linhas.stream().limit(LIMITE_DETALHE).toList()) {
+                    base.add(new Object[] { l[0], l[1] == null ? "-" : l[1], resumo((String) l[2]), dataHora(l[3]), l[4] });
+                }
+            }
+            default -> throw new IllegalArgumentException("Indicador invalido.");
+        }
+        List<Integer> bams = base.stream().map(x -> x[0]).filter(x -> x instanceof Number)
+                .map(x -> ((Number) x).intValue()).distinct().toList();
+        Map<Integer, Object[]> pacientes = pacientesDosBams(bams);
+        List<Map<String, Object>> itens = new ArrayList<>();
+        for (Object[] x : base) {
+            Object[] pac = x[0] instanceof Number n ? pacientes.get(n.intValue()) : null;
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("idbam", x[0]);
+            m.put("paciente", pac == null ? null : pac[1]);
+            m.put("prontuario", pac == null ? null : pac[2]);
+            m.put("local", pac == null ? null : montarLocal(pac[3], pac[4]));
+            m.put("titulo", x[1]);
+            m.put("detalhe", x[2]);
+            m.put("quando", x[3] == null ? null : x[3].toString());
+            m.put("responsavel", x[4]);
+            itens.add(m);
+        }
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("tipo", t);
+        r.put("total", total);
+        r.put("exibidos", itens.size());
+        r.put("itens", itens);
+        return r;
+    }
+
+    private static String resumo(String texto) {
+        if (texto == null) return "";
+        String t = texto.trim().replaceAll("\\s+", " ");
+        return t.length() > 220 ? t.substring(0, 217) + "..." : t;
+    }
+
+    private static String montarLocal(Object setor, Object leito) {
+        String a = setor == null ? "" : setor.toString().trim();
+        String b = leito == null ? "" : leito.toString().trim();
+        return (a + " " + b).trim();
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<Integer, Object[]> pacientesDosBams(List<Integer> bams) {
+        Map<Integer, Object[]> r = new LinkedHashMap<>();
+        if (bams.isEmpty()) return r;
+        List<Object[]> linhas = em.createNativeQuery(
+                "select distinct on (b.idbam) b.idbam, p.nome, p.prontuario, s.setor, l.local from bam b"
+                        + " join pacientes p on p.idpaciente = b.paciente_idpaciente"
+                        + " left join novointernado n on n.nbam = b.idbam"
+                        + " left join setorcenso s on s.idsetorcenso = n.setor_idsetorcenso"
+                        + " left join localcenso l on l.idsetorlocalcenso = n.local_idsetorlocalcenso"
+                        + " where b.idbam in (:bams) order by b.idbam, coalesce(n.alta, false)")
+                .setParameter("bams", bams).getResultList();
+        for (Object[] l : linhas) r.put(((Number) l[0]).intValue(), l);
         return r;
     }
 

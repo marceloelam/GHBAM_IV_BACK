@@ -51,6 +51,9 @@ public class GerarToken {
     LoginRateLimitService loginRateLimitService;
 
     @Inject
+    br.com.iv.biofingertech.BiometricoItaguaiSyncService biometricoItaguai;
+
+    @Inject
     ServidorService servidorService;
 
     @Inject
@@ -151,6 +154,7 @@ public class GerarToken {
 
         loginRateLimitService.registrarSucessoMatricula(username);
         loginRateLimitService.registrarSucessoIp(ip);
+        biometricoItaguai.buscarNoLogin(user.matricula); // Itaguai: sem biometria no cadastro, busca em segundo plano
 
         String token = tokenService.gerarToken(user);
 

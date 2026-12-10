@@ -2719,11 +2719,10 @@ FROM public.bam
 				<textElement>
 					<paragraph leftIndent="5" rightIndent="5" spacingBefore="2" spacingAfter="2"/>
 				</textElement>
-				<textFieldExpression><![CDATA[$F{relato}]]></textFieldExpression>
+				<textFieldExpression><![CDATA[($F{relato} == null || "null".equalsIgnoreCase($F{relato}.trim())) ? "" : $F{relato}]]></textFieldExpression>
 			</textField>
 			<frame>
 				<reportElement positionType="Float" x="0" y="176" width="556" height="38" uuid="716f7d50-7885-4c1d-a0c5-7157a6d8d001">
-					<printWhenExpression><![CDATA[$F{assinatura_id} != null]]></printWhenExpression>
 				</reportElement>
 				<box>
 					<topPen lineWidth="0.5" lineStyle="Solid" lineColor="#2E7D32"/>
@@ -2743,14 +2742,14 @@ FROM public.bam
 					<textElement>
 						<font size="7"/>
 					</textElement>
-					<textFieldExpression><![CDATA["Assinado por: " + ($F{assinatura_assinado_por} == null ? "Profissional nao informado" : $F{assinatura_assinado_por}) + " | Matricula: " + ($F{assinatura_matricula} == null ? "-" : $F{assinatura_matricula}) + " | Data/hora: " + ($F{assinatura_data_hora} == null ? "-" : $F{assinatura_data_hora})]]></textFieldExpression>
+					<textFieldExpression><![CDATA[($F{assinatura_id} == null ? "Sem assinatura digital registrada - assinar e carimbar: ______________________________" : "Assinado por: " + ($F{assinatura_assinado_por} == null ? "Profissional nao informado" : $F{assinatura_assinado_por})) + " | Matricula: " + ($F{assinatura_matricula} == null ? "-" : $F{assinatura_matricula}) + " | Data/hora: " + ($F{assinatura_data_hora} == null ? "-" : $F{assinatura_data_hora})]]></textFieldExpression>
 				</textField>
 				<textField>
 					<reportElement x="5" y="25" width="546" height="10" uuid="716f7d50-7885-4c1d-a0c5-7157a6d8d004"/>
 					<textElement>
 						<font size="6"/>
 					</textElement>
-					<textFieldExpression><![CDATA["Documento: RESUMO_ALTA #" + $F{idresumoalta} + " | Hash SHA-256: " + ($F{assinatura_hash} == null ? "-" : $F{assinatura_hash})]]></textFieldExpression>
+					<textFieldExpression><![CDATA["Documento: RESUMO_ALTA #" + $F{idresumoalta} + ($F{assinatura_id} == null ? "" : " | Hash SHA-256: " + ($F{assinatura_hash} == null ? "-" : $F{assinatura_hash}))]]></textFieldExpression>
 				</textField>
 			</frame>
 			<textField>

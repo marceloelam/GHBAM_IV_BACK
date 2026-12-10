@@ -31,7 +31,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import br.com.iv.iaauditoria.IaAuditoriaContexto;
 import br.com.iv.iaauditoria.IaAuditoriaService;
-import br.com.iv.util.AcessoIa;
+import br.com.iv.util.ReservaGratuitaIa;
 import br.gov.secure.AppSecrets;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
@@ -209,7 +209,7 @@ public class HuggingFaceProxyResource {
             if (groq != null) return groq;
         }
         if (soModeloValidado) return null;
-        for (String modelo : AcessoIa.listaModelos(AppSecrets.OPENROUTER_MODELS)) {
+        for (String modelo : ReservaGratuitaIa.ativos(AppSecrets.OPENROUTER_MODELS)) {
             Response reserva = tentarReserva("openrouter", OPENROUTER_URL, AppSecrets.OPENROUTER_API_KEY, modelo, body, TIMEOUT_LISTA_MS, inicio);
             if (reserva != null) return reserva;
         }
@@ -230,6 +230,7 @@ public class HuggingFaceProxyResource {
             String respBody = resp.body() == null ? "" : resp.body();
             System.out.println("[HuggingFaceProxy] reserva " + provedor + " model=" + modelo + " status=" + status + " bytes=" + respBody.length());
             auditar(provedor, body, modelo, status, respBody, null, inicio);
+            if (status == 429 && "openrouter".equals(provedor)) ReservaGratuitaIa.registrarLimite(modelo);
             if (status != 200 || !temConteudo(respBody)) return null;
             return Response.ok(respBody).type(MediaType.APPLICATION_JSON).header("X-GHBAM-IA-Provedor", provedor).build();
         } catch (Exception e) {

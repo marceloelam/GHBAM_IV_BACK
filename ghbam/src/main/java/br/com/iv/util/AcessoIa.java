@@ -168,11 +168,12 @@ public class AcessoIa {
     /** Ultimo recurso: percorre OPENROUTER_MODELS, sempre com a exigencia de privacidade de comPrivacidade. */
     private <T> T reservaOpenRouter(ChamadaModelo<T> chamada) throws Exception {
         Exception ultima = null;
-        for (String modelo : listaModelos(AppSecrets.OPENROUTER_MODELS)) {
+        for (String modelo : ReservaGratuitaIa.ativos(AppSecrets.OPENROUTER_MODELS)) {
             try {
                 return chamada.executar(modelo);
             } catch (Exception e) {
                 ultima = e;
+                if (e.getMessage() != null && e.getMessage().contains(": 429 ")) ReservaGratuitaIa.registrarLimite(modelo);
                 System.out.println("[AcessoIa] Reserva " + modelo + " falhou: " + e.getClass().getSimpleName());
             }
         }

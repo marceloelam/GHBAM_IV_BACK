@@ -311,6 +311,14 @@ public class CdssResource {
     }
 
     @GET
+    @Path("indicadores-seguranca/detalhe")
+    public Response indicadoresSegurancaDetalhe(@jakarta.ws.rs.QueryParam("tipo") String tipo,
+            @jakarta.ws.rs.QueryParam("inicio") String inicio, @jakarta.ws.rs.QueryParam("fim") String fim,
+            @Context ContainerRequestContext context) {
+        return executar(() -> Response.ok(indicadoresService.detalhe(tipo, inicio, fim, usuarioDaSessao(context))).build());
+    }
+
+    @GET
     @Path("regras-dose/gestao")
     public Response gestaoRegrasDose() {
         return Response.ok(regraDoseService.listar()).build();

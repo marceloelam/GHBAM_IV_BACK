@@ -102,4 +102,16 @@ public class ServidorRepository implements PanacheRepository<Servidor> {
 				modelo, matricula);
 	}
 
+	// Sincronizacao com o biometrico de Itaguai: so quem nao tem biometria nem fir e tem CPF.
+	public List<Servidor> listarSemBiometriaComCpf() {
+		return find("(biometria is null or biometria = '') and (fir is null or fir = '') and cpf is not null and cpf <> ''").list();
+	}
+
+	// Condicao repetida no UPDATE: nunca sobrescreve biometria cadastrada entre a leitura e a gravacao.
+	@jakarta.transaction.Transactional
+	public int salvarBiometriaSeAusente(int idservidor, String template) {
+		return update("biometria = ?1, fir = ?1, biometriaSourceafis = null where idservidor = ?2 "
+				+ "and (biometria is null or biometria = '') and (fir is null or fir = '')", template, idservidor);
+	}
+
 }
