@@ -258,7 +258,9 @@ public class GerarToken {
         }
 
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("unidadeAtual", atual.unidade());
+        // Unidade da sessao (claim do JWT) apos a troca; sem Bearer valido, a do cadastro.
+        String daSessao = securityPermissionService.unidadeDoAuthorization(httpHeaders.getHeaderString(HttpHeaders.AUTHORIZATION));
+        body.put("unidadeAtual", daSessao.isBlank() ? atual.unidade() : daSessao);
         body.put("unidades", unidades);
         return Response.ok(body).build();
     }

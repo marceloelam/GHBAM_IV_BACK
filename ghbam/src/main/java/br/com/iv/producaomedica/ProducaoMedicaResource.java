@@ -37,7 +37,11 @@ public class ProducaoMedicaResource {
     }
     private AuthenticatedUser usuario(){AuthenticatedUser u=(AuthenticatedUser)request.getProperty("ghbam.user");return u!=null?u:security.resolve(request);}
     private static boolean autorizado(AuthenticatedUser u){return u!=null&&(u.hasPermission("pproducaomedica")||u.hasPermission("kadm"));}
-    private static String unidadeEfetiva(AuthenticatedUser u){return limpa(u.unidade());}
+    // Unidade da sessao (claim do JWT, atualizada na troca de unidade); cai para a do cadastro se nao houver.
+    private String unidadeEfetiva(AuthenticatedUser u){
+        String sessao=limpa(security.unidadeDaSessao(request));
+        return sessao!=null?sessao:limpa(u.unidade());
+    }
     private static String limpa(String valor){return valor==null||valor.isBlank()?null:valor.trim();}
     private static Response proibido(){return Response.status(Response.Status.FORBIDDEN).entity("{\"erro\":\"Acesso restrito a Producao Medica.\"}").build();}
     private static LocalDate data(String valor,String nome){if(valor==null||valor.isBlank())throw new BadRequestException(nome+" e obrigatorio (yyyy-MM-dd)");try{return LocalDate.parse(valor);}catch(DateTimeParseException e){throw new BadRequestException(nome+" invalido; use yyyy-MM-dd");}}

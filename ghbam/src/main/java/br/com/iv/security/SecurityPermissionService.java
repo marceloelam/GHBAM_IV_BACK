@@ -200,7 +200,19 @@ public class SecurityPermissionService {
     }
 
     public AuthenticatedUser resolve(ContainerRequestContext requestContext) {
-        return resolveFromHeaderLookup(requestContext::getHeaderString);
+        AuthenticatedUser usuario = resolveFromHeaderLookup(requestContext::getHeaderString);
+        // Troca de unidade so muda o claim "unidade" do JWT (assinado, emitido apos validar o acesso).
+        // Sem isto, user.unidade() devolvia sempre a unidade do cadastro e as telas ignoravam a troca.
+        if (usuario != null && !safe(usuario.matricula()).isBlank()) {
+            String authorization = requestContext.getHeaderString(HttpHeaders.AUTHORIZATION);
+            if (clienteDoAuthorization(authorization) == null) {
+                String daSessao = unidadeDoAuthorization(authorization);
+                if (!daSessao.isBlank() && !daSessao.equals(usuario.unidade())) {
+                    return usuario.comUnidade(daSessao);
+                }
+            }
+        }
+        return usuario;
     }
 
     // Mesma resolucao de resolve(ContainerRequestContext), pra uso fora do
