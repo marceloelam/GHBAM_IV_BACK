@@ -67,7 +67,7 @@ public class RoutePermissionCatalog {
                     "kassistencia", "knutricao", "kfonoaudiologia", "kpsicologia"),
             entry("api/usuario-logado", "krecepcao", "ktriagem", "kmedico", "kenfermagem", "kadm"),
             entry("api/usuarios-conectados", "krecepcao", "ktriagem", "kmedico", "kenfermagem", "ktcenfermagem", "kfaturamento", "pchatprofissionais", "kadm", "ksubadm"),
-            entry("bulario", "kmedico", "kenfermagem", "ktriagem", "kadm"),
+            entry("bulario", "kmedico", "kenfermagem", "ktriagem", "kfarmaciacentral", "kfarmhmsfx", "kremedios", "pfarmaciaprodutos", "kadm"),
             entry("cbo", "krecepcao", "ktriagem", "kmedico", "kenfermagem", "kfaturamento", "kadm"),
             entry("cid", "ktriagem", "kmedico", "kenfermagem", "kfaturamento", "kadm"),
             // Conferencia da embalagem na checagem a beira-leito: quem administra e,
