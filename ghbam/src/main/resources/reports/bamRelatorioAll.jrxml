@@ -1555,12 +1555,12 @@ WHERE
 				</textElement>
 				<textFieldExpression><![CDATA[$F{destino}]]></textFieldExpression>
 			</textField>
-			<textField>
+			<textField isBlankWhenNull="true">
 				<reportElement x="282" y="382" width="266" height="107" isPrintWhenDetailOverflows="true" uuid="2b8257c9-626d-4a5d-bcf0-b83c87b86eb7"/>
 				<textElement>
 					<font size="8"/>
 				</textElement>
-				<textFieldExpression><![CDATA[$F{obs_saida}]]></textFieldExpression>
+				<textFieldExpression><![CDATA[($F{obs_saida} == null || "null".equalsIgnoreCase($F{obs_saida}.trim())) ? "" : $F{obs_saida}]]></textFieldExpression>
 			</textField>
 			<textField>
 				<reportElement x="283" y="344" width="266" height="15" uuid="b46a2098-0a37-4e8a-852c-44766a7f637b">
@@ -1571,19 +1571,19 @@ WHERE
 				</textElement>
 				<textFieldExpression><![CDATA[$F{encaminhamento}]]></textFieldExpression>
 			</textField>
-			<textField>
+			<textField isBlankWhenNull="true">
 				<reportElement x="9" y="517" width="538" height="42" isPrintWhenDetailOverflows="true" uuid="f06d2dda-b4e4-4cb1-b9a8-df56e999b55c"/>
 				<textElement>
 					<font size="8"/>
 				</textElement>
-				<textFieldExpression><![CDATA[$F{parecer_especialista}]]></textFieldExpression>
+				<textFieldExpression><![CDATA[($F{parecer_especialista} == null || "null".equalsIgnoreCase($F{parecer_especialista}.trim())) ? "" : $F{parecer_especialista}]]></textFieldExpression>
 			</textField>
-			<textField>
+			<textField isBlankWhenNull="true">
 				<reportElement x="9" y="616" width="537" height="43" isPrintWhenDetailOverflows="true" uuid="0ab69fa5-1dd8-4dff-b0a4-23a50088d7a3"/>
 				<textElement>
 					<font size="8"/>
 				</textElement>
-				<textFieldExpression><![CDATA[$F{obs_enfermagem}]]></textFieldExpression>
+				<textFieldExpression><![CDATA[($F{obs_enfermagem} == null || "null".equalsIgnoreCase($F{obs_enfermagem}.trim())) ? "" : $F{obs_enfermagem}]]></textFieldExpression>
 			</textField>
 			<textField>
 				<reportElement x="8" y="404" width="15" height="15" uuid="c43e78bb-498b-4ffb-b929-f7148a895c0a"/>

@@ -2196,12 +2196,12 @@ WHERE
 				</textElement>
 				<text><![CDATA[Chefe de equipe - Assinatura / Carimbo]]></text>
 			</staticText>
-			<textField>
+			<textField isBlankWhenNull="true">
 				<reportElement x="9" y="21" width="538" height="106" isPrintWhenDetailOverflows="true" uuid="4076f4fd-6465-4af3-9c76-21fd7c36faca"/>
 				<textElement>
 					<font size="8"/>
 				</textElement>
-				<textFieldExpression><![CDATA[$F{parecer_especialista}]]></textFieldExpression>
+				<textFieldExpression><![CDATA[($F{parecer_especialista} == null || "null".equalsIgnoreCase($F{parecer_especialista}.trim())) ? "" : $F{parecer_especialista}]]></textFieldExpression>
 			</textField>
 			<textField>
 				<reportElement x="11" y="131" width="260" height="11" uuid="36e308df-ea83-4768-8070-76f16266dadf"/>

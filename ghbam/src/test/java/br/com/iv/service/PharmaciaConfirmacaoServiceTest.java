@@ -35,6 +35,9 @@ class PharmaciaConfirmacaoServiceTest {
         TypedQuery<PharmaciaDispensacao> emCurso = mock(TypedQuery.class);
         when(service.em.createQuery(anyString(), eq(PharmaciaDispensacao.class))).thenReturn(emCurso);
         when(emCurso.setParameter(anyString(), any())).thenReturn(emCurso); when(emCurso.getResultList()).thenReturn(List.of());
+        TypedQuery<PrescricaoItemEstruturado> ativos = mock(TypedQuery.class);
+        when(service.em.createQuery(anyString(), eq(PrescricaoItemEstruturado.class))).thenReturn(ativos);
+        when(ativos.setParameter(anyString(), any())).thenReturn(ativos); when(ativos.getResultList()).thenReturn(List.of());
         TypedQuery<ProntuarioClinicoItem> query = mock(TypedQuery.class);
         when(service.em.createQuery(anyString(), eq(ProntuarioClinicoItem.class))).thenReturn(query);
         when(query.setParameter(anyString(), any())).thenReturn(query);
