@@ -41,7 +41,7 @@ import jakarta.persistence.EntityManager;
 
 /**
  * Locução da chamada de paciente gerada no servidor, com voz neural local
- * (Kokoro via sherpa-onnx, ou Piper). Nada sai da rede do hospital.
+ * (Kokoro ou Supertonic via sherpa-onnx, ou Piper). Nada sai da rede do hospital.
  *
  * O painel é kiosk público (sem login) e o sistema poderá ficar na internet.
  * Por isso o áudio da chamada NÃO aceita texto livre: só é montado a partir de
@@ -77,6 +77,7 @@ public class PainelVozService {
 	}
 
 	static final List<Voz> CATALOGO = List.of(
+			new Voz("supertonic-f2", "Flora", "feminina", "supertonic", "4", "Rápida e natural"),
 			new Voz("kokoro-dora", "Dora", "feminina", "kokoro", "42", "Mais natural"),
 			new Voz("kokoro-alex", "Alex", "masculina", "kokoro", "43", "Mais natural"),
 			new Voz("kokoro-santa", "Santa", "masculina", "kokoro", "44", "Mais natural"),
@@ -107,6 +108,10 @@ public class PainelVozService {
 	private final java.net.http.HttpClient httpClient = java.net.http.HttpClient.newBuilder()
 			.connectTimeout(java.time.Duration.ofSeconds(2))
 			.build();
+
+	// Modelo Supertonic (só pelo serviço de voz, que roda na mesma máquina).
+	@ConfigProperty(name = "ghbam.painel.voz.supertonic.modelo-dir", defaultValue = "/opt/tts/sherpa-onnx-supertonic-3-tts-int8-2026-05-11")
+	String supertonicModeloDir;
 
 	@ConfigProperty(name = "ghbam.painel.voz.piper.executavel", defaultValue = "/opt/tts/piper/piper")
 	String piperExecutavel;
@@ -197,6 +202,10 @@ public class PainelVozService {
 	private boolean disponivel(Voz voz) {
 		if ("kokoro".equals(voz.motor())) {
 			return servicoKokoroConfigurado() || kokoroLinhaDeComandoInstalado();
+		}
+		if ("supertonic".equals(voz.motor())) {
+			return servicoKokoroConfigurado()
+					&& Files.isRegularFile(Path.of(supertonicModeloDir, "vector_estimator.int8.onnx"));
 		}
 		return Files.isRegularFile(Path.of(piperExecutavel))
 				&& Files.isRegularFile(Path.of(piperDir, voz.parametro()));
@@ -363,7 +372,8 @@ public class PainelVozService {
 	private byte[] sintetizarViaServico(String texto, Voz voz) throws Exception {
 		String base = kokoroServicoUrl.orElseThrow().replaceAll("/+$", "");
 		java.net.http.HttpRequest req = java.net.http.HttpRequest.newBuilder(
-				java.net.URI.create(base + "/falar?sid=" + voz.parametro()))
+				java.net.URI.create(base + ("supertonic".equals(voz.motor()) ? "/supertonic" : "/falar")
+						+ "?sid=" + voz.parametro()))
 				.timeout(java.time.Duration.ofSeconds(timeoutSegundos))
 				.header("Content-Type", "text/plain; charset=utf-8")
 				.POST(java.net.http.HttpRequest.BodyPublishers.ofString(texto, StandardCharsets.UTF_8))
@@ -386,6 +396,11 @@ public class PainelVozService {
 					throw e;
 				}
 			}
+		}
+		// Supertonic não tem modo linha de comando: se o serviço falhar, o painel usa a voz do navegador.
+		if ("supertonic".equals(voz.motor())) {
+			// O Supertonic pronuncia mal a letra em "Raio X"; escreve como se fala, só no áudio.
+			return sintetizarViaServico(texto.replaceAll("(?i)\\b(raio)[ -]x\\b", "$1 chis"), voz);
 		}
 		limparTemporariosAntigos();
 		Path saida = Files.createTempFile(PREFIXO_TEMP, ".wav");

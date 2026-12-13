@@ -33,6 +33,15 @@ if [ ! -f "$BASE/$MODELO/model.onnx" ]; then
   rm -f /tmp/$MODELO.tar.bz2   # não deixa o compactado ocupando disco
 fi
 
+# Supertonic: voz "Flora" (~130 MB). Licença OpenRAIL-M, mantida junto do modelo.
+SUPERTONIC=sherpa-onnx-supertonic-3-tts-int8-2026-05-11
+if [ ! -f "$BASE/$SUPERTONIC/vector_estimator.int8.onnx" ]; then
+  echo "Baixando a voz Supertonic..."
+  curl -fSL -o /tmp/$SUPERTONIC.tar.bz2 "$RELEASE/tts-models/$SUPERTONIC.tar.bz2"
+  tar -xjf /tmp/$SUPERTONIC.tar.bz2 -C "$BASE"
+  rm -f /tmp/$SUPERTONIC.tar.bz2
+fi
+
 # Piper: voz "Faber" (mais rápida). O backend a procura em $BASE/piper e $BASE/piper-vozes.
 if [ ! -x "$BASE/piper/piper" ]; then
   echo "Baixando o Piper..."

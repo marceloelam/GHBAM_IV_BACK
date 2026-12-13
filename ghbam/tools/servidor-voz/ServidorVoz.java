@@ -1,4 +1,5 @@
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -18,15 +19,17 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.k2fsa.sherpa.onnx.GeneratedAudio;
+import com.k2fsa.sherpa.onnx.GenerationConfig;
 import com.k2fsa.sherpa.onnx.OfflineTts;
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig;
 import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig;
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig;
+import com.k2fsa.sherpa.onnx.OfflineTtsSupertonicModelConfig;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
 /**
- * Serviço de voz do painel de chamada do GHBAM (Kokoro via sherpa-onnx).
+ * Serviço de voz do painel de chamada do GHBAM (Kokoro e Supertonic via sherpa-onnx).
  *
  * Roda separado do backend: carrega o modelo UMA vez e fica ouvindo só em
  * 127.0.0.1. Gera a frase em trechos (vírgula, ponto) e junta com pausas de
@@ -38,7 +41,9 @@ import com.sun.net.httpserver.HttpServer;
  *
  * Uso: java -cp "sherpa-onnx-jvm.jar;sherpa-onnx-native-lib-<so>.jar" ServidorVoz.java
  * Variáveis: VOZ_MODELO_DIR (pasta kokoro-multi-lang-v1_0), VOZ_PORTA (8099),
- * VOZ_INSTANCIAS (cópias do modelo, ~400 MB cada; padrão 1), VOZ_THREADS (padrão: núcleos / cópias)
+ * VOZ_INSTANCIAS (cópias do modelo, ~400 MB cada; padrão 1), VOZ_THREADS (padrão: núcleos / cópias),
+ * VOZ_SUPERTONIC_DIR (opcional; padrão: pasta do Supertonic ao lado do modelo Kokoro).
+ * Supertonic 3: licença OpenRAIL-M (ver LICENSE do modelo); o painel avisa que a voz é gerada por computador.
  */
 public class ServidorVoz {
 
@@ -50,6 +55,7 @@ public class ServidorVoz {
     private static final BlockingQueue<OfflineTts> MODELOS = new LinkedBlockingQueue<>();
     private static int numVozes;
     private static int taxa;
+    private static OfflineTts supertonic; // null = modelo não instalado
 
     public static void main(String[] args) throws Exception {
         String dir = env("VOZ_MODELO_DIR", "/opt/tts/kokoro-multi-lang-v1_0");
@@ -83,10 +89,13 @@ public class ServidorVoz {
         System.out.printf("%d cópia(s) do modelo carregada(s) em %d ms (%d núcleos cada, %d Hz, %d vozes)%n",
                 instancias, System.currentTimeMillis() - inicio, threads, taxa, numVozes);
 
+        carregarSupertonic(dir, threads);
+
         // Só na própria máquina: quem acessa é o backend do GHBAM.
         HttpServer servidor = HttpServer.create(new InetSocketAddress("127.0.0.1", porta), 32);
         servidor.createContext("/saude", t -> responder(t, 200, "text/plain", "ok".getBytes(StandardCharsets.UTF_8)));
         servidor.createContext("/falar", ServidorVoz::falar);
+        servidor.createContext("/supertonic", ServidorVoz::falarSupertonic);
         servidor.setExecutor(Executors.newFixedThreadPool(instancias + 2));
         servidor.start();
         System.out.println("Serviço de voz ouvindo em http://127.0.0.1:" + porta);
@@ -102,10 +111,7 @@ public class ServidorVoz {
             int sid = Integer.parseInt(q.getOrDefault("sid", "42"));
             // Falado em trechos o Kokoro alonga o fim de cada um; 1.1 compensa sem acelerar demais.
             float velocidade = Float.parseFloat(q.getOrDefault("velocidade", "1.1"));
-            String texto;
-            try (InputStream in = t.getRequestBody()) {
-                texto = new String(in.readNBytes(MAX_CARACTERES * 4 + 1), StandardCharsets.UTF_8).trim();
-            }
+            String texto = lerTexto(t);
             if (texto.isEmpty() || texto.length() > MAX_CARACTERES || sid < 0 || sid >= numVozes
                     || velocidade < 0.5f || velocidade > 2f) {
                 responder(t, 400, "text/plain", new byte[0]);
@@ -118,6 +124,84 @@ public class ServidorVoz {
         } catch (Exception e) {
             System.err.println("Falha na síntese: " + e.getClass().getSimpleName());
             responder(t, 500, "text/plain", new byte[0]);
+        }
+    }
+
+    // ---------------------------------------------------------------- Supertonic
+
+    private static void carregarSupertonic(String dirKokoro, int threads) {
+        String dir = env("VOZ_SUPERTONIC_DIR", new File(dirKokoro).getAbsoluteFile().getParent()
+                + "/sherpa-onnx-supertonic-3-tts-int8-2026-05-11") + "/";
+        if (!new File(dir + "vector_estimator.int8.onnx").isFile()) {
+            System.out.println("Supertonic não instalado; seguindo só com o Kokoro.");
+            return;
+        }
+        OfflineTtsSupertonicModelConfig modelo = OfflineTtsSupertonicModelConfig.builder()
+                .setDurationPredictor(dir + "duration_predictor.int8.onnx")
+                .setTextEncoder(dir + "text_encoder.int8.onnx")
+                .setVectorEstimator(dir + "vector_estimator.int8.onnx")
+                .setVocoder(dir + "vocoder.int8.onnx")
+                .setTtsJson(dir + "tts.json")
+                .setUnicodeIndexer(dir + "unicode_indexer.bin")
+                .setVoiceStyle(dir + "voice.bin")
+                .build();
+        supertonic = new OfflineTts(OfflineTtsConfig.builder().setModel(OfflineTtsModelConfig.builder()
+                .setSupertonic(modelo).setNumThreads(threads).setDebug(false).setProvider("cpu").build()).build());
+        System.out.println("Supertonic carregado.");
+    }
+
+    private static void falarSupertonic(HttpExchange t) throws IOException {
+        try {
+            if (supertonic == null || !"POST".equals(t.getRequestMethod())) {
+                responder(t, 404, "text/plain", new byte[0]);
+                return;
+            }
+            int sid = Integer.parseInt(consulta(t.getRequestURI().getRawQuery()).getOrDefault("sid", "1"));
+            String texto = lerTexto(t);
+            if (texto.isEmpty() || texto.length() > MAX_CARACTERES || sid < 0 || sid >= supertonic.getNumSpeakers()) {
+                responder(t, 400, "text/plain", new byte[0]);
+                return;
+            }
+            long inicio = System.currentTimeMillis();
+            GenerationConfig geracao = new GenerationConfig();
+            geracao.setSid(sid);
+            geracao.setNumSteps(8);
+            geracao.setSpeed(1.05f);
+            geracao.setExtra(Map.of("lang", "pt"));
+            GeneratedAudio audio;
+            synchronized (ServidorVoz.class) {
+                audio = supertonic.generateWithConfigAndCallback(texto, geracao, amostras -> { });
+            }
+            byte[] wav = wav(pcmAmplificado(audio.getSamples()), audio.getSampleRate());
+            System.out.printf("Locução Supertonic gerada em %d ms%n", System.currentTimeMillis() - inicio);
+            responder(t, 200, "audio/wav", wav);
+        } catch (Exception e) {
+            System.err.println("Falha na síntese: " + e.getClass().getSimpleName());
+            responder(t, 500, "text/plain", new byte[0]);
+        }
+    }
+
+    // As vozes saem baixas para o saguão: leva a fala a -9 dB, com limitador suave nos picos.
+    private static byte[] pcmAmplificado(float[] s) {
+        double soma = 0;
+        int n = 0;
+        for (float v : s) {
+            if (Math.abs(v) > 0.01f) {
+                soma += v * v;
+                n++;
+            }
+        }
+        double ganho = n == 0 ? 1 : Math.pow(10, -9 / 20.0) / Math.sqrt(soma / n);
+        ByteBuffer b = ByteBuffer.allocate(s.length * 2).order(ByteOrder.LITTLE_ENDIAN);
+        for (float v : s) {
+            b.putShort((short) Math.round(Math.tanh(v * ganho / 0.97) * 0.97 * 32767));
+        }
+        return b.array();
+    }
+
+    private static String lerTexto(HttpExchange t) throws IOException {
+        try (InputStream in = t.getRequestBody()) {
+            return new String(in.readNBytes(MAX_CARACTERES * 4 + 1), StandardCharsets.UTF_8).trim();
         }
     }
 
@@ -207,7 +291,14 @@ public class ServidorVoz {
                 pcm.writeBytes(new byte[taxa * 2 * ms / 1000]);
             }
         }
-        return wav(pcm.toByteArray());
+        // Mesmo volume da Flora: o Kokoro também sai baixo para o saguão.
+        byte[] bruto = pcm.toByteArray();
+        ByteBuffer in = ByteBuffer.wrap(bruto).order(ByteOrder.LITTLE_ENDIAN);
+        float[] amostras = new float[bruto.length / 2];
+        for (int i = 0; i < amostras.length; i++) {
+            amostras[i] = in.getShort() / 32768f;
+        }
+        return wav(pcmAmplificado(amostras), taxa);
     }
 
     private static byte[] pcmSemSilencioNasPontas(float[] s) {
@@ -224,7 +315,7 @@ public class ServidorVoz {
         return b.array();
     }
 
-    private static byte[] wav(byte[] dados) {
+    private static byte[] wav(byte[] dados, int taxa) {
         ByteBuffer h = ByteBuffer.allocate(44 + dados.length).order(ByteOrder.LITTLE_ENDIAN);
         h.put("RIFF".getBytes(StandardCharsets.US_ASCII)).putInt(36 + dados.length)
                 .put("WAVE".getBytes(StandardCharsets.US_ASCII)).put("fmt ".getBytes(StandardCharsets.US_ASCII))
