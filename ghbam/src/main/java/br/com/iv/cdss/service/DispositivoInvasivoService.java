@@ -34,6 +34,9 @@ public class DispositivoInvasivoService {
         TIPOS.put("TQT", "Traqueostomia");
         TIPOS.put("CAT_ARTERIAL", "Cateter arterial");
         TIPOS.put("DRENO", "Dreno");
+        TIPOS.put("AVP", "Acesso venoso periferico");
+        TIPOS.put("SNE", "Sonda nasoenteral");
+        TIPOS.put("SNG", "Sonda nasogastrica");
     }
 
     @Inject

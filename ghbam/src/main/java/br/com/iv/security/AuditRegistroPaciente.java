@@ -91,6 +91,8 @@ final class AuditRegistroPaciente {
         ROTAS.put("centro-cirurgico", CirurgiaAgendamento.class);
         ROTAS.put("cdss/plantao/passagem", PassagemPlantao.class);
         ROTAS.put("cdss/plantao/dispositivo", DispositivoInvasivo.class);
+        ROTAS.put("cdss/plantao/lesao", br.com.iv.cdss.entity.LesaoPeleAvaliacao.class);
+        ROTAS.put("cdss/plantao/registro", br.com.iv.cdss.entity.RegistroBeiraLeito.class);
         ROTAS.put("assinaturas-clinicas", AssinaturaClinica.class);
         ROTAS.put("api/assinaturas-clinicas", AssinaturaClinica.class);
         ROTAS.put("api/odontologia", OdontologiaAtendimento.class);

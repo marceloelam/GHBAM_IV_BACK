@@ -82,6 +82,8 @@ public class RoutePermissionCatalog {
             entry("ia-codificacao", "kmedico", "kfaturamento", "pnir", "kadm"),
             entry("imagem-ia", "kmedico", "kenfermagem", "ktcenfermagem", "krx", "ktomografia", "kadm"),
             // Painel do plantao: so leitura, internados da unidade da sessao.
+            entry("cdss/plantao/lesao", "kenfermagem", "kmedico", "kadm"),
+            entry("cdss/plantao/registro", "kenfermagem", "ktcenfermagem", "kmedico", "kadm"),
             entry("cdss/plantao", "kenfermagem", "ktcenfermagem", "kmedico", "pnir", "penfermariaseleitos", "kadm"),
             // "O que voce precisa saber hoje": mesma leitura do plantao, agrupada por pendencia.
             entry("cdss/hoje", "kenfermagem", "ktcenfermagem", "kmedico", "pnir", "penfermariaseleitos", "kadm"),

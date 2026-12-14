@@ -64,6 +64,12 @@ public class CdssResource {
     br.com.iv.cdss.service.DispositivoInvasivoService dispositivoService;
 
     @Inject
+    br.com.iv.cdss.service.LesaoPeleService lesaoService;
+
+    @Inject
+    br.com.iv.cdss.service.RegistroBeiraLeitoService beiraLeitoService;
+
+    @Inject
     br.com.iv.cdss.service.IndicadoresSegurancaService indicadoresService;
 
     @Inject
@@ -294,6 +300,45 @@ public class CdssResource {
             @Context ContainerRequestContext context) {
         String motivo = corpo == null ? null : corpo.get("motivo");
         return executar(() -> Response.ok(dispositivoService.retirar(id, motivo, usuarioDaSessao(context))).build());
+    }
+
+    @POST
+    @Path("plantao/lesao")
+    public Response avaliarLesao(br.com.iv.cdss.dto.LesaoPeleRequest request, @Context ContainerRequestContext context) {
+        return executar(() -> Response.status(Response.Status.CREATED)
+                .entity(lesaoService.avaliar(request, usuarioDaSessao(context))).build());
+    }
+
+    @GET
+    @Path("plantao/lesao/bam/{idbam}")
+    public Response historicoLesoes(@PathParam("idbam") int idbam, @Context ContainerRequestContext context) {
+        return executar(() -> Response.ok(lesaoService.historico(idbam, usuarioDaSessao(context))).build());
+    }
+
+    @POST
+    @Path("plantao/registro")
+    public Response registrarBeiraLeito(br.com.iv.cdss.dto.RegistroBeiraLeitoRequest request,
+            @Context ContainerRequestContext context) {
+        return executar(() -> Response.status(Response.Status.CREATED)
+                .entity(beiraLeitoService.registrar(request, usuarioDaSessao(context))).build());
+    }
+
+    @GET
+    @Path("plantao/registro/bam/{idbam}")
+    public Response historicoBeiraLeito(@PathParam("idbam") int idbam, @Context ContainerRequestContext context) {
+        return executar(() -> Response.ok(beiraLeitoService.historico(idbam, usuarioDaSessao(context))).build());
+    }
+
+    @GET
+    @Path("plantao/conferente/{matricula}")
+    public Response conferente(@PathParam("matricula") String matricula, @Context ContainerRequestContext context) {
+        return executar(() -> Response.ok(beiraLeitoService.conferente(matricula, usuarioDaSessao(context))).build());
+    }
+
+    @GET
+    @Path("plantao/dimensionamento")
+    public Response dimensionamento(@Context ContainerRequestContext context) {
+        return executar(() -> Response.ok(beiraLeitoService.dimensionamento(usuarioDaSessao(context))).build());
     }
 
     @GET

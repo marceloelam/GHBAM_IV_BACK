@@ -48,6 +48,12 @@ public class PlantaoEnfermagemService {
     DispositivoInvasivoService dispositivoService;
 
     @Inject
+    LesaoPeleService lesaoService;
+
+    @Inject
+    RegistroBeiraLeitoService beiraLeitoService;
+
+    @Inject
     DeterioracaoNews2Service news2Service;
 
     // NEWS2 e apoio: se o calculo falhar, o painel do plantao abre sem ele.
@@ -86,6 +92,10 @@ public class PlantaoEnfermagemService {
         Map<Integer, Map<String, Object>> passagens = ultimasPassagens(bams, LocalDateTime.now());
         Map<Integer, List<Map<String, Object>>> dispositivos = dispositivoService == null
                 ? Map.of() : dispositivoService.ativosPorBam(bams);
+        Map<Integer, List<Map<String, Object>>> lesoes = lesaoService == null
+                ? Map.of() : lesaoService.ativasPorBam(bams);
+        Map<Integer, Map<String, Object>> beira = beiraLeitoService == null
+                ? Map.of() : beiraLeitoService.pendenciasPorBam(bams, unidade);
         Map<Integer, Map<String, Object>> news2 = news2PorBam(bams);
         Map<Integer, Map<String, Object>> cienciasNews2 = RespostaRapidaService.ultimasCiencias(bams, LocalDateTime.now());
 
@@ -103,6 +113,8 @@ public class PlantaoEnfermagemService {
             p.put("aprazamentosAtrasados", atrasos.getOrDefault(idbam, List.of()));
             p.put("ultimaPassagem", passagens.get(idbam));
             p.put("dispositivos", dispositivos.getOrDefault(idbam, List.of()));
+            p.put("lesoes", lesoes.getOrDefault(idbam, List.of()));
+            p.put("beiraLeito", beira.get(idbam));
             p.put("news2", news2.get(idbam));
             p.put("cienciaNews2", cienciasNews2.get(idbam));
             try {
