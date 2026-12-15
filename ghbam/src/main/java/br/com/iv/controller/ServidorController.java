@@ -383,6 +383,12 @@ public class ServidorController {
 			if (recusa != null) {
 				return recusa;
 			}
+			// "semad" vale uma única vez por servidor, para qualquer perfil que esteja gravando.
+			if (cadastrado != null && UsuarioAdRegras.concessaoRepetida(dto.getUsuarioad(), cadastrado.getUsuarioad(),
+					semAdValidadeService.jaUsou(id))) {
+				LOG.warnf("[USUARIO_AD] segunda isencao de AD recusada: matricula=%s", dto.getMatricula());
+				return Response.status(403).entity(Map.of("mensagem", UsuarioAdRegras.MENSAGEM_JA_USADO)).build();
+			}
 			// null = campo não enviado (mantém o gravado); em branco = vira "semad".
 			if (dto.getUsuarioad() != null) {
 				dto.setUsuarioad(UsuarioAdRegras.preencherVazio(dto.getUsuarioad()));

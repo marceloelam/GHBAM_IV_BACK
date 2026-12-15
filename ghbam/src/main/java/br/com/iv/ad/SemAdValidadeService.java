@@ -47,7 +47,7 @@ public class SemAdValidadeService {
 		if (!colunaPronta) {
 			colunaPronta = Boolean.TRUE.equals(em.createNativeQuery(
 					"SELECT EXISTS (SELECT 1 FROM information_schema.columns "
-					+ "WHERE table_name = 'servidor_acesso_controle' AND column_name = 'semad_desde')").getSingleResult());
+					+ "WHERE table_name = 'servidor_acesso_controle' AND column_name = 'semad_usado_em')").getSingleResult());
 		}
 		return colunaPronta;
 	}
@@ -58,11 +58,25 @@ public class SemAdValidadeService {
 		if (idservidor <= 0 || !colunaPronta()) {
 			return;
 		}
-		em.createNativeQuery("INSERT INTO servidor_acesso_controle (idservidor, matricula, cadastrado_em, semad_desde) "
-				+ "VALUES (:id, :m, now(), now()) ON CONFLICT (idservidor) DO UPDATE SET semad_desde = now()")
+		em.createNativeQuery("INSERT INTO servidor_acesso_controle (idservidor, matricula, cadastrado_em, semad_desde, semad_usado_em) "
+				+ "VALUES (:id, :m, now(), now(), now()) ON CONFLICT (idservidor) DO UPDATE SET semad_desde = now(), "
+				+ "semad_usado_em = coalesce(servidor_acesso_controle.semad_usado_em, now())")
 			.setParameter("id", idservidor)
 			.setParameter("m", matricula == null ? "" : matricula)
 			.executeUpdate();
+	}
+
+	/** Se o servidor ja teve a isencao provisoria (V286). Super usuario nao tem limite. */
+	public boolean jaUsou(int idservidor) {
+		if (!colunaPronta()) {
+			return false;
+		}
+		return !em.createNativeQuery("SELECT 1 FROM servidor s "
+				+ "JOIN servidor_acesso_controle c ON c.idservidor = s.idservidor "
+				+ "WHERE s.idservidor = :id AND c.semad_usado_em IS NOT NULL AND " + NAO_SUPER)
+			.setParameter("id", idservidor)
+			.getResultList()
+			.isEmpty();
 	}
 
 	/**
@@ -120,9 +134,10 @@ public class SemAdValidadeService {
 				return;
 			}
 			// Isencao concedida fora do cadastro (ou antes da V274) passa a contar agora.
-			em.createNativeQuery("INSERT INTO servidor_acesso_controle (idservidor, matricula, cadastrado_em, semad_desde) "
-					+ "SELECT s.idservidor, s.matricula, now(), now() FROM servidor s WHERE " + SEM_AD_SQL
-					+ " ON CONFLICT (idservidor) DO UPDATE SET semad_desde = coalesce(servidor_acesso_controle.semad_desde, now())")
+			em.createNativeQuery("INSERT INTO servidor_acesso_controle (idservidor, matricula, cadastrado_em, semad_desde, semad_usado_em) "
+					+ "SELECT s.idservidor, s.matricula, now(), now(), now() FROM servidor s WHERE " + SEM_AD_SQL
+					+ " ON CONFLICT (idservidor) DO UPDATE SET semad_desde = coalesce(servidor_acesso_controle.semad_desde, now()), "
+					+ "semad_usado_em = coalesce(servidor_acesso_controle.semad_usado_em, now())")
 				.executeUpdate();
 			// Deixou de ser "semad": a proxima concessao comeca do zero.
 			em.createNativeQuery("UPDATE servidor_acesso_controle c SET semad_desde = NULL WHERE c.semad_desde IS NOT NULL "

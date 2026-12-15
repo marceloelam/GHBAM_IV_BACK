@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "lastScanned": 1796989025226,
+  "lastScanned": 1797249386594,
   "projectRoot": "c:\\Projeto\\Backend\\GHBAM_IV_BACK",
   "techStack": {
     "languages": [],
@@ -36,7 +36,7 @@
       "path": "ghbam",
       "purpose": null,
       "fileCount": 31,
-      "lastAccessed": 1796989025047,
+      "lastAccessed": 1797249386376,
       "keyFiles": [
         "AGENTS.md",
         "app.py",
@@ -49,7 +49,7 @@
       "path": "RemoteSystemsTempFiles",
       "purpose": null,
       "fileCount": 1,
-      "lastAccessed": 1796989025048,
+      "lastAccessed": 1797249386377,
       "keyFiles": []
     }
   },

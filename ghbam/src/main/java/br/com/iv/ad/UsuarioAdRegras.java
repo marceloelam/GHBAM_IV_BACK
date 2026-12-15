@@ -53,9 +53,25 @@ public final class UsuarioAdRegras {
      * @return mensagem de recusa, ou null quando a alteracao e permitida
      */
     public static String motivoRecusa(String novo, String atual, boolean superusuario) {
-        if ((bloqueado(novo) && !bloqueado(atual)) || (isento(novo) && !isento(atual) && !superusuario)) {
+        // Sem privilegio, uma isencao gravada so pode ser reenviada igual, nunca trocada por outra.
+        boolean mesmaIsencao = semAd(novo) ? semAd(atual) : normalizar(novo).equals(normalizar(atual));
+        if ((bloqueado(novo) && !bloqueado(atual)) || (isento(novo) && !mesmaIsencao && !superusuario)) {
             return MENSAGEM_RECUSA;
         }
         return null;
+    }
+
+    public static final String MENSAGEM_JA_USADO = "Não é possível cadastrar este usuário sem o AD novamente: "
+            + "esse recurso é permitido apenas uma vez. Informe o usuário de rede (formato nome.sobrenome).";
+
+    /**
+     * Nova concessao de "semad" (digitado ou pelo campo limpo) a quem ja usou o recurso.
+     *
+     * @param novo   valor enviado; null = campo nao enviado, mantem o gravado
+     * @param atual  valor gravado
+     * @param jaUsou se o servidor ja teve a isencao provisoria alguma vez
+     */
+    public static boolean concessaoRepetida(String novo, String atual, boolean jaUsou) {
+        return jaUsou && novo != null && semAd(preencherVazio(novo)) && !semAd(atual);
     }
 }

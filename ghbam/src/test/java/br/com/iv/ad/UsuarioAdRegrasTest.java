@@ -47,6 +47,30 @@ class UsuarioAdRegrasTest {
     }
 
     @Test
+    void naoPrivilegiadoNaoTrocaUmaIsencaoPorOutra() {
+        assertNotNull(UsuarioAdRegras.motivoRecusa("livre", "semad", false));
+        assertNotNull(UsuarioAdRegras.motivoRecusa("admin", "semad", false));
+        assertNotNull(UsuarioAdRegras.motivoRecusa("semad", "livre", false));
+        assertNull(UsuarioAdRegras.motivoRecusa("sem ad", "semad", false));
+        assertNull(UsuarioAdRegras.motivoRecusa("livre", "semad", true));
+    }
+
+    @Test
+    void semAdSoPodeSerConcedidoUmaVez() {
+        assertTrue(UsuarioAdRegras.concessaoRepetida("semad", "-", true));
+        assertTrue(UsuarioAdRegras.concessaoRepetida(" Sem AD ", "joao.silva", true));
+        // Campo limpo vira "semad", entao tambem conta como nova concessao.
+        assertTrue(UsuarioAdRegras.concessaoRepetida("", "-", true));
+        assertFalse(UsuarioAdRegras.concessaoRepetida("semad", "joao.silva", false));
+        // Editar outro campo com a isencao ainda gravada nao e nova concessao.
+        assertFalse(UsuarioAdRegras.concessaoRepetida("semad", "semad", true));
+        assertFalse(UsuarioAdRegras.concessaoRepetida(null, "-", true));
+        assertFalse(UsuarioAdRegras.concessaoRepetida("-", "-", true));
+        assertFalse(UsuarioAdRegras.concessaoRepetida("joao.silva", "-", true));
+        assertFalse(UsuarioAdRegras.concessaoRepetida("livre", "-", true));
+    }
+
+    @Test
     void usuarioComumNaoTemRestricao() {
         assertNull(UsuarioAdRegras.motivoRecusa("joao.silva", null, false));
         assertNull(UsuarioAdRegras.motivoRecusa("", "joao.silva", false));
