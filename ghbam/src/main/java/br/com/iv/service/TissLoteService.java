@@ -86,6 +86,11 @@ public class TissLoteService {
         if (!vazio(dados.getRegimeAtendimentoPadrao())) op.setRegimeAtendimentoPadrao(dados.getRegimeAtendimentoPadrao().trim());
         op.setIdentificacaoPrestador(porCnpj ? "CNPJ" : "CODIGO");
         op.setCarenciaDias(dados.getCarenciaDias());
+        if (dados.getPrazoPagamentoDias() != null && dados.getPrazoPagamentoDias() < 0) throw new IllegalArgumentException("Prazo de pagamento nao pode ser negativo");
+        if (dados.getPrazoRecursoGlosaDias() != null && dados.getPrazoRecursoGlosaDias() < 0) throw new IllegalArgumentException("Prazo de recurso nao pode ser negativo");
+        op.setPrazoPagamentoDias(dados.getPrazoPagamentoDias());
+        op.setPrazoRecursoGlosaDias(dados.getPrazoRecursoGlosaDias());
+        op.setContato(vazio(dados.getContato()) ? null : dados.getContato().trim());
         if (dados.getProximaGuia() != null && dados.getProximaGuia() < 1) {
             throw new IllegalArgumentException("Proxima guia deve ser maior que zero");
         }

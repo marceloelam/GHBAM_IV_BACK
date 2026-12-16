@@ -73,6 +73,18 @@ public class TissOperadora extends PanacheEntityBase {
     @Column(name = "sequencial_lote", nullable = false)
     private int sequencialLote;
 
+    /** V289: dias entre o envio da conta e o pagamento (contrato); null = não informado. */
+    @Column(name = "prazo_pagamento_dias")
+    private Integer prazoPagamentoDias;
+
+    /** V289: dias para recorrer de uma glosa a partir do demonstrativo; null = não informado. */
+    @Column(name = "prazo_recurso_glosa_dias")
+    private Integer prazoRecursoGlosaDias;
+
+    /** V289: contato na operadora (nome, telefone, e-mail do setor de credenciamento). */
+    @Column(length = 200)
+    private String contato;
+
     @Column(nullable = false)
     private boolean ativo = true;
 

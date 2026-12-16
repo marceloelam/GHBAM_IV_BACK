@@ -377,6 +377,9 @@ public class RoutePermissionCatalog {
             entry("procedimentosrx", "kfaturamento", "krx", "kadm"),
             entry("afaturar", "krecepcao", "kfaturamento", "kadm"),
             entry("tiss/contas", "kfaturamento", "kadm"),
+            // Cadastro de convênios (operadora, planos, credenciados) também é tela do consultório;
+            // o prefixo mais longo vence, o resto do TISS continua só do faturamento.
+            entry("tiss/contas/operadoras", "kfaturamento", "kadm", "kconsultorio_admin", "kconsultorio_financeiro"),
 
             // Central Municipal de Faturamento SUS (Fase 1). Prefixos de acao mais
             // longos (fechar/reabrir/reprocessar/resolver/importar) vem antes dos
