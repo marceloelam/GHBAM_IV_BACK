@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import br.com.iv.entity.ConsultorioRegraRepasse;
+import br.com.iv.entity.ProcedimentoConsultorio;
 import br.com.iv.entity.ProcedimentoConsultorioPreco;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -116,10 +117,16 @@ public class ConsultorioRegraRepasseService {
     }
 
     private static String descrever(ConsultorioRegraRepasse r) {
-        String valor = "FIXO".equalsIgnoreCase(r.getTipo()) ? "R$ " + r.getValor() : r.getValor() + "%";
+        BigDecimal v = r.getValor() == null ? BigDecimal.ZERO : r.getValor();
+        String valor = "FIXO".equalsIgnoreCase(r.getTipo())
+                ? java.text.NumberFormat.getCurrencyInstance(new java.util.Locale("pt", "BR")).format(v).replace(' ', ' ')
+                : v.stripTrailingZeros().toPlainString().replace('.', ',') + "%";
         StringBuilder escopo = new StringBuilder();
         if (preenchido(r.getProfissional())) escopo.append(" · ").append(r.getProfissional());
-        if (r.getIdprocedimentoConsultorio() != null && r.getIdprocedimentoConsultorio() > 0) escopo.append(" · procedimento ").append(r.getIdprocedimentoConsultorio());
+        if (r.getIdprocedimentoConsultorio() != null && r.getIdprocedimentoConsultorio() > 0) {
+            ProcedimentoConsultorio p = ProcedimentoConsultorio.findById(r.getIdprocedimentoConsultorio());
+            escopo.append(" · ").append(p != null && preenchido(p.getNome()) ? p.getNome() : "procedimento " + r.getIdprocedimentoConsultorio());
+        }
         if (preenchido(r.getConvenio())) escopo.append(" · ").append(r.getConvenio());
         return "Regra " + valor + (escopo.length() > 0 ? escopo : " · todos");
     }
