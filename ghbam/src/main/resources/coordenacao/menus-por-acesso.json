@@ -116,6 +116,21 @@
     "configuracaovigilanciaepidemiologica": [
       "Vigilância"
     ],
+    "consultorioadmin": [
+      "Consultorio Admin",
+      "Consultorio Recepcao",
+      "Consultorio Medico",
+      "Consultorio Financeiro"
+    ],
+    "consultoriofinanceiro": [
+      "Consultorio Financeiro"
+    ],
+    "consultoriomedico": [
+      "Consultorio Medico"
+    ],
+    "consultoriorecepcao": [
+      "Consultorio Recepcao"
+    ],
     "controleassistencial": [
       "Enfermagem"
     ],
@@ -600,20 +615,41 @@
       ]
     },
     "Consultorio Admin": {
-      "perfis": [],
-      "acessos": []
+      "perfis": [
+        "administracao"
+      ],
+      "acessos": [
+        "consultorioadmin"
+      ]
     },
     "Consultorio Financeiro": {
-      "perfis": [],
-      "acessos": []
+      "perfis": [
+        "administracao"
+      ],
+      "acessos": [
+        "consultorioadmin",
+        "consultoriofinanceiro"
+      ]
     },
     "Consultorio Medico": {
-      "perfis": [],
-      "acessos": []
+      "perfis": [
+        "administracao",
+        "medico"
+      ],
+      "acessos": [
+        "consultorioadmin",
+        "consultoriomedico"
+      ]
     },
     "Consultorio Recepcao": {
-      "perfis": [],
-      "acessos": []
+      "perfis": [
+        "administracao",
+        "recepcao"
+      ],
+      "acessos": [
+        "consultorioadmin",
+        "consultoriorecepcao"
+      ]
     },
     "Consultório": {
       "perfis": [],
