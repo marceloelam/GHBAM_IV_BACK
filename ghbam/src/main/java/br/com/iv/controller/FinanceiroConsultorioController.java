@@ -81,6 +81,16 @@ public class FinanceiroConsultorioController {
     }
 
     @PUT
+    @Path("{id}/retorno-convenio")
+    public Response registrarRetornoConvenio(@PathParam("id") int id, FinanceiroConsultorioDto dto) {
+        try {
+            return Response.ok(service.registrarRetornoConvenio(id, dto)).build();
+        } catch (IllegalArgumentException e) {
+            return Response.status(Response.Status.BAD_REQUEST).entity(java.util.Map.of("erro", e.getMessage())).build();
+        }
+    }
+
+    @PUT
     @Path("{id}/cancelar")
     public Response cancelar(@PathParam("id") int id, FinanceiroConsultorioDto dto) {
         return Response.ok(service.cancelar(id, dto)).build();

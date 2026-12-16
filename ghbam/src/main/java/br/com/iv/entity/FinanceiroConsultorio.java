@@ -106,6 +106,34 @@ public class FinanceiroConsultorio extends PanacheEntityBase implements Serializ
     @Column(length = 500)
     private String observacao;
 
+    // Retorno do convênio (V290). Nulo = ainda aguardando o convênio.
+    @Column(name = "statusconvenio", length = 20)
+    private String statusConvenio;
+
+    @Column(name = "valorrecebidoconvenio", precision = 12, scale = 2)
+    private BigDecimal valorRecebidoConvenio;
+
+    @Column(name = "datarecebimentoconvenio")
+    private LocalDate dataRecebimentoConvenio;
+
+    @Column(name = "valorglosado", precision = 12, scale = 2)
+    private BigDecimal valorGlosado;
+
+    @Column(name = "motivoglosa", length = 200)
+    private String motivoGlosa;
+
+    @Column(name = "prazorecursoglosa")
+    private LocalDate prazoRecursoGlosa;
+
+    @Column(name = "statusrecurso", length = 20)
+    private String statusRecurso;
+
+    @Column(name = "datarecurso")
+    private LocalDate dataRecurso;
+
+    @Column(name = "valorrecuperado", precision = 12, scale = 2)
+    private BigDecimal valorRecuperado;
+
     @Column(name = "criadoem")
     private LocalDateTime criadoEm;
 

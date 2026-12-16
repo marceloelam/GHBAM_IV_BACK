@@ -40,4 +40,12 @@ public class FinanceiroConsultorioDto implements Serializable {
     private String observacao;
     private String usuario;
     private List<Integer> ids;
+    // Retorno do convênio (usado só em PUT {id}/retorno-convenio)
+    private BigDecimal valorRecebidoConvenio;
+    private LocalDate dataRecebimentoConvenio;
+    private BigDecimal valorGlosado;
+    private String motivoGlosa;
+    private String statusRecurso;
+    private LocalDate dataRecurso;
+    private BigDecimal valorRecuperado;
 }

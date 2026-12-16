@@ -114,6 +114,115 @@ public class FinanceiroConsultorioService {
         return financeiro;
     }
 
+    /**
+     * Registra o que o convênio devolveu para a cobrança: valor pago, valor glosado (com motivo)
+     * e o andamento do recurso. Não mexe no que o paciente pagou nem no repasse.
+     */
+    @Transactional
+    public FinanceiroConsultorio registrarRetornoConvenio(int id, FinanceiroConsultorioDto dto) {
+        if (dto == null) {
+            throw new IllegalArgumentException("Dados do retorno do convenio ausentes");
+        }
+        FinanceiroConsultorio financeiro = buscar(id);
+        String unidade = valorOuPadrao(dto.getUnidade(), "");
+        if (!unidade.equalsIgnoreCase(valorOuPadrao(financeiro.getUnidade(), ""))) {
+            throw new IllegalArgumentException("Cobranca nao pertence a unidade informada");
+        }
+        String tipo = valorOuPadrao(financeiro.getTipoCobranca(), "PARTICULAR").toUpperCase();
+        if (!tipo.equals("CONVENIO") && !tipo.equals("COPARTICIPACAO")) {
+            throw new IllegalArgumentException("Somente cobrancas de convenio tem retorno do convenio");
+        }
+        if ("CANCELADO".equalsIgnoreCase(financeiro.getStatus())) {
+            throw new IllegalArgumentException("Cobranca cancelada");
+        }
+
+        BigDecimal devidoConvenio = devidoConvenio(financeiro);
+        BigDecimal recebido = valor(dto.getValorRecebidoConvenio());
+        BigDecimal glosado = valor(dto.getValorGlosado());
+        if (recebido.signum() < 0 || glosado.signum() < 0) {
+            throw new IllegalArgumentException("Valores nao podem ser negativos");
+        }
+        if (recebido.add(glosado).compareTo(devidoConvenio.add(new BigDecimal("0.01"))) > 0) {
+            throw new IllegalArgumentException("Recebido + glosado passa do valor devido pelo convenio ("
+                    + devidoConvenio.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString() + ")");
+        }
+        String motivo = valorOuPadrao(dto.getMotivoGlosa(), "");
+        if (glosado.signum() > 0 && motivo.isEmpty()) {
+            throw new IllegalArgumentException("Informe o motivo da glosa");
+        }
+
+        LocalDate dataRetorno = dto.getDataRecebimentoConvenio() == null ? LocalDate.now() : dto.getDataRecebimentoConvenio();
+        financeiro.setValorRecebidoConvenio(recebido);
+        financeiro.setValorGlosado(glosado);
+        financeiro.setDataRecebimentoConvenio(recebido.signum() > 0 || glosado.signum() > 0 ? dataRetorno : null);
+        financeiro.setStatusConvenio(statusConvenio(devidoConvenio, recebido, glosado));
+
+        if (glosado.signum() > 0) {
+            financeiro.setMotivoGlosa(motivo.length() > 200 ? motivo.substring(0, 200) : motivo);
+            if (financeiro.getPrazoRecursoGlosa() == null) {
+                Integer dias = prazoRecursoDias(financeiro.getUnidade(), financeiro.getConvenio());
+                financeiro.setPrazoRecursoGlosa(dias == null ? null : dataRetorno.plusDays(dias));
+            }
+            String recurso = normalizarStatusRecurso(dto.getStatusRecurso());
+            BigDecimal recuperado = valor(dto.getValorRecuperado());
+            if (recuperado.signum() < 0 || recuperado.compareTo(glosado) > 0) {
+                throw new IllegalArgumentException("Valor recuperado deve ficar entre zero e o valor glosado");
+            }
+            financeiro.setStatusRecurso(recurso);
+            financeiro.setDataRecurso(recurso.equals("SEM_RECURSO") ? null
+                    : dto.getDataRecurso() == null ? LocalDate.now() : dto.getDataRecurso());
+            financeiro.setValorRecuperado(recurso.startsWith("DEFERIDO") ? recuperado : BigDecimal.ZERO);
+        } else {
+            financeiro.setMotivoGlosa(null);
+            financeiro.setPrazoRecursoGlosa(null);
+            financeiro.setStatusRecurso(null);
+            financeiro.setDataRecurso(null);
+            financeiro.setValorRecuperado(null);
+        }
+        financeiro.setAtualizadoEm(LocalDateTime.now());
+        financeiro.setAtualizadoPor(valorOuPadrao(dto.getUsuario(), "-"));
+        return financeiro;
+    }
+
+    private BigDecimal devidoConvenio(FinanceiroConsultorio financeiro) {
+        BigDecimal bruto = valor(financeiro.getValorConsulta()).max(BigDecimal.ZERO);
+        BigDecimal desconto = valor(financeiro.getValorDesconto()).max(BigDecimal.ZERO).min(bruto);
+        BigDecimal liquido = bruto.subtract(desconto);
+        BigDecimal paciente = valor(financeiro.getValorCoparticipacao()).max(BigDecimal.ZERO).min(liquido);
+        return liquido.subtract(paciente);
+    }
+
+    private String statusConvenio(BigDecimal devido, BigDecimal recebido, BigDecimal glosado) {
+        if (recebido.signum() == 0 && glosado.signum() == 0) {
+            return null;
+        }
+        if (glosado.signum() > 0) {
+            return recebido.signum() > 0 ? "GLOSADO_PARCIAL" : "GLOSADO";
+        }
+        return recebido.compareTo(devido.subtract(new BigDecimal("0.01"))) >= 0 ? "PAGO" : "PARCIAL";
+    }
+
+    private Integer prazoRecursoDias(String unidade, String convenio) {
+        if (convenio == null || convenio.isBlank() || convenio.equals("-")) {
+            return null;
+        }
+        return br.com.iv.entity.TissOperadora
+                .<br.com.iv.entity.TissOperadora>find("upper(unidade) = ?1 and upper(nome) = ?2",
+                        valorOuPadrao(unidade, "").toUpperCase(), convenio.trim().toUpperCase())
+                .firstResultOptional()
+                .map(br.com.iv.entity.TissOperadora::getPrazoRecursoGlosaDias)
+                .orElse(null);
+    }
+
+    private String normalizarStatusRecurso(String valor) {
+        String status = valorOuPadrao(valor, "SEM_RECURSO").toUpperCase();
+        if (status.equals("EM_RECURSO") || status.equals("DEFERIDO") || status.equals("DEFERIDO_PARCIAL")
+                || status.equals("INDEFERIDO")) {
+            return status;
+        }
+        return "SEM_RECURSO";
+    }
+
     private FinanceiroConsultorio buscar(int id) {
         Optional<FinanceiroConsultorio> financeiro = FinanceiroConsultorio.findByIdOptional(id);
         if (financeiro.isEmpty()) {
