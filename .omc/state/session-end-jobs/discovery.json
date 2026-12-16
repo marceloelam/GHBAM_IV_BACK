@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "cursor": 1,
+  "tickets": [
+    {
+      "sessionId": "11b9e665-af22-4641-97db-31938e3c2473",
+      "attempts": 0,
+      "retryAt": "2026-12-15T23:21:07.526Z",
+      "claimNonce": "b8790cb1-a024-4c23-bdc0-f1eb1ef6ab13",
+      "leaseExpiresAt": "2026-12-16T11:26:18.629Z"
+    },
+    {
+      "sessionId": "f0c3a577-d528-477b-8f7b-d0c5eb723a50",
+      "attempts": 0,
+      "retryAt": "2026-12-15T23:22:16.229Z",
+      "acknowledgedAt": "2026-12-15T23:23:03.642Z"
+    },
+    {
+      "sessionId": "489cb886-d610-428d-b6db-e1003c0d079c",
+      "attempts": 0,
+      "retryAt": "2026-12-15T23:24:07.842Z",
+      "acknowledgedAt": "2026-12-15T23:24:53.394Z"
+    }
+  ]
+}

@@ -1,0 +1,347 @@
+{
+  "version": 1,
+  "jobId": "de1807df-d0cd-4953-8641-634dc477d916",
+  "sessionId": "11b9e665-af22-4641-97db-31938e3c2473",
+  "scopeKey": "238b61c0a50a51d2bcf213eee5145a15ccba74e0feb188fd087f9f1fcf624ee0",
+  "revision": 96,
+  "createdAt": "2026-12-15T23:21:07.513Z",
+  "updatedAt": "2026-12-16T11:26:04.776Z",
+  "producerGraceExpiresAt": "2026-12-15T23:21:37.514Z",
+  "bestEffortDeadlineAt": "2026-12-15T23:22:30.514Z",
+  "producers": {
+    "core": {
+      "state": "sealed",
+      "intentKey": "7f9e85abccdf96be2dffde60942c16984d87c0238a57e5df95b29117ca1ce009",
+      "payloadDigest": "7f9e85abccdf96be2dffde60942c16984d87c0238a57e5df95b29117ca1ce009",
+      "sealedAt": "2026-12-15T23:21:39.707Z",
+      "sealedBy": "recovery"
+    },
+    "wiki": {
+      "state": "no-op",
+      "sealedAt": "2026-12-15T23:21:07.513Z",
+      "sealedBy": "wiki-producer"
+    }
+  },
+  "actions": {
+    "foreground-cleanup": {
+      "class": "required",
+      "phase": "deferred-required",
+      "status": "completed",
+      "attempts": 1,
+      "idempotencyKey": "febf6dba2f2536433960a07f7cedce72e946b43ced0896570df80f017b8914d2",
+      "payload": {
+        "transcriptPath": "C:\\Users\\marce\\.claude\\projects\\c--Projeto-Backend-GHBAM-IV-BACK\\11b9e665-af22-4641-97db-31938e3c2473.jsonl",
+        "cwd": "c:\\Projeto\\Backend\\GHBAM_IV_BACK",
+        "reason": "other",
+        "input": {
+          "session_id": "11b9e665-af22-4641-97db-31938e3c2473",
+          "transcript_path": "C:\\Users\\marce\\.claude\\projects\\c--Projeto-Backend-GHBAM-IV-BACK\\11b9e665-af22-4641-97db-31938e3c2473.jsonl",
+          "cwd": "c:\\Projeto\\Backend\\GHBAM_IV_BACK",
+          "prompt_id": "5ae02404-285c-40d4-8ba3-636c6ab181e4",
+          "hook_event_name": "SessionEnd",
+          "reason": "other"
+        },
+        "initialTeamNames": [],
+        "openClawRouting": {},
+        "metrics": {
+          "session_id": "11b9e665-af22-4641-97db-31938e3c2473",
+          "ended_at": "2026-12-15T23:21:38.749Z",
+          "reason": "other",
+          "agents_spawned": 0,
+          "agents_completed": 0,
+          "modes_used": []
+        }
+      },
+      "budgetMs": 9000,
+      "claimedAt": "2026-12-15T23:21:37.996Z",
+      "runner": {
+        "attempt": 1,
+        "runnerNonce": "ca98f319-987c-4e8e-9588-945a11a1592a",
+        "phase": "terminal",
+        "deadlineAt": "2026-12-15T23:21:47.521Z"
+      },
+      "lastOutcomeCode": "completed",
+      "completedAt": "2026-12-15T23:21:39.682Z"
+    },
+    "wiki-capture": {
+      "class": "required",
+      "phase": "deferred-required",
+      "status": "completed",
+      "attempts": 0,
+      "idempotencyKey": "1719cd1ef5b51e0269b78c4cb8c9308c9c1f7b82fd1c067fc034c060f23863f5",
+      "payload": {},
+      "budgetMs": 9000,
+      "completedAt": "2026-12-15T23:21:07.513Z"
+    },
+    "team-cleanup": {
+      "class": "required",
+      "phase": "deferred-required",
+      "status": "completed",
+      "attempts": 1,
+      "idempotencyKey": "cee6ac31df545408e1e822247ac249b3f8182a98a5fe8e448ae3b251e55bdee1",
+      "payload": {
+        "transcriptPath": "C:\\Users\\marce\\.claude\\projects\\c--Projeto-Backend-GHBAM-IV-BACK\\11b9e665-af22-4641-97db-31938e3c2473.jsonl",
+        "cwd": "c:\\Projeto\\Backend\\GHBAM_IV_BACK",
+        "reason": "other",
+        "input": {
+          "session_id": "11b9e665-af22-4641-97db-31938e3c2473",
+          "transcript_path": "C:\\Users\\marce\\.claude\\projects\\c--Projeto-Backend-GHBAM-IV-BACK\\11b9e665-af22-4641-97db-31938e3c2473.jsonl",
+          "cwd": "c:\\Projeto\\Backend\\GHBAM_IV_BACK",
+          "prompt_id": "5ae02404-285c-40d4-8ba3-636c6ab181e4",
+          "hook_event_name": "SessionEnd",
+          "reason": "other"
+        },
+        "initialTeamNames": [],
+        "openClawRouting": {},
+        "metrics": {
+          "session_id": "11b9e665-af22-4641-97db-31938e3c2473",
+          "ended_at": "2026-12-15T23:21:38.749Z",
+          "reason": "other",
+          "agents_spawned": 0,
+          "agents_completed": 0,
+          "modes_used": []
+        }
+      },
+      "budgetMs": 9000,
+      "claimedAt": "2026-12-15T23:21:39.778Z",
+      "runner": {
+        "attempt": 1,
+        "runnerNonce": "262cdbbf-f83c-47a0-a0be-4967fd425850",
+        "phase": "terminal",
+        "deadlineAt": "2026-12-15T23:21:47.521Z"
+      },
+      "lastOutcomeCode": "completed",
+      "completedAt": "2026-12-15T23:21:40.598Z"
+    },
+    "python-cleanup": {
+      "class": "required",
+      "phase": "deferred-required",
+      "status": "completed",
+      "attempts": 1,
+      "idempotencyKey": "1f1370c4ac056606059d517e2f106b602d8cbcb04587b3fcc5f3b9f89e649cd0",
+      "payload": {
+        "transcriptPath": "C:\\Users\\marce\\.claude\\projects\\c--Projeto-Backend-GHBAM-IV-BACK\\11b9e665-af22-4641-97db-31938e3c2473.jsonl",
+        "cwd": "c:\\Projeto\\Backend\\GHBAM_IV_BACK",
+        "reason": "other",
+        "input": {
+          "session_id": "11b9e665-af22-4641-97db-31938e3c2473",
+          "transcript_path": "C:\\Users\\marce\\.claude\\projects\\c--Projeto-Backend-GHBAM-IV-BACK\\11b9e665-af22-4641-97db-31938e3c2473.jsonl",
+          "cwd": "c:\\Projeto\\Backend\\GHBAM_IV_BACK",
+          "prompt_id": "5ae02404-285c-40d4-8ba3-636c6ab181e4",
+          "hook_event_name": "SessionEnd",
+          "reason": "other"
+        },
+        "initialTeamNames": [],
+        "openClawRouting": {},
+        "metrics": {
+          "session_id": "11b9e665-af22-4641-97db-31938e3c2473",
+          "ended_at": "2026-12-15T23:21:38.749Z",
+          "reason": "other",
+          "agents_spawned": 0,
+          "agents_completed": 0,
+          "modes_used": []
+        }
+      },
+      "budgetMs": 9000,
+      "claimedAt": "2026-12-15T23:21:40.636Z",
+      "runner": {
+        "attempt": 1,
+        "runnerNonce": "ce1cdf51-ec84-4627-9ecc-6b8eab905148",
+        "phase": "terminal",
+        "deadlineAt": "2026-12-15T23:21:47.521Z"
+      },
+      "lastOutcomeCode": "completed",
+      "completedAt": "2026-12-15T23:21:41.438Z"
+    },
+    "reply-cleanup": {
+      "class": "required",
+      "phase": "deferred-required",
+      "status": "completed",
+      "attempts": 1,
+      "idempotencyKey": "0b3a8b47c28b26d56aca004d4f572b96c118f16819c0d35162418816f9a5420a",
+      "payload": {
+        "transcriptPath": "C:\\Users\\marce\\.claude\\projects\\c--Projeto-Backend-GHBAM-IV-BACK\\11b9e665-af22-4641-97db-31938e3c2473.jsonl",
+        "cwd": "c:\\Projeto\\Backend\\GHBAM_IV_BACK",
+        "reason": "other",
+        "input": {
+          "session_id": "11b9e665-af22-4641-97db-31938e3c2473",
+          "transcript_path": "C:\\Users\\marce\\.claude\\projects\\c--Projeto-Backend-GHBAM-IV-BACK\\11b9e665-af22-4641-97db-31938e3c2473.jsonl",
+          "cwd": "c:\\Projeto\\Backend\\GHBAM_IV_BACK",
+          "prompt_id": "5ae02404-285c-40d4-8ba3-636c6ab181e4",
+          "hook_event_name": "SessionEnd",
+          "reason": "other"
+        },
+        "initialTeamNames": [],
+        "openClawRouting": {}
+      },
+      "budgetMs": 9000,
+      "claimedAt": "2026-12-15T23:21:41.479Z",
+      "runner": {
+        "attempt": 1,
+        "runnerNonce": "9c15a3b1-7375-4ca8-bc50-4b1fc4322131",
+        "phase": "terminal",
+        "deadlineAt": "2026-12-15T23:21:47.521Z"
+      },
+      "lastOutcomeCode": "completed",
+      "completedAt": "2026-12-15T23:21:42.481Z"
+    },
+    "callback": {
+      "class": "best-effort",
+      "phase": "deferred-best-effort",
+      "status": "claimed",
+      "attempts": 1,
+      "idempotencyKey": "d068ede2655bf89e0c0950e087d0603d7dcf45538e94f20a654d08c6f4841895",
+      "payload": {
+        "transcriptPath": "C:\\Users\\marce\\.claude\\projects\\c--Projeto-Backend-GHBAM-IV-BACK\\11b9e665-af22-4641-97db-31938e3c2473.jsonl",
+        "cwd": "c:\\Projeto\\Backend\\GHBAM_IV_BACK",
+        "reason": "other",
+        "input": {
+          "session_id": "11b9e665-af22-4641-97db-31938e3c2473",
+          "transcript_path": "C:\\Users\\marce\\.claude\\projects\\c--Projeto-Backend-GHBAM-IV-BACK\\11b9e665-af22-4641-97db-31938e3c2473.jsonl",
+          "cwd": "c:\\Projeto\\Backend\\GHBAM_IV_BACK",
+          "prompt_id": "5ae02404-285c-40d4-8ba3-636c6ab181e4",
+          "hook_event_name": "SessionEnd",
+          "reason": "other"
+        },
+        "initialTeamNames": [],
+        "openClawRouting": {},
+        "metrics": {
+          "session_id": "11b9e665-af22-4641-97db-31938e3c2473",
+          "ended_at": "2026-12-15T23:21:38.749Z",
+          "reason": "other",
+          "agents_spawned": 0,
+          "agents_completed": 0,
+          "modes_used": []
+        }
+      },
+      "budgetMs": 2000,
+      "claimantNonce": "b3492abe-4ad2-4eee-ae62-b79bf054ec9e",
+      "claimedAt": "2026-12-15T23:21:42.534Z",
+      "runner": {
+        "attempt": 1,
+        "runnerNonce": "67b76f72-ffd6-452f-95de-abe43900b2f8",
+        "phase": "armed",
+        "deadlineAt": "2026-12-15T23:21:47.521Z"
+      }
+    },
+    "notification": {
+      "class": "best-effort",
+      "phase": "deferred-best-effort",
+      "status": "completed",
+      "attempts": 1,
+      "idempotencyKey": "89c0438ff63097ce04beb60efb87292ff68a7af350a0ee331f3de9dbf42d62fc",
+      "payload": {
+        "transcriptPath": "C:\\Users\\marce\\.claude\\projects\\c--Projeto-Backend-GHBAM-IV-BACK\\11b9e665-af22-4641-97db-31938e3c2473.jsonl",
+        "cwd": "c:\\Projeto\\Backend\\GHBAM_IV_BACK",
+        "reason": "other",
+        "input": {
+          "session_id": "11b9e665-af22-4641-97db-31938e3c2473",
+          "transcript_path": "C:\\Users\\marce\\.claude\\projects\\c--Projeto-Backend-GHBAM-IV-BACK\\11b9e665-af22-4641-97db-31938e3c2473.jsonl",
+          "cwd": "c:\\Projeto\\Backend\\GHBAM_IV_BACK",
+          "prompt_id": "5ae02404-285c-40d4-8ba3-636c6ab181e4",
+          "hook_event_name": "SessionEnd",
+          "reason": "other"
+        },
+        "initialTeamNames": [],
+        "openClawRouting": {},
+        "metrics": {
+          "session_id": "11b9e665-af22-4641-97db-31938e3c2473",
+          "ended_at": "2026-12-15T23:21:38.749Z",
+          "reason": "other",
+          "agents_spawned": 0,
+          "agents_completed": 0,
+          "modes_used": []
+        }
+      },
+      "budgetMs": 2000,
+      "claimedAt": "2026-12-15T23:21:45.175Z",
+      "runner": {
+        "attempt": 1,
+        "runnerNonce": "922923a4-2280-4006-963d-6937a5374be6",
+        "phase": "terminal",
+        "deadlineAt": "2026-12-15T23:21:54.164Z"
+      },
+      "lastOutcomeCode": "completed",
+      "completedAt": "2026-12-15T23:21:46.047Z"
+    },
+    "openclaw": {
+      "class": "best-effort",
+      "phase": "deferred-best-effort",
+      "status": "completed",
+      "attempts": 1,
+      "idempotencyKey": "31fe8f6e1cf204e27006de511df257326fdd98655122ca437013e8779ffc735b",
+      "payload": {
+        "transcriptPath": "C:\\Users\\marce\\.claude\\projects\\c--Projeto-Backend-GHBAM-IV-BACK\\11b9e665-af22-4641-97db-31938e3c2473.jsonl",
+        "cwd": "c:\\Projeto\\Backend\\GHBAM_IV_BACK",
+        "reason": "other",
+        "input": {
+          "session_id": "11b9e665-af22-4641-97db-31938e3c2473",
+          "transcript_path": "C:\\Users\\marce\\.claude\\projects\\c--Projeto-Backend-GHBAM-IV-BACK\\11b9e665-af22-4641-97db-31938e3c2473.jsonl",
+          "cwd": "c:\\Projeto\\Backend\\GHBAM_IV_BACK",
+          "prompt_id": "5ae02404-285c-40d4-8ba3-636c6ab181e4",
+          "hook_event_name": "SessionEnd",
+          "reason": "other"
+        },
+        "initialTeamNames": [],
+        "openClawRouting": {},
+        "metrics": {
+          "session_id": "11b9e665-af22-4641-97db-31938e3c2473",
+          "ended_at": "2026-12-15T23:21:38.749Z",
+          "reason": "other",
+          "agents_spawned": 0,
+          "agents_completed": 0,
+          "modes_used": []
+        }
+      },
+      "budgetMs": 2000,
+      "claimedAt": "2026-12-15T23:21:46.091Z",
+      "runner": {
+        "attempt": 1,
+        "runnerNonce": "e3e7e08c-734a-47fe-95b9-11b8118b2ed6",
+        "phase": "terminal",
+        "deadlineAt": "2026-12-15T23:21:54.164Z"
+      },
+      "lastOutcomeCode": "completed",
+      "completedAt": "2026-12-15T23:21:46.841Z"
+    },
+    "spawn-next": {
+      "class": "best-effort",
+      "phase": "deferred-best-effort",
+      "status": "completed",
+      "attempts": 1,
+      "idempotencyKey": "408951e1348d4a381fd7b22db242636c91151ee01597146cf28243ae3875d0be",
+      "payload": {
+        "transcriptPath": "C:\\Users\\marce\\.claude\\projects\\c--Projeto-Backend-GHBAM-IV-BACK\\11b9e665-af22-4641-97db-31938e3c2473.jsonl",
+        "cwd": "c:\\Projeto\\Backend\\GHBAM_IV_BACK",
+        "reason": "other",
+        "input": {
+          "session_id": "11b9e665-af22-4641-97db-31938e3c2473",
+          "transcript_path": "C:\\Users\\marce\\.claude\\projects\\c--Projeto-Backend-GHBAM-IV-BACK\\11b9e665-af22-4641-97db-31938e3c2473.jsonl",
+          "cwd": "c:\\Projeto\\Backend\\GHBAM_IV_BACK",
+          "prompt_id": "5ae02404-285c-40d4-8ba3-636c6ab181e4",
+          "hook_event_name": "SessionEnd",
+          "reason": "other"
+        },
+        "initialTeamNames": [],
+        "openClawRouting": {}
+      },
+      "budgetMs": 2000,
+      "claimedAt": "2026-12-15T23:21:46.879Z",
+      "runner": {
+        "attempt": 1,
+        "runnerNonce": "472a13c2-09bc-404f-b063-d1ea9d2a4e86",
+        "phase": "terminal",
+        "deadlineAt": "2026-12-15T23:21:54.164Z"
+      },
+      "lastOutcomeCode": "completed",
+      "completedAt": "2026-12-15T23:21:47.906Z"
+    }
+  },
+  "owner": null,
+  "phase": "recoverable-failure",
+  "recoverableFailure": {
+    "reason": "actions-settled",
+    "releasedAt": "2026-12-16T11:26:04.756Z",
+    "ownerNonce": "6ace93fd-4ccd-417a-89b9-f2083347acc5"
+  }
+}

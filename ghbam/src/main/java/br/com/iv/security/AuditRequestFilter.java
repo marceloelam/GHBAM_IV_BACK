@@ -104,6 +104,9 @@ public class AuditRequestFilter implements ContainerRequestFilter, ContainerResp
     // aparecer no log. Mapa limitado por limpeza total ao passar de 5000 chaves,
     // em vez de LRU, por simplicidade - aceitavel para reducao de ruido de log.
     private static final long DEDUP_WINDOW_MS = 5000;
+    // Acoes sem corpo (estado todo no path: GET legado de escrita, PATCH de chamada/setor) repetidas pelo mesmo
+    // usuario no mesmo path sao a mesma acao: tela com timer/refresh gerava centenas de linhas iguais no dia.
+    private static final long DEDUP_ACAO_SEM_CORPO_MS = 60_000;
 
     private static final java.util.Map<String, String> PATH_MARCADORES_PACIENTE = java.util.Map.ofEntries(
             java.util.Map.entry("bam", AuditPacienteResolver.TIPO_BAM),
@@ -198,7 +201,12 @@ public class AuditRequestFilter implements ContainerRequestFilter, ContainerResp
             return;
         }
 
-        if (clinicalRead && isDuplicadaEmRajada(user.matricula(), method, path, status)) {
+        if (clinicalRead && isDuplicadaEmRajada(user.matricula(), method, path, status, DEDUP_WINDOW_MS)) {
+            return;
+        }
+        // Corpo presente = pode ser edicao diferente no mesmo path (PUT/POST): nunca deduplica.
+        boolean acaoSemCorpo = legacyGetWrite || (mutating && !"POST".equals(method) && requestContext.getLength() <= 0);
+        if (acaoSemCorpo && isDuplicadaEmRajada(user.matricula(), method, path, status, DEDUP_ACAO_SEM_CORPO_MS)) {
             return;
         }
 
@@ -249,6 +257,20 @@ public class AuditRequestFilter implements ContainerRequestFilter, ContainerResp
     // depois de um marcador conhecido. Rotas sem marcador ficam como antes.
     static String[] extrairReferenciaPaciente(String path) {
         String[] segmentos = String.valueOf(path == null ? "" : path).toLowerCase(Locale.ROOT).split("/");
+        // registro/{id}/setor/{x} e registro/idregistro/{id}/novosetor/{x}: o numero e o id do registro do BAM.
+        // Sem isto toda triagem virava "alterou registro > setor" sem paciente (98 linhas iguais na tela).
+        if (segmentos.length >= 3 && segmentos[0].equals("registro")) {
+            String id = segmentos[1].equals("idregistro") ? segmentos[2] : segmentos[1];
+            if (id.matches("\\d{1,12}")) return new String[] { AuditPacienteResolver.TIPO_ID_REGISTRO, id };
+        }
+        // avaliacao/{id}/..., avaliacao/atualizar/{id}, avaliacao/avaliado/{id}/...: id da triagem do BAM.
+        // ("avaliacao/paciente/{idpaciente}" cai no laco abaixo, pelo marcador "paciente".)
+        if (segmentos.length >= 2 && segmentos[0].equals("avaliacao")) {
+            String id = segmentos[1].matches("\\d{1,12}") ? segmentos[1]
+                    : (segmentos.length >= 3 && Set.of("id", "atualizar", "avaliado", "atualizarespera", "atualizarcor",
+                            "atualizaranaminese").contains(segmentos[1]) ? segmentos[2] : "");
+            if (id.matches("\\d{1,12}")) return new String[] { AuditPacienteResolver.TIPO_ID_AVALIACAO, id };
+        }
         for (int i = 0; i < segmentos.length - 1; i++) {
             String tipo = PATH_MARCADORES_PACIENTE.get(segmentos[i]);
             String valor = segmentos[i + 1];
@@ -279,14 +301,14 @@ public class AuditRequestFilter implements ContainerRequestFilter, ContainerResp
         return null;
     }
 
-    private boolean isDuplicadaEmRajada(String matricula, String method, String path, int status) {
+    private boolean isDuplicadaEmRajada(String matricula, String method, String path, int status, long janelaMs) {
         String chave = matricula + "|" + method + "|" + path + "|" + status;
         long agora = System.currentTimeMillis();
         Long ultimo = ultimoEventoLeituraClinica.put(chave, agora);
         if (ultimoEventoLeituraClinica.size() > 5000) {
             ultimoEventoLeituraClinica.clear();
         }
-        return ultimo != null && (agora - ultimo) < DEDUP_WINDOW_MS;
+        return ultimo != null && (agora - ultimo) < janelaMs;
     }
 
     private boolean shouldIgnore(String path) {
@@ -299,7 +321,17 @@ public class AuditRequestFilter implements ContainerRequestFilter, ContainerResp
                 || path.startsWith("openapi")
                 || path.startsWith("img/")
                 || path.startsWith("favicon")
-                || path.equals("api/usuarios-conectados/heartbeat");
+                || path.equals("api/usuarios-conectados/heartbeat")
+                || isManutencaoAutomatica(path);
+    }
+
+    // Rotinas que a tela dispara sozinha (recalculo de idade, consulta de status no AD): nao sao acao do usuario
+    // e nao alteram dado clinico; so enchiam o log (centenas de "alterou o cadastro" por dia).
+    static boolean isManutencaoAutomatica(String path) {
+        String p = String.valueOf(path == null ? "" : path).toLowerCase(Locale.ROOT);
+        return p.endsWith("/idade/atualizacao")
+                || p.contains("alteraridadetriagem/")
+                || p.endsWith("ad/verificar-status");
     }
 
     /** Heartbeat is presence traffic, not an auditable user action. */

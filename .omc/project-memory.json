@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "lastScanned": 1797249386594,
+  "lastScanned": 1797376060813,
   "projectRoot": "c:\\Projeto\\Backend\\GHBAM_IV_BACK",
   "techStack": {
     "languages": [],
@@ -36,7 +36,7 @@
       "path": "ghbam",
       "purpose": null,
       "fileCount": 31,
-      "lastAccessed": 1797249386376,
+      "lastAccessed": 1797376060402,
       "keyFiles": [
         "AGENTS.md",
         "app.py",
@@ -49,15 +49,51 @@
       "path": "RemoteSystemsTempFiles",
       "purpose": null,
       "fileCount": 1,
-      "lastAccessed": 1797249386377,
+      "lastAccessed": 1797376060403,
       "keyFiles": []
     }
   },
   "hotPaths": [
     {
+      "path": "ghbam/src/main/java/br/com/iv/security/AuditPacienteResolver.java",
+      "accessCount": 8,
+      "lastAccessed": 1797376737991,
+      "type": "directory"
+    },
+    {
       "path": "ghbam/src/main/resources/application.properties",
       "accessCount": 3,
       "lastAccessed": 1796730280927,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/security/AuditRequestFilter.java",
+      "accessCount": 3,
+      "lastAccessed": 1797376740908,
+      "type": "file"
+    },
+    {
+      "path": "ghbam/src/main/java",
+      "accessCount": 2,
+      "lastAccessed": 1797376138757,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/security/AuditRegistroPaciente.java",
+      "accessCount": 2,
+      "lastAccessed": 1797376506844,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/entity/Bam.java",
+      "accessCount": 2,
+      "lastAccessed": 1797376611625,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/security/AuditCorpoPacienteInterceptor.java",
+      "accessCount": 2,
+      "lastAccessed": 1797376651876,
       "type": "directory"
     },
     {
@@ -113,6 +149,84 @@
       "accessCount": 1,
       "lastAccessed": 1797204721631,
       "type": "file"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/controller/PacientesController.java",
+      "accessCount": 1,
+      "lastAccessed": 1797376181633,
+      "type": "file"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/controller/RegistroController.java",
+      "accessCount": 1,
+      "lastAccessed": 1797376182369,
+      "type": "file"
+    },
+    {
+      "path": "ghbam/src",
+      "accessCount": 1,
+      "lastAccessed": 1797376308351,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/entity/Registro.java",
+      "accessCount": 1,
+      "lastAccessed": 1797376513310,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/security/AuditRespostaPaciente.java",
+      "accessCount": 1,
+      "lastAccessed": 1797376620702,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/controller/ChamadaController.java",
+      "accessCount": 1,
+      "lastAccessed": 1797376626566,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/dto/ChamadaDto.java",
+      "accessCount": 1,
+      "lastAccessed": 1797376634230,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/src/main",
+      "accessCount": 1,
+      "lastAccessed": 1797376646000,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/src/main/resources",
+      "accessCount": 1,
+      "lastAccessed": 1797376676320,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/entity/Log.java",
+      "accessCount": 1,
+      "lastAccessed": 1797376683699,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/service/LogService.java",
+      "accessCount": 1,
+      "lastAccessed": 1797376686791,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/controller/AvaliacaoController.java",
+      "accessCount": 1,
+      "lastAccessed": 1797376721018,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/src/test",
+      "accessCount": 1,
+      "lastAccessed": 1797376745605,
+      "type": "directory"
     }
   ],
   "userDirectives": []

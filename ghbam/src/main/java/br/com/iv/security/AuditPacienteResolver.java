@@ -16,6 +16,10 @@ public class AuditPacienteResolver {
     public static final String TIPO_BAM = "bam";
     public static final String TIPO_ID_PACIENTE = "idpaciente";
     public static final String TIPO_PRONTUARIO = "prontuario";
+    /** Id da tabela registro (ficha de entrada do BAM). */
+    public static final String TIPO_ID_REGISTRO = "idregistro";
+    /** Id da tabela avaliacao (triagem do BAM). */
+    public static final String TIPO_ID_AVALIACAO = "idavaliacao";
 
     @Inject
     EntityManager em;
@@ -75,6 +79,16 @@ public class AuditPacienteResolver {
             parametro = Integer.valueOf(valor);
         } else if (TIPO_ID_PACIENTE.equals(tipo)) {
             sql = "SELECT p.nome, p.prontuario FROM pacientes p WHERE p.idpaciente = :v";
+            parametro = Integer.valueOf(valor);
+        } else if (TIPO_ID_REGISTRO.equals(tipo)) {
+            // registro = ficha de entrada do BAM (PATCH registro/{id}/setor/...): paciente vem do BAM dela.
+            sql = "SELECT p.nome, p.prontuario FROM bam b JOIN pacientes p ON p.idpaciente = b.paciente_idpaciente "
+                    + "WHERE b.registro_idregistro = :v ORDER BY b.idbam DESC";
+            parametro = Integer.valueOf(valor);
+        } else if (TIPO_ID_AVALIACAO.equals(tipo)) {
+            // avaliacao = triagem do BAM (PUT avaliacao/atualizar/{id}): paciente vem do BAM dela.
+            sql = "SELECT p.nome, p.prontuario FROM bam b JOIN pacientes p ON p.idpaciente = b.paciente_idpaciente "
+                    + "WHERE b.avaliacao_idavaliacao = :v ORDER BY b.idbam DESC";
             parametro = Integer.valueOf(valor);
         } else if (TIPO_PRONTUARIO.equals(tipo)) {
             sql = "SELECT p.nome, p.prontuario FROM pacientes p WHERE p.prontuario = :v";

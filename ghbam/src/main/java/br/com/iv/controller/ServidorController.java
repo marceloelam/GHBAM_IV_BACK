@@ -63,6 +63,18 @@ public class ServidorController {
 	@Inject
 	com.fasterxml.jackson.databind.ObjectMapper objectMapper;
 
+	// Trilha "quem fez / para quem / o que mudou" no cadastro de usuarios.
+	@Inject
+	br.com.iv.service.AuditoriaAcaoServidor auditoria;
+
+	private Servidor alvoPorMatricula(String matricula) {
+		try {
+			return servidorService.servidorMatricula(matricula, new ServidorDto());
+		} catch (RuntimeException e) {
+			return null;
+		}
+	}
+
 	// A listagem por unidade ia com o certificado (PFX + senha) e os templates de biometria
 	// de todos os servidores: pesava a tela e expunha segredo. Quem precisa do certificado
 	// usa /certificado/{matricula}; biometria e comparada no servidor.
@@ -109,22 +121,27 @@ public class ServidorController {
 	
 	@GET
 	@Path("/matricula/{matricula}/pw/{pwd}") 
-	public void alterarSenha(@PathParam("matricula") String matricula, @PathParam("pwd") String pwd) {
+	public void alterarSenha(@PathParam("matricula") String matricula, @PathParam("pwd") String pwd,
+			@Context ContainerRequestContext contexto) {
 		servidorService.alterarSenha(matricula, pwd);
 		loginRateLimitService.registrarSucessoMatricula(matricula);
+		auditoria.registrarUsuario(contexto, "REDEFINIU_SENHA", alvoPorMatricula(matricula), "senha: redefinida");
 	}
 
 	@PATCH
 	@Path("/{matricula}/senha/{pwd}") 
-	public Response atualizarSenha(@PathParam("matricula") String matricula, @PathParam("pwd") String pwd) {
+	public Response atualizarSenha(@PathParam("matricula") String matricula, @PathParam("pwd") String pwd,
+			@Context ContainerRequestContext contexto) {
 		servidorService.alterarSenha(matricula, pwd);
 		loginRateLimitService.registrarSucessoMatricula(matricula);
+		auditoria.registrarUsuario(contexto, "REDEFINIU_SENHA", alvoPorMatricula(matricula), "senha: redefinida");
 		return Response.status(204).build();
 	}
 
 	@PATCH
 	@Path("/{matricula}/senha")
-	public Response atualizarSenhaNoCorpo(@PathParam("matricula") String matricula, Map<String, String> dados) {
+	public Response atualizarSenhaNoCorpo(@PathParam("matricula") String matricula, Map<String, String> dados,
+			@Context ContainerRequestContext contexto) {
 		String senha = dados == null ? null : dados.get("senha");
 		if (matricula == null || matricula.isBlank() || senha == null || !senha.matches("^[1-9][0-9]{5}$")) {
 			return Response.status(Response.Status.BAD_REQUEST)
@@ -132,19 +149,31 @@ public class ServidorController {
 		}
 		servidorService.alterarSenha(matricula, senha);
 		loginRateLimitService.registrarSucessoMatricula(matricula);
+		auditoria.registrarUsuario(contexto, "REDEFINIU_SENHA", alvoPorMatricula(matricula), "senha: redefinida");
 		return Response.noContent().build();
 	}
 	
 	@GET
 	@Path("/idser/{id}/ativo/{stat}") 
-	public void alterarStatus(@PathParam("id") int id, @PathParam("stat") boolean stat) {
-		servidorService.alterarStatus(id, stat); 
+	public void alterarStatus(@PathParam("id") int id, @PathParam("stat") boolean stat,
+			@Context ContainerRequestContext contexto) {
+		alterarStatusAuditado(id, stat, contexto);
+	}
+
+	// Ativar/desativar: registra QUEM fez e PARA QUEM (nome, matricula e id do usuario afetado).
+	private void alterarStatusAuditado(int id, boolean stat, ContainerRequestContext contexto) {
+		Servidor alvo = Servidor.findById(id);
+		Boolean antes = alvo == null ? null : alvo.getAtivo();
+		servidorService.alterarStatus(id, stat);
+		auditoria.registrarUsuario(contexto, stat ? "ATIVOU_USUARIO" : "DESATIVOU_USUARIO", alvo,
+				"ativo: " + (antes == null ? "(vazio)" : antes) + " -> " + stat);
 	}
 
 	@PATCH
 	@Path("/{id}/ativo/{stat}") 
-	public Response atualizarStatus(@PathParam("id") int id, @PathParam("stat") boolean stat) {
-		servidorService.alterarStatus(id, stat); 
+	public Response atualizarStatus(@PathParam("id") int id, @PathParam("stat") boolean stat,
+			@Context ContainerRequestContext contexto) {
+		alterarStatusAuditado(id, stat, contexto);
 		return Response.status(204).build();
 	}
 	
@@ -219,13 +248,20 @@ public class ServidorController {
 
 	@GET
 	@Path("/unidade/{yunidade}")
-	public Response xlistarUnidades(@PathParam("yunidade") String yunidade) {
+	public Response xlistarUnidades(@PathParam("yunidade") String yunidade,
+			@jakarta.ws.rs.QueryParam("semFoto") boolean semFoto) {
 		ServidorDto dto = new ServidorDto();
 		List<Servidor> servidor = servidorService.filtarPorUnidadeServidor(yunidade, dto);
 		List<Map<String, Object>> lista = servidor.stream().map(s -> {
 			@SuppressWarnings("unchecked")
 			Map<String, Object> item = objectMapper.convertValue(s, Map.class);
 			CAMPOS_FORA_DA_LISTAGEM.forEach(item::remove);
+			// ?semFoto=true: a foto (base64) de todos os servidores pesava a Lista de
+			// Servidores; a tela busca so as visiveis em /{id}/foto. Sem o parametro, nada muda.
+			if (semFoto) {
+				Object foto = item.remove("foto");
+				item.put("temFoto", foto != null && !String.valueOf(foto).isBlank());
+			}
 			return item;
 		}).toList();
 		return Response.ok(lista).build();
@@ -359,6 +395,11 @@ public class ServidorController {
 			if (servidor != null && UsuarioAdRegras.semAd(dto.getUsuarioad())) {
 				semAdValidadeService.registrarConcessao(servidor.getIdservidor(), servidor.getMatricula());
 			}
+			if (servidor != null) {
+				auditoria.registrarUsuario(requestContext, "CADASTROU_USUARIO", servidor,
+						auditoria.diferencasServidor(java.util.Map.of(), auditoria.instantaneoServidor(servidor),
+								dto != null && dto.getPwd() != null && !dto.getPwd().isBlank()));
+			}
 			return Response.ok(servidor).status(201).build();
 		} catch (IllegalStateException e) {
 			return Response.status(Response.Status.CONFLICT)
@@ -393,7 +434,19 @@ public class ServidorController {
 			if (dto.getUsuarioad() != null) {
 				dto.setUsuarioad(UsuarioAdRegras.preencherVazio(dto.getUsuarioad()));
 			}
+			java.util.Map<String, Object> antes = auditoria.instantaneoServidor(cadastrado);
 			servidorService.atualizarServidor(id, dto);
+			// Leitura transacional nova: o findById da requisicao pode devolver a instancia em cache, anterior a gravacao.
+			Servidor depois = servidorService.servidorId(id);
+			auditoria.registrarUsuario(requestContext, "ALTEROU_USUARIO", depois != null ? depois : cadastrado,
+					auditoria.diferencasServidor(antes, auditoria.instantaneoServidor(depois),
+							dto.getPwd() != null && !dto.getPwd().isBlank()));
+			if (depois != null && antes.get("ativo") != null
+					&& !String.valueOf(antes.get("ativo")).equals(String.valueOf(depois.getAtivo()))) {
+				auditoria.registrarUsuario(requestContext,
+						Boolean.TRUE.equals(depois.getAtivo()) ? "ATIVOU_USUARIO" : "DESATIVOU_USUARIO", depois,
+						"ativo: " + antes.get("ativo") + " -> " + depois.getAtivo());
+			}
 			// Nova concessão (inclusive depois de vencida, quando já voltou para "-"): mais 7 dias.
 			if (UsuarioAdRegras.semAd(dto.getUsuarioad())
 					&& !UsuarioAdRegras.semAd(cadastrado == null ? null : cadastrado.getUsuarioad())) {
@@ -449,8 +502,10 @@ public class ServidorController {
 
 	@DELETE
 	@Path("/remover/{id}")
-	public Response removerSetor(@PathParam("id") Long id, ServidorDto dto) {
+	public Response removerSetor(@PathParam("id") Long id, ServidorDto dto, @Context ContainerRequestContext contexto) {
+		Servidor alvo = Servidor.findById(id);
 		servidorService.removeServidor(id);
+		auditoria.registrarUsuario(contexto, "REMOVEU_USUARIO", alvo, "cargo: " + (alvo == null ? "?" : alvo.getCargo()));
 		return Response.status(204).build();
 	}
 	

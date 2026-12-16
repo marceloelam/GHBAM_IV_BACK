@@ -72,6 +72,9 @@ public class RbacRequestFilter implements ContainerRequestFilter {
             // Reconfirma a senha do proprio usuario antes de operacoes sensiveis;
             // a matricula e a senha continuam sendo validadas no controller.
             "servidor/validar-credencial",
+            // Acesso de implantação cria o administrativo da unidade nova; a rota confere no banco
+            // que a matrícula é uma conta de implantação válida (ImplantacaoResource).
+            "implantacao/administrador",
             // Reativar conta suspensa por inatividade / registrar afastamento: o
             // InatividadeAcessoService exige coordenador do setor, adm da unidade ou super.
             "pendencia-cadastro");
@@ -96,6 +99,8 @@ public class RbacRequestFilter implements ContainerRequestFilter {
     private static final Set<String> AUTHENTICATED_ONLY_GET_PATHS = Set.of(
             // Videos de ajuda das telas: material de treinamento, sem dado de paciente.
             "videos-ajuda",
+            // Depois do login: a sessão é de uma conta de implantação de unidade nova? (ImplantacaoResource)
+            "implantacao/situacao",
             // Alertas de cadastro profissional pendente: o serviço filtra o que cada um vê.
             "pendencia-cadastro",
             // Setores com coordenador cuja equipe nao inclui o usuario (fecha o menu do setor).

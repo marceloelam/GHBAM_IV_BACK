@@ -35,6 +35,12 @@ public class ConfiguracaoUnidadeController {
 	@Inject
 	br.com.iv.plataforma.municipio.MunicipioRoteamento municipios;
 
+	@Inject
+	br.com.iv.service.ImplantacaoAcessoService implantacaoAcessoService;
+
+	@Inject
+	com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+
 	// Separacao ligada: unidades de municipio com banco proprio continuam cadastradas no banco
 	// principal (registro da plataforma), mas so o superusuario as ve aqui.
 	@Inject
@@ -191,7 +197,32 @@ public class ConfiguracaoUnidadeController {
 			return negado;
 		}
 		ConfiguracaoUnidade configuracaoUnidade = configuracaoUnidadeService.salvarUnidadeHospitalar(dto);
-		return Response.ok(configuracaoUnidade).status(201).build();
+		// Acesso de implantação (V287): conta temporária que só cria o administrativo da unidade nova.
+		// A senha sai só nesta resposta. Se falhar, a unidade já está cadastrada e o aviso vai no corpo.
+		org.jboss.logging.Logger log = org.jboss.logging.Logger.getLogger(ConfiguracaoUnidadeController.class);
+		Map<String, Object> extra = new java.util.LinkedHashMap<>();
+		try {
+			String[] sessao = sessao();
+			extra.put("acessoImplantacao", implantacaoAcessoService.criarAcesso(
+					configuracaoUnidade.getSigla(), sessao == null ? null : sessao[0]));
+		} catch (Exception e) {
+			log.error("Acesso de implantacao nao criado para a unidade " + configuracaoUnidade.getSigla(), e);
+			extra.put("acessoImplantacaoErro", "A unidade foi cadastrada, mas o acesso de implantação não pôde ser criado. "
+					+ "Cadastre o administrativo da unidade em Cadastro de servidores.");
+		}
+		// Nunca derruba o cadastro por causa do corpo da resposta: a unidade já está gravada.
+		Map<String, Object> corpo = new java.util.LinkedHashMap<>();
+		try {
+			corpo.putAll(objectMapper.convertValue(configuracaoUnidade,
+					new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() { }));
+		} catch (Exception e) {
+			log.error("Corpo da unidade nova nao serializado: " + e, e);
+			corpo.put("idconfiguracao", configuracaoUnidade.getIdconfiguracao());
+			corpo.put("sigla", configuracaoUnidade.getSigla());
+			corpo.put("hospital", configuracaoUnidade.getHospital());
+		}
+		corpo.putAll(extra);
+		return Response.ok(corpo).status(201).build();
 	}
 
 	@PUT

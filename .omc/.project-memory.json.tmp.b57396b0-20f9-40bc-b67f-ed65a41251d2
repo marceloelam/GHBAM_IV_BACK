@@ -1,0 +1,149 @@
+{
+  "version": "1.0.0",
+  "lastScanned": 1797376060813,
+  "projectRoot": "c:\\Projeto\\Backend\\GHBAM_IV_BACK",
+  "techStack": {
+    "languages": [],
+    "frameworks": [],
+    "packageManager": null,
+    "runtime": null
+  },
+  "build": {
+    "buildCommand": null,
+    "testCommand": null,
+    "lintCommand": null,
+    "devCommand": null,
+    "scripts": {}
+  },
+  "conventions": {
+    "namingStyle": null,
+    "importStyle": null,
+    "testPattern": null,
+    "fileOrganization": null
+  },
+  "structure": {
+    "isMonorepo": false,
+    "workspaces": [],
+    "mainDirectories": [],
+    "gitBranches": {
+      "defaultBranch": "main",
+      "branchingStrategy": null
+    }
+  },
+  "customNotes": [],
+  "directoryMap": {
+    "ghbam": {
+      "path": "ghbam",
+      "purpose": null,
+      "fileCount": 31,
+      "lastAccessed": 1797376060402,
+      "keyFiles": [
+        "AGENTS.md",
+        "app.py",
+        "application.properties.bak",
+        "backend-ghbam.err.log",
+        "backend-ghbam.log"
+      ]
+    },
+    "RemoteSystemsTempFiles": {
+      "path": "RemoteSystemsTempFiles",
+      "purpose": null,
+      "fileCount": 1,
+      "lastAccessed": 1797376060403,
+      "keyFiles": []
+    }
+  },
+  "hotPaths": [
+    {
+      "path": "ghbam/src/main/resources/application.properties",
+      "accessCount": 3,
+      "lastAccessed": 1796730280927,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/src/main/java",
+      "accessCount": 2,
+      "lastAccessed": 1797376138757,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam",
+      "accessCount": 1,
+      "lastAccessed": 1796690176965,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/pom.xml",
+      "accessCount": 1,
+      "lastAccessed": 1796730247847,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv",
+      "accessCount": 1,
+      "lastAccessed": 1797204384842,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/service/SaeEnfermagemService.java",
+      "accessCount": 1,
+      "lastAccessed": 1797204417465,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/src/main/resources/db/migration-v2/V285__registro_beira_leito.sql",
+      "accessCount": 1,
+      "lastAccessed": 1797204708299,
+      "type": "file"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/cdss/entity/RegistroBeiraLeito.java",
+      "accessCount": 1,
+      "lastAccessed": 1797204710742,
+      "type": "file"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/cdss/dto/RegistroBeiraLeitoRequest.java",
+      "accessCount": 1,
+      "lastAccessed": 1797204713608,
+      "type": "file"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/cdss/service/RegistroBeiraLeitoService.java",
+      "accessCount": 1,
+      "lastAccessed": 1797204717176,
+      "type": "file"
+    },
+    {
+      "path": "ghbam/src/test/java/br/com/iv/cdss/service/RegistroBeiraLeitoServiceTest.java",
+      "accessCount": 1,
+      "lastAccessed": 1797204721631,
+      "type": "file"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/security/AuditRequestFilter.java",
+      "accessCount": 1,
+      "lastAccessed": 1797376145388,
+      "type": "file"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/controller/PacientesController.java",
+      "accessCount": 1,
+      "lastAccessed": 1797376181633,
+      "type": "file"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/controller/RegistroController.java",
+      "accessCount": 1,
+      "lastAccessed": 1797376182369,
+      "type": "file"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/controller/ChamadaController.java",
+      "accessCount": 1,
+      "lastAccessed": 1797376184581,
+      "type": "file"
+    }
+  ],
+  "userDirectives": []
+}
