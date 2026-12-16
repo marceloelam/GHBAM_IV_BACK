@@ -19,6 +19,9 @@ public class FinanceiroConsultorioService {
     @Inject
     FinanceiroConsultorioRepository repository;
 
+    @Inject
+    ConsultorioCaixaService caixaService;
+
     public List<FinanceiroConsultorio> listarPorPeriodoUnidade(String dataInicio, String dataFim, String unidade) {
         LocalDate inicio = parseData(dataInicio, LocalDate.now());
         LocalDate fim = parseData(dataFim, inicio);
@@ -43,9 +46,11 @@ public class FinanceiroConsultorioService {
             Optional<FinanceiroConsultorio> existente = repository.buscarPorAgendamento(idescalaPaciente, dto.getUnidade());
             if (existente.isPresent()) {
                 FinanceiroConsultorio financeiro = existente.get();
+                BigDecimal anterior = valor(financeiro.getValorRecebido());
                 aplicar(financeiro, dto);
                 financeiro.setAtualizadoEm(LocalDateTime.now());
                 financeiro.setAtualizadoPor(valorOuPadrao(dto.getUsuario(), "-"));
+                caixaService.registrarRecebimento(financeiro, anterior, dto.getUsuario());
                 return financeiro;
             }
         }
@@ -54,21 +59,31 @@ public class FinanceiroConsultorioService {
         financeiro.setCriadoEm(LocalDateTime.now());
         financeiro.setCriadoPor(valorOuPadrao(dto.getUsuario(), "-"));
         repository.persist(financeiro);
+        caixaService.registrarRecebimento(financeiro, BigDecimal.ZERO, dto.getUsuario());
         return financeiro;
     }
 
     @Transactional
     public FinanceiroConsultorio atualizar(int id, FinanceiroConsultorioDto dto) {
         FinanceiroConsultorio financeiro = buscar(id);
+        BigDecimal anterior = valor(financeiro.getValorRecebido());
         aplicar(financeiro, dto);
         financeiro.setAtualizadoEm(LocalDateTime.now());
         financeiro.setAtualizadoPor(valorOuPadrao(dto.getUsuario(), "-"));
+        caixaService.registrarRecebimento(financeiro, anterior, dto.getUsuario());
         return financeiro;
     }
 
     @Transactional
     public FinanceiroConsultorio atualizarStatus(int id, FinanceiroConsultorioDto dto) {
         FinanceiroConsultorio financeiro = buscar(id);
+        BigDecimal anterior = valor(financeiro.getValorRecebido());
+        aplicarStatus(financeiro, dto);
+        caixaService.registrarRecebimento(financeiro, anterior, dto == null ? null : dto.getUsuario());
+        return financeiro;
+    }
+
+    private void aplicarStatus(FinanceiroConsultorio financeiro, FinanceiroConsultorioDto dto) {
         financeiro.setStatus(normalizarStatus(dto == null ? null : dto.getStatus()));
         financeiro.setFormaPagamento(normalizarFormaPagamento(dto == null ? null : dto.getFormaPagamento()));
         financeiro.setValorRecebido(valor(dto == null ? null : dto.getValorRecebido()));
@@ -76,7 +91,6 @@ public class FinanceiroConsultorioService {
         limparRepasseSePacienteNaoPagou(financeiro);
         financeiro.setAtualizadoEm(LocalDateTime.now());
         financeiro.setAtualizadoPor(valorOuPadrao(dto == null ? null : dto.getUsuario(), "-"));
-        return financeiro;
     }
 
     @Transactional
