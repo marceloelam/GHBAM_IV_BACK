@@ -48,7 +48,8 @@
       "Nir"
     ],
     "cadsalas": [
-      "Administrativo"
+      "Administrativo",
+      "Consultorio Admin"
     ],
     "cadsetor": [
       "Nir"
@@ -60,7 +61,8 @@
       "Administrativo"
     ],
     "cadusuarios": [
-      "Administrativo"
+      "Administrativo",
+      "Consultorio Admin"
     ],
     "cautela": [
       "Nir"
@@ -480,6 +482,7 @@
     ],
     "pprotocolosfluxograma": [
       "Médico",
+      "Enfermagem",
       "Multidisciplinar"
     ],
     "praas": [
@@ -806,6 +809,7 @@
       "pjornadapa",
       "pmapaepidemiologico",
       "ppepatendimento",
+      "pprotocolosfluxograma",
       "prontuariocompleto",
       "ragprontuario",
       "resumoclinicoia",
@@ -959,6 +963,8 @@
       "consultoriomedico",
       "consultoriofinanceiro",
       "auditoriaclinica",
+      "cadsalas",
+      "cadusuarios",
       "chatprofissionais",
       "imprimirbam",
       "palmoxpedir"
@@ -1237,6 +1243,9 @@
     "cadsalas": {
       "Administrativo": [
         "/base/salas"
+      ],
+      "Consultorio Admin": [
+        "/base/salas"
       ]
     },
     "cadsetor": {
@@ -1268,6 +1277,9 @@
     },
     "cadusuarios": {
       "Administrativo": [
+        "/base/servidores"
+      ],
+      "Consultorio Admin": [
         "/base/servidores"
       ]
     },
@@ -2155,6 +2167,9 @@
     },
     "pprotocolosfluxograma": {
       "Médico": [
+        "/base2/protocolos-fluxograma"
+      ],
+      "Enfermagem": [
         "/base2/protocolos-fluxograma"
       ],
       "Multidisciplinar": [
