@@ -178,7 +178,8 @@
       "Faturamento",
       "Multidisciplinar",
       "Médico",
-      "Triagem"
+      "Triagem",
+      "Consultorio Recepcao"
     ],
     "historicocompleto_adm": [
       "Administrativo"
@@ -328,7 +329,8 @@
       "Faturamento"
     ],
     "pcdsspreventivo": [
-      "Médico"
+      "Médico",
+      "Consultorio Medico"
     ],
     "pcirurgialistaespera": [
       "Centro Cirurgico"
@@ -1011,6 +1013,7 @@
       "consultoriomedico",
       "consultoriofinanceiro",
       "chatprofissionais",
+      "historicocompleto",
       "imprimirbam",
       "palmoxpedir"
     ],
@@ -1021,7 +1024,8 @@
       "consultoriofinanceiro",
       "chatprofissionais",
       "imprimirbam",
-      "palmoxpedir"
+      "palmoxpedir",
+      "pcdsspreventivo"
     ],
     "Consultorio Financeiro": [
       "consultorioadmin",
@@ -1549,6 +1553,9 @@
       ],
       "Triagem": [
         "/base2/historico-paciente"
+      ],
+      "Consultorio Recepcao": [
+        "/base2/historico-paciente"
       ]
     },
     "historicocompleto_adm": {
@@ -1885,6 +1892,9 @@
     },
     "pcdsspreventivo": {
       "Médico": [
+        "/base2/cdss-preventivo"
+      ],
+      "Consultorio Medico": [
         "/base2/cdss-preventivo"
       ]
     },
