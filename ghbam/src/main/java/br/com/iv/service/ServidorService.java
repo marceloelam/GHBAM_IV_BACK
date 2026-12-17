@@ -200,8 +200,9 @@ public class ServidorService implements Serializable {
 	}
 
 	public List<Servidor> listarMedicos() {
+		// \u00c9 = "É": o literal acentuado estava corrompido e a lista saia vazia
 		return servidorRepository.list(
-			"ativo = true AND (UPPER(cargo) LIKE '%MEDICO%' OR UPPER(cargo) LIKE '%MÃ‰DICO%')"
+			"ativo = true AND (UPPER(cargo) LIKE '%MEDICO%' OR UPPER(cargo) LIKE '%M\u00c9DICO%')"
 		);
 	}
 
