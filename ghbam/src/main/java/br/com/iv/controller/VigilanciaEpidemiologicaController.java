@@ -1412,6 +1412,7 @@ public class VigilanciaEpidemiologicaController {
                     caso.put("diagnostico", texto(row[12]));
                     caso.put("atendimentos", new java.util.LinkedHashSet<String>());
                     caso.put("doencas", new java.util.LinkedHashSet<String>());
+                    caso.put("termosRealce", new java.util.LinkedHashSet<String>());
                     porPaciente.put(texto(row[1]), caso);
                 }
                 @SuppressWarnings("unchecked") java.util.Set<String> atendimentos = (java.util.Set<String>) caso.get("atendimentos");
@@ -1419,7 +1420,11 @@ public class VigilanciaEpidemiologicaController {
                 @SuppressWarnings("unchecked") java.util.Set<String> doencas = (java.util.Set<String>) caso.get("doencas");
                 for (String indice : texto(row[13]).split(",")) {
                     if (indice.isBlank()) continue;
-                    doencas.add(texto(regrasConsulta.get(Integer.parseInt(indice)).get("nome")));
+                    Map<String, Object> regraDoCaso = regrasConsulta.get(Integer.parseInt(indice));
+                    doencas.add(texto(regraDoCaso.get("nome")));
+                    // Termos da propria regra (nome, sintomas e hipoteses) para o realce no historico do paciente.
+                    @SuppressWarnings("unchecked") java.util.Set<String> termosRealce = (java.util.Set<String>) caso.get("termosRealce");
+                    termosRealce.addAll(DefinicaoCasoEpidemiologico.termosCitados(texto(regraDoCaso.get("nome")), texto(regraDoCaso.get("termos"))));
                     if ("GHBAM".equals(row[0])) {
                         caso.put("classificacao", ClassificacaoCasoEpidemiologico.maisForte(texto(caso.get("classificacao")),
                                 classificacoes.get(Integer.parseInt(indice)).get(texto(row[2]))));
@@ -1430,6 +1435,7 @@ public class VigilanciaEpidemiologicaController {
             for (Map<String, Object> caso : porPaciente.values()) {
                 caso.put("atendimentos", ((java.util.Set<?>) caso.get("atendimentos")).size());
                 caso.put("doencas", new ArrayList<>((java.util.Set<?>) caso.get("doencas")));
+                caso.put("termosRealce", new ArrayList<>((java.util.Set<?>) caso.get("termosRealce")));
                 casos.add(caso);
             }
             preencherUnidadeDosCasos(casos);
