@@ -48,7 +48,8 @@ public class RoutePermissionCatalog {
             // Coordenador de setor vê a foto da equipe (busca e cartões da Coordenação de setor).
             entry("log/foto", "kadm", "plogs", "pauditoriaclinica", "pcoordenadorsetor"),
             entry("log/prefixo", "kadm", "plogs", "pauditoriaclinica"),
-            entry("log", "kadm", "plogs"),
+            // GET /log (raiz) lista os logs de TODAS as unidades sem filtro: so administrador. A tela de Logs usa log/data e log/pesquisa.
+            entry("log", "kadm"),
             entry("api/tutorial-log", "kadm", "plogs"),
             entry("producao-medica", "pproducaomedica", "kadm"),
             entry("producao-assistencial", "kadm"),
