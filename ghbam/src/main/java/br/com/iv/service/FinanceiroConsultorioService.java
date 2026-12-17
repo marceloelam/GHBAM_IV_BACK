@@ -198,6 +198,41 @@ public class FinanceiroConsultorioService {
         return financeiro;
     }
 
+    /**
+     * Retorno automatico: o demonstrativo TISS importado pelo painel de lotes (TissLoteService)
+     * aplica na cobranca de convenio que originou a guia (idtissconta). Mesmo efeito do retorno
+     * manual, mas sem estourar o importador: valores sao ajustados ao devido e cobranca que nao
+     * se aplica e ignorada. Preserva o andamento do recurso ja informado. Devolve true se aplicou.
+     */
+    @Transactional
+    public boolean aplicarRetornoTiss(String unidade, int idtissconta, BigDecimal liberado, BigDecimal glosado,
+            String motivo, String usuario) {
+        FinanceiroConsultorio f = FinanceiroConsultorio.<FinanceiroConsultorio>find(
+                "idtissconta = ?1 and upper(unidade) = ?2", idtissconta, valorOuPadrao(unidade, "").toUpperCase())
+                .firstResult();
+        if (f == null || "CANCELADO".equalsIgnoreCase(f.getStatus())) {
+            return false;
+        }
+        String tipo = valorOuPadrao(f.getTipoCobranca(), "PARTICULAR").toUpperCase();
+        if (!tipo.equals("CONVENIO") && !tipo.equals("COPARTICIPACAO")) {
+            return false;
+        }
+        BigDecimal devido = devidoConvenio(f);
+        BigDecimal gl = valor(glosado).max(BigDecimal.ZERO).min(devido);
+        BigDecimal rec = valor(liberado).max(BigDecimal.ZERO).min(devido.subtract(gl));
+        FinanceiroConsultorioDto dto = new FinanceiroConsultorioDto();
+        dto.setUnidade(f.getUnidade());
+        dto.setUsuario(valorOuPadrao(usuario, "-"));
+        dto.setValorRecebidoConvenio(rec);
+        dto.setValorGlosado(gl);
+        dto.setMotivoGlosa(valorOuPadrao(motivo, "Glosa informada no demonstrativo TISS"));
+        dto.setStatusRecurso(f.getStatusRecurso());
+        dto.setDataRecurso(f.getDataRecurso());
+        dto.setValorRecuperado(f.getValorRecuperado());
+        registrarRetornoConvenio(f.getIdfinanceiroconsultorio(), dto);
+        return true;
+    }
+
     private BigDecimal devidoConvenio(FinanceiroConsultorio financeiro) {
         BigDecimal bruto = valor(financeiro.getValorConsulta()).max(BigDecimal.ZERO);
         BigDecimal desconto = valor(financeiro.getValorDesconto()).max(BigDecimal.ZERO).min(bruto);

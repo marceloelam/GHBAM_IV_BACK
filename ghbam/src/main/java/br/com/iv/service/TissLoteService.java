@@ -48,6 +48,10 @@ public class TissLoteService {
     @Inject
     TissConvenioService convenioService;
 
+    // Retorno automatico: o demonstrativo tambem baixa a cobranca do consultorio que originou a guia.
+    @Inject
+    FinanceiroConsultorioService financeiroConsultorioService;
+
     // --- operadoras ---
 
     public List<TissOperadora> listarOperadoras(String unidade) {
@@ -341,7 +345,7 @@ public class TissLoteService {
     @Transactional
     public Map<String, Object> importarRetorno(String unidade, String xml, String usuario) {
         List<LinhaRetorno> linhas = lerDemonstrativo(xml);
-        int guias = 0, glosas = 0, ignoradas = 0;
+        int guias = 0, glosas = 0, ignoradas = 0, cobrancasBaixadas = 0;
         BigDecimal totalGlosado = BigDecimal.ZERO, totalLiberado = BigDecimal.ZERO;
         Map<Integer, BigDecimal[]> porConta = new LinkedHashMap<>();
         for (LinhaRetorno l : linhas) {
@@ -386,6 +390,14 @@ public class TissLoteService {
                 TissLote lote = TissLote.findById(conta.getIdtisslote());
                 if (lote != null) lote.setStatus("RETORNADO");
             }
+            // Cobranca do consultorio (se a guia veio de la): codigos das glosas viram o motivo.
+            String motivo = TissGlosa.<TissGlosa>list("idtissconta = ?1 order by idtissglosa", e.getKey()).stream()
+                    .map(TissGlosa::getCodigoGlosa).filter(c -> !vazio(c)).distinct()
+                    .collect(java.util.stream.Collectors.joining(", "));
+            if (financeiroConsultorioService.aplicarRetornoTiss(unidade, e.getKey(), e.getValue()[1], e.getValue()[0],
+                    vazio(motivo) ? null : "Glosa TISS: " + motivo, usuario)) {
+                cobrancasBaixadas++;
+            }
             totalGlosado = totalGlosado.add(e.getValue()[0]);
             totalLiberado = totalLiberado.add(e.getValue()[1]);
             guias++;
@@ -394,6 +406,7 @@ public class TissLoteService {
         r.put("guias", guias);
         r.put("glosas", glosas);
         r.put("linhasIgnoradas", ignoradas);
+        r.put("cobrancasConsultorioBaixadas", cobrancasBaixadas);
         r.put("valorGlosado", totalGlosado);
         r.put("valorLiberado", totalLiberado);
         return r;
