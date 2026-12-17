@@ -87,6 +87,20 @@ public class ServidorController {
 			"certificadoPfxBase64", "certificadoPfxSenha", "biometria", "fir", "biometriaSourceafis",
 			"cpf", "tel", "email", "nascimento", "cns", "foto", "usuarioad", "pwd");
 
+	// Consulta de um servidor por id/matricula/nome: qualquer usuario logado chega aqui, entao o template
+	// biometrico nao sai; a tela de cadastro recebe so "temBiometria" e o servidor preserva o que ja existe
+	// quando o cadastro nao reenvia o campo (null = manter, "" = remover).
+	private Map<String, Object> servidorSemBiometria(Servidor s) {
+		if (s == null) return null;
+		boolean tem = (s.getFir() != null && !s.getFir().isBlank())
+				|| (s.getBiometria() != null && !s.getBiometria().isBlank());
+		@SuppressWarnings("unchecked")
+		Map<String, Object> item = objectMapper.convertValue(s, Map.class);
+		CAMPOS_FORA_DA_LISTAGEM.forEach(item::remove);
+		item.put("temBiometria", tem);
+		return item;
+	}
+
 	private List<Map<String, Object>> listaPublica(List<Servidor> servidores) {
 		return servidores.stream().map(s -> {
 			@SuppressWarnings("unchecked")
@@ -131,7 +145,7 @@ public class ServidorController {
 	@Path("/nome/{xservidor}/unidade/{unidade}")
 	public Response xlistarSrvidor(@PathParam("xservidor") String xservidor, @PathParam("unidade") String unidade) {
 		List<Servidor> servidor = servidorService.filtarPorServidor(xservidor, unidade);
-		return Response.ok(servidor).build();
+		return Response.ok(servidor.stream().map(this::servidorSemBiometria).toList()).build();
 	}
 	
 	@GET
@@ -309,7 +323,7 @@ public class ServidorController {
 	@Path("/idservidor/{idservidor}")
 	public Response unicoServidorPorId(@PathParam("idservidor") int idservidor) {
 		Servidor servidor = servidorService.servidorId(idservidor);
-		return Response.ok(servidor).build();
+		return Response.ok(servidorSemBiometria(servidor)).build();
 	}
 	
 	// ... dentro do método do resource:
@@ -338,7 +352,7 @@ public class ServidorController {
 
 		UsuariosConectadosUtil.adicionarUsuario(unidade, nome, matriculaStr, cargo, especialidade, foto);
 
-		return Response.ok(servidor).build();
+		return Response.ok(servidorSemBiometria(servidor)).build();
 	}
 
 	@POST
@@ -387,7 +401,7 @@ public class ServidorController {
 	public Response unicoServidor(@PathParam("nome") String nome, @PathParam("unidade") String unidade) {
 		ServidorDto dto = new ServidorDto();
 		Servidor servidor = servidorService.findByNomeDoMedico(nome,unidade, dto);
-		return Response.ok(servidor).build();
+		return Response.ok(servidorSemBiometria(servidor)).build();
 	}
 	
 	
