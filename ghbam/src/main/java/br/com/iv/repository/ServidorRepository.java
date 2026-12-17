@@ -77,7 +77,7 @@ public class ServidorRepository implements PanacheRepository<Servidor> {
 
 	public List<Servidor> especialistas(String unidade) {
 		return find(
-				"cargo = 'MÉDICO' or cargo = 'FONOAUDIÓLOGO' or cargo = 'NUTRICIONISTA'   or cargo = 'PSIC'   or cargo = 'FISIOTERAPIA'  or cargo = 'ASSISTENTE' and unidade = ?1 order by nome, cargo", unidade)
+				"(cargo = 'MÉDICO' or cargo = 'FONOAUDIÓLOGO' or cargo = 'NUTRICIONISTA' or cargo = 'PSIC' or cargo = 'FISIOTERAPIA' or cargo = 'ASSISTENTE') and unidade = ?1 order by nome, cargo", unidade)
 				.list();
 
 	}

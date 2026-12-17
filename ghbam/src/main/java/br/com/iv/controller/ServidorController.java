@@ -81,6 +81,21 @@ public class ServidorController {
 	private static final List<String> CAMPOS_FORA_DA_LISTAGEM = List.of(
 			"certificadoPfxBase64", "certificadoPfxSenha", "biometria", "fir", "biometriaSourceafis");
 
+	// Listas de profissionais abertas (sem login, usadas pelos seletores): so o necessario para escolher
+	// o profissional. Dado pessoal, contato, foto e biometria ficam de fora.
+	private static final List<String> CAMPOS_FORA_DA_LISTA_PUBLICA = List.of(
+			"certificadoPfxBase64", "certificadoPfxSenha", "biometria", "fir", "biometriaSourceafis",
+			"cpf", "tel", "email", "nascimento", "cns", "foto", "usuarioad", "pwd");
+
+	private List<Map<String, Object>> listaPublica(List<Servidor> servidores) {
+		return servidores.stream().map(s -> {
+			@SuppressWarnings("unchecked")
+			Map<String, Object> item = objectMapper.convertValue(s, Map.class);
+			CAMPOS_FORA_DA_LISTA_PUBLICA.forEach(item::remove);
+			return item;
+		}).toList();
+	}
+
 	@PATCH
 	@Path("/{idservidor}/matricula")
 	public Response alterarMatricula(@PathParam("idservidor") int idservidor,
@@ -109,7 +124,7 @@ public class ServidorController {
 	@Path("/especialistas/{unidade}")
 	public Response listarEspecialistas( @PathParam("unidade") String unidade) {
 		List<Servidor> servidor = servidorService.listarTodosOsEspecialistas(unidade);
-		return Response.ok(servidor).build();
+		return Response.ok(listaPublica(servidor)).build();
 	}
 	
 	@GET
@@ -272,14 +287,14 @@ public class ServidorController {
 	public Response xlistarMedicoUnidades(@PathParam("yunidade") String yunidade) {
 		ServidorDto dto = new ServidorDto();
 		List<Servidor> servidor = servidorService.filtarPorUnidadeMedico(yunidade, dto);
-		return Response.ok(servidor).build();
+		return Response.ok(listaPublica(servidor)).build();
 	}
 
 	@GET
 	@Path("/medicos")
 	public Response listarMedicos() {
 		List<Servidor> medicos = servidorService.listarMedicos();
-		return Response.ok(medicos).build();
+		return Response.ok(listaPublica(medicos)).build();
 	}
 
 	@GET
