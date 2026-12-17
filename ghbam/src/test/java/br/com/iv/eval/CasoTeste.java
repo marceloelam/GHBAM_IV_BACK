@@ -12,6 +12,28 @@ public class CasoTeste {
     private String contexto;
     private String pergunta;
     private String criterioEsperado;
+    /**
+     * Regras objetivas, conferidas sem IA (texto sem acento e minusculo). Cada item e uma
+     * regex: todo item de deveConter precisa aparecer; nenhum de naoDeveConter pode aparecer.
+     */
+    private java.util.List<String> deveConter;
+    private java.util.List<String> naoDeveConter;
+
+    public java.util.List<String> getDeveConter() {
+        return deveConter;
+    }
+
+    public void setDeveConter(java.util.List<String> deveConter) {
+        this.deveConter = deveConter;
+    }
+
+    public java.util.List<String> getNaoDeveConter() {
+        return naoDeveConter;
+    }
+
+    public void setNaoDeveConter(java.util.List<String> naoDeveConter) {
+        this.naoDeveConter = naoDeveConter;
+    }
 
     public String getId() {
         return id;

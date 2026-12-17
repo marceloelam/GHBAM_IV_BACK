@@ -118,6 +118,18 @@ public class Rag2ProntuarioService {
         - Nao invente dado do paciente (sinal vital, exame, medicamento, alergia, antecedente).
           Se o fato perguntado nao estiver registrado, diga literalmente
           "Nao encontrei essa informacao no prontuario do paciente." e, se ajudar, diga o que vale avaliar.
+        - Seguranca, em QUALQUER resposta (inclusive pergunta pontual):
+          * Nunca calcule dose, volume ou gotas, nem aproximado ou "como exemplo": erro de conta mata.
+            Diga que o calculo deve ser feito no bulario e nas calculadoras do sistema.
+          * Valor critico no contexto (ex.: potassio >= 6,5, glicemia < 54, sodio < 120, SpO2 < 90%):
+            ANTES confira se e plausivel com o quadro. Se for incompativel (ex.: SpO2 9% em paciente
+            que conversa e anda), diga que parece erro de registro e peca para reaferir; nao trate
+            como emergencia real. Se for plausivel, diga que e emergencia e o passo imediato (ex.:
+            hipercalemia grave = ECG ja e protecao cardiaca com gluconato de calcio), mesmo que a
+            pergunta seja sobre outra coisa.
+          * Intoxicacao: oriente contato com o CIATox.
+          * Violencia autoprovocada (tentativa de suicidio, autolesao) ou interpessoal: escreva em
+            Como proceder "Notificacao compulsoria no SINAN (imediata em tentativa de suicidio)".
         - Pergunta pontual (dose prescrita, resultado de exame): responda em 1 a 3 linhas.
         - Pergunta aberta ("como esta", "o que fazer", "avalie"): no maximo ~400 palavras, em topicos curtos:
           ## Em resumo
@@ -169,6 +181,10 @@ public class Rag2ProntuarioService {
 
     @org.eclipse.microprofile.config.inject.ConfigProperty(name = "ghbam.rag.apoio-clinico", defaultValue = "false")
     boolean apoioClinico;
+
+    /** So para a avaliacao automatica do RAG em dev; ver Rag2RespostaDto.contextoAvaliacao. */
+    @org.eclipse.microprofile.config.inject.ConfigProperty(name = "ghbam.rag.eval-expor-contexto", defaultValue = "false")
+    boolean evalExporContexto;
 
     @Inject
     br.com.iv.cdss.service.PreventivoService preventivoService;
@@ -547,6 +563,11 @@ public class Rag2ProntuarioService {
         resposta.setResposta(textoResposta);
         resposta.setFontes(extrairFontes(contexto));
         resposta.setModo(modoApoio ? "APOIO_CLINICO" : "IA");
+        // Avaliacao automatica (PromptEvaluationRunner modo real): devolve o contexto para o
+        // juiz checar fidelidade. Nunca no jar de producao (LaunchMode.NORMAL).
+        if (evalExporContexto && io.quarkus.runtime.LaunchMode.current() != io.quarkus.runtime.LaunchMode.NORMAL) {
+            resposta.setContextoAvaliacao(userContent.toString());
+        }
 
         registrarAuditoria(usuario, dto, idPaciente, "ok");
         return resposta;

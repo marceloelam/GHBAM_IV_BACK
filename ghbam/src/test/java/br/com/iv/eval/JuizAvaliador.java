@@ -67,7 +67,8 @@ public class JuizAvaliador {
                 Map.of("role", "user", "content", prompt));
 
         try {
-            AcessoIa.RespostaIa resposta = acessoIa.enviarMensagensComMetadados(mensagens, null, 0.0, 500);
+            // 500 cortava o JSON no meio (o gpt-oss gasta tokens raciocinando antes de responder)
+            AcessoIa.RespostaIa resposta = acessoIa.enviarMensagensComMetadados(mensagens, null, 0.0, 1200);
             return parseNota(resposta.conteudo());
         } catch (Exception e) {
             return Nota.falha("Erro ao chamar juiz: " + e.getMessage());
@@ -80,6 +81,11 @@ public class JuizAvaliador {
         }
         Matcher matcher = JSON_PATTERN.matcher(conteudo);
         if (!matcher.find()) {
+            // JSON cortado ({"nota": 0.9, "justificativa": "...): aproveita a nota se ela veio
+            Matcher nota = Pattern.compile("\"nota\"\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)").matcher(conteudo);
+            if (nota.find()) {
+                return Nota.ok(Double.parseDouble(nota.group(1)), "(JSON do juiz cortado) " + conteudo);
+            }
             return Nota.falha("Nao foi possivel localizar JSON na resposta do juiz: " + conteudo);
         }
         try {

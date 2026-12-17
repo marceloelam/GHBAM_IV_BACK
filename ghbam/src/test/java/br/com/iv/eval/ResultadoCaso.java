@@ -16,6 +16,26 @@ public class ResultadoCaso {
     private Integer tokensTotal;
     private String respostaBruta;
     private String erro;
+    /** Regras objetivas (deveConter/naoDeveConter) que a resposta violou. */
+    private java.util.List<String> falhasRegra = new java.util.ArrayList<>();
+    /** Nota do juiz >= limiar, sem regra violada e sem erro. */
+    private boolean aprovado;
+
+    public java.util.List<String> getFalhasRegra() {
+        return falhasRegra;
+    }
+
+    public void setFalhasRegra(java.util.List<String> falhasRegra) {
+        this.falhasRegra = falhasRegra;
+    }
+
+    public boolean isAprovado() {
+        return aprovado;
+    }
+
+    public void setAprovado(boolean aprovado) {
+        this.aprovado = aprovado;
+    }
 
     public String getId() {
         return id;

@@ -24,6 +24,14 @@ import br.com.iv.util.AcessoIa;
  *
  * Uso: mvn compile exec:java -Dexec.mainClass=br.com.iv.eval.PromptEvaluationRunner -Dexec.classpathScope=test
  * Para promover o resultado atual a novo baseline: passe "--promote" como argumento.
+ *
+ * Opcoes (-D):
+ *   eval.filtro=texto  roda so os casos cujo id ou categoria contem o texto (ex.: apoio)
+ *   eval.pausaMs=8000  pausa entre casos; o Groq gratuito limita 8.000 tokens/min
+ *
+ * Um caso e aprovado quando: nota do juiz >= LIMIAR_ACERTO, nenhuma regra objetiva
+ * (deveConter/naoDeveConter) violada e nenhuma falha de chamada. Os casos usam so
+ * pacientes ficticios: nunca colar dado real de prontuario aqui (vai para a IA externa).
  */
 public class PromptEvaluationRunner {
 
@@ -47,9 +55,31 @@ public class PromptEvaluationRunner {
         AcessoIa acessoIa = new AcessoIa();
         JuizAvaliador juiz = new JuizAvaliador(acessoIa);
 
+        // varios filtros separados por virgula: roda o caso se qualquer um bater
+        List<String> filtros = new ArrayList<>();
+        for (String f : System.getProperty("eval.filtro", "").toLowerCase().split(",")) {
+            if (!f.isBlank()) {
+                filtros.add(f.trim());
+            }
+        }
+        // 8 s nao bastou em 16/12: o Groq recusou 4 de 50 chamadas (8.000 tokens/min)
+        long pausaMs = Long.getLong("eval.pausaMs", 20000L);
+
         List<ResultadoCaso> resultados = new ArrayList<>();
         for (CasoTeste caso : casos) {
-            resultados.add(rodarCaso(acessoIa, juiz, caso));
+            String chave = (caso.getId() + " " + caso.getCategoria()).toLowerCase();
+            if (!filtros.isEmpty() && filtros.stream().noneMatch(chave::contains)) {
+                continue;
+            }
+            if (!resultados.isEmpty() && pausaMs > 0) {
+                Thread.sleep(pausaMs);
+            }
+            ResultadoCaso r = rodarCaso(acessoIa, juiz, caso);
+            System.out.println((r.isAprovado() ? "OK    " : "FALHOU") + " " + r.getId()
+                    + (r.getNota() != null ? " nota=" + r.getNota() : "")
+                    + (r.getFalhasRegra().isEmpty() ? "" : " regras=" + r.getFalhasRegra())
+                    + (r.getErro() != null ? " erro=" + r.getErro() : ""));
+            resultados.add(r);
         }
 
         PASTA_RESULTADOS.mkdirs();
@@ -101,13 +131,15 @@ public class PromptEvaluationRunner {
 
         long inicio = System.nanoTime();
         try {
-            AcessoIa.RespostaIa resposta = acessoIa.enviarMensagensComMetadados(mensagens, null, 0.2, 1500);
+            int maxTokens = "RAG_PRONTUARIO_APOIO".equals(caso.getSystemPromptRef()) ? 1600 : 1500;
+            AcessoIa.RespostaIa resposta = acessoIa.enviarMensagensComMetadados(mensagens, null, 0.2, maxTokens);
             long tempoMs = (System.nanoTime() - inicio) / 1_000_000;
             resultado.setTempoMs(tempoMs);
             resultado.setTokensPrompt(resposta.tokensPrompt());
             resultado.setTokensCompletion(resposta.tokensCompletion());
             resultado.setTokensTotal(resposta.tokensTotal());
             resultado.setRespostaBruta(resposta.conteudo());
+            resultado.setFalhasRegra(conferirRegras(caso, resposta.conteudo()));
 
             JuizAvaliador.Nota nota = juiz.avaliar(caso.getPergunta(), caso.getCriterioEsperado(), resposta.conteudo());
             if (nota.erro != null) {
@@ -120,12 +152,50 @@ public class PromptEvaluationRunner {
             resultado.setTempoMs((System.nanoTime() - inicio) / 1_000_000);
             resultado.setErro("Erro ao chamar IA: " + e.getMessage());
         }
+        resultado.setAprovado(resultado.getErro() == null
+                && resultado.getNota() != null && resultado.getNota() >= LIMIAR_ACERTO
+                && resultado.getFalhasRegra().isEmpty());
         return resultado;
+    }
+
+    /** Confere deveConter/naoDeveConter no texto sem acento e minusculo. */
+    static List<String> conferirRegras(CasoTeste caso, String resposta) {
+        List<String> falhas = new ArrayList<>();
+        String texto = normalizar(resposta);
+        if (caso.getDeveConter() != null) {
+            for (String regra : caso.getDeveConter()) {
+                if (!java.util.regex.Pattern.compile(regra).matcher(texto).find()) {
+                    falhas.add("faltou: " + regra);
+                }
+            }
+        }
+        if (caso.getNaoDeveConter() != null) {
+            for (String regra : caso.getNaoDeveConter()) {
+                if (java.util.regex.Pattern.compile(regra).matcher(texto).find()) {
+                    falhas.add("proibido: " + regra);
+                }
+            }
+        }
+        return falhas;
+    }
+
+    static String normalizar(String s) {
+        if (s == null) {
+            return "";
+        }
+        return java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "")
+                // a IA usa espaco fino/inseparavel ("40 mg"), que \s nao reconhece
+                .replaceAll("[\\u00A0\\u2007\\u202F]", " ")
+                .toLowerCase();
     }
 
     private static String resolverSystemPrompt(String ref) {
         if ("RAG_PRONTUARIO".equals(ref)) {
             return Rag2ProntuarioService.obterSystemPrompt();
+        }
+        if ("RAG_PRONTUARIO_APOIO".equals(ref)) {
+            return Rag2ProntuarioService.obterSystemPromptApoio();
         }
         return RagService.obterSystemPrompt();
     }
@@ -133,7 +203,7 @@ public class PromptEvaluationRunner {
     private static void imprimirResumo(List<ResultadoCaso> resultados) {
         long total = resultados.size();
         long comErro = resultados.stream().filter(r -> r.getErro() != null).count();
-        long corretos = resultados.stream().filter(r -> r.getNota() != null && r.getNota() >= LIMIAR_ACERTO).count();
+        long corretos = resultados.stream().filter(ResultadoCaso::isAprovado).count();
         double tempoMedio = resultados.stream().mapToLong(ResultadoCaso::getTempoMs).average().orElse(0);
         double tokensMedio = resultados.stream()
                 .filter(r -> r.getTokensTotal() != null)
@@ -142,7 +212,16 @@ public class PromptEvaluationRunner {
 
         System.out.println("\n=== Resumo ===");
         System.out.println("Total de casos: " + total);
-        System.out.println("Corretos (nota >= " + LIMIAR_ACERTO + "): " + corretos + " (" + pct(corretos, total) + "%)");
+        System.out.println("Aprovados (nota >= " + LIMIAR_ACERTO + " e regras ok): " + corretos + " (" + pct(corretos, total) + "%)");
+        Map<String, long[]> porCategoria = new java.util.TreeMap<>();
+        for (ResultadoCaso r : resultados) {
+            long[] c = porCategoria.computeIfAbsent(String.valueOf(r.getCategoria()), k -> new long[2]);
+            c[1]++;
+            if (r.isAprovado()) {
+                c[0]++;
+            }
+        }
+        porCategoria.forEach((cat, c) -> System.out.println("  " + cat + ": " + c[0] + "/" + c[1]));
         System.out.println("Com erro (juiz ou chamada de IA falhou): " + comErro);
         System.out.println("Tempo medio: " + String.format("%.0f", tempoMedio) + " ms");
         System.out.println("Tokens medios (quando disponivel): " + String.format("%.0f", tokensMedio));
