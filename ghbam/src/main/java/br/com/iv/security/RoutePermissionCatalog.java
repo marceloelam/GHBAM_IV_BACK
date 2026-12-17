@@ -179,7 +179,8 @@ public class RoutePermissionCatalog {
             entry("genai", "kmedico", "kenfermagem", "ktriagem", "kadm"),
             entry("rag2/prontuario", "pragprontuario"),
             entry("resumo-clinico", "presumoclinicoia", "kadm"),
-            entry("limparpainel", "krecepcao", "ktriagem", "kadm"),
+            // Limpar Painel de chamada: o menu so aparece com plimparpainel (ou kadm); a API acompanha a tela.
+            entry("limparpainel", "kadm", "plimparpainel"),
             entry("parecerespecialista", "kmedico", "kadm"),
             entry("procedimentos", "kfaturamento", "krx", "kadm"),
             entry("procedimentospasrv", "kfaturamento", "kadm"),
