@@ -384,6 +384,8 @@ public class RoutePermissionCatalog {
             // pela tela do financeiro. O controller já restringe tudo à unidade da sessão (e a unidade SUS recebe 403).
             entry("tiss/contas/lotes", "kfaturamento", "kadm", "kconsultorio_admin", "kconsultorio_financeiro"),
             entry("tiss/contas/consulta", "kfaturamento", "kadm", "kconsultorio_admin", "kconsultorio_financeiro"),
+            // Importar demonstrativo (retorno da operadora) faz parte do painel de lotes.
+            entry("tiss/contas/retorno", "kfaturamento", "kadm", "kconsultorio_admin", "kconsultorio_financeiro"),
 
             // Central Municipal de Faturamento SUS (Fase 1). Prefixos de acao mais
             // longos (fechar/reabrir/reprocessar/resolver/importar) vem antes dos
