@@ -953,15 +953,21 @@ public class Rag2ProntuarioService {
     }
 
     private boolean temAcessoClinico(AuthenticatedUser usuario) {
-        return usuario != null
-            && usuario.hasPermission("pragprontuario");
+        return usuario != null && acessoRag(usuario);
+    }
+
+    /** pragprontuario ou perfil clinico (medico/enfermagem); o administrativo nunca entra (25/11). */
+    private static boolean acessoRag(AuthenticatedUser usuario) {
+        return usuario.hasPermission("pragprontuario")
+            || usuario.hasPermission("kmedico")
+            || usuario.hasPermission("kenfermagem");
     }
 
     private boolean temPermissao(AuthenticatedUser usuario) {
         if (usuario == null || usuario.matricula() == null || usuario.matricula().isBlank()) {
             return false;
         }
-        return usuario.hasPermission("pragprontuario");
+        return acessoRag(usuario);
     }
 
     private String restringirContextoParaAdministrativo(String contexto) {

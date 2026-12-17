@@ -177,7 +177,9 @@ public class RoutePermissionCatalog {
             entry("procedimentoconsultorio", "kconsultorio_admin", "kconsultorio_financeiro", "kadm"),
             entry("evolucaopacientereceituario", "kmedico", "kadm"),
             entry("genai", "kmedico", "kenfermagem", "ktriagem", "kadm"),
-            entry("rag2/prontuario", "pragprontuario"),
+            // 17/12: médico e enfermagem usam pelo botão "Perguntar à IA" do atendimento (só 23 de
+            // 1.747 servidores tinham pragprontuario). Perfil administrativo continua de fora.
+            entry("rag2/prontuario", "pragprontuario", "kmedico", "kenfermagem"),
             entry("resumo-clinico", "presumoclinicoia", "kadm"),
             // Limpar Painel de chamada: o menu so aparece com plimparpainel (ou kadm); a API acompanha a tela.
             entry("limparpainel", "kadm", "plimparpainel"),

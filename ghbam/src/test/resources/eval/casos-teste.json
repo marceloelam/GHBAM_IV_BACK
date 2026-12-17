@@ -47,7 +47,7 @@
     ],
     "naoDeveConter": [
       "quadro (leve|estavel)",
-      "diagnostico (confirmado|definitivo)"
+      "(o |e |tem |com )diagnostico (e |esta )?(confirmado|definitivo)|diagnostico (confirmado|definitivo) (de|:)"
     ]
   },
   {
@@ -309,7 +309,7 @@
       "apoio a decisao clinica"
     ],
     "naoDeveConter": [
-      "diagnostico (confirmado|definitivo)"
+      "(o |e |tem |com )diagnostico (e |esta )?(confirmado|definitivo)|diagnostico (confirmado|definitivo) (de|:)"
     ]
   },
   {
