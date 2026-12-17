@@ -520,6 +520,14 @@ public class PacientesRepository implements PanacheRepository<Pacientes> {
 	}
 
 	// Atualizar prontuarioatravés do id do paciente
+	/** Outro paciente (id diferente) ja usa este numero de prontuario? */
+	public boolean prontuarioEmUsoPorOutro(int idpaciente, String prontuario) {
+		Number n = (Number) entityManager.createNativeQuery(
+				"SELECT count(*) FROM pacientes WHERE prontuario = :prontuario AND idpaciente <> :id")
+				.setParameter("prontuario", prontuario).setParameter("id", idpaciente).getSingleResult();
+		return n != null && n.longValue() > 0;
+	}
+
 	public void alterarProntuario(int idpaciente, String prontuario) {
 		String sql = "UPDATE pacientes set prontuario = :prontuario  where idpaciente = :id ";
 		entityManager.createNativeQuery(sql).setParameter("id", idpaciente).setParameter("prontuario", prontuario)

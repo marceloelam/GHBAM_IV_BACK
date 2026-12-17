@@ -647,6 +647,14 @@ public class PacientesService implements Serializable {
 
 	@Transactional
 	public void alterarProntuario(int id, String prontuario) {
+		// Prontuario definitivo e unico por paciente: recusa o numero que ja pertence a outro cadastro.
+		// Vazio e "0" (pendente) nao contam, pois varios pacientes podem estar pendentes.
+		String novo = prontuario == null ? "" : prontuario.trim();
+		if (!ProntuarioDefinitivoService.pendente(novo) && pacientesRepository.prontuarioEmUsoPorOutro(id, novo)) {
+			throw new WebApplicationException(Response.status(Response.Status.CONFLICT)
+					.entity(java.util.Map.of("erro", "O prontuário " + novo + " já pertence a outro paciente."))
+					.type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON).build());
+		}
 		pacientesRepository.alterarProntuario(id, prontuario);
 		// "Gerar prontuario" do NIR: internacao e leito abertos passam a usar o numero novo.
 		if (!ProntuarioDefinitivoService.pendente(prontuario)) {
