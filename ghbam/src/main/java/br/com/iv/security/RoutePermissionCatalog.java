@@ -205,6 +205,9 @@ public class RoutePermissionCatalog {
             // irreversiveis. Sem estas entradas caiam no generico "pacientes",
             // aberto a recepcao/medico/enfermagem. Inclui as rotas GET legadas.
             entry("pacientes/correcao-bam", "kadm", "pcorrecaobam"),
+            // Rotina legada de carga: UPDATE em massa de pacientes sem municipio (sexo, prontuario, data...). Sem uso no front; so administrador.
+            entry("pacientes/corrigirantigo", "kadm"),
+            entry("pacientes/correcao-registros-antigos", "kadm"),
             // Unificacao de cadastros duplicados (Correcao de BAM): move o historico entre pacientes.
             entry("paciente-unificacao", "kadm", "pcorrecaobam"),
             entry("pacientes/correcaobam", "kadm", "pcorrecaobam"),
