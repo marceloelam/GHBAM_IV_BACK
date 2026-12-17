@@ -313,6 +313,11 @@ public class ServidorService implements Serializable {
 		servidor2Dto.setCadleitos(false);
 		servidor2Dto.setCadsetor(false);
 		servidor2Dto.setRestaurarpaciente(false);
+		// Perfis do consultorio: a seguranca le de servidor2, entao o cadastro precisa leva-los junto.
+		servidor2Dto.setConsultorioadmin(Boolean.TRUE.equals(dto.getConsultorioadmin()));
+		servidor2Dto.setConsultoriorecepcao(Boolean.TRUE.equals(dto.getConsultoriorecepcao()));
+		servidor2Dto.setConsultoriomedico(Boolean.TRUE.equals(dto.getConsultoriomedico()));
+		servidor2Dto.setConsultoriofinanceiro(Boolean.TRUE.equals(dto.getConsultoriofinanceiro()));
 		servidor2Service.salvarServidor2(servidor2Dto);
 		securityPermissionService.invalidateUserCache(servidor.getMatricula());
 		return servidor;
