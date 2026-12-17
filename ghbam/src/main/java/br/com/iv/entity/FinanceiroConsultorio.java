@@ -134,6 +134,10 @@ public class FinanceiroConsultorio extends PanacheEntityBase implements Serializ
     @Column(name = "valorrecuperado", precision = 12, scale = 2)
     private BigDecimal valorRecuperado;
 
+    // Guia de consulta TISS gerada a partir desta cobranca (V293). Nulo = ainda sem guia.
+    @Column(name = "idtissconta")
+    private Integer idtissconta;
+
     @Column(name = "criadoem")
     private LocalDateTime criadoEm;
 

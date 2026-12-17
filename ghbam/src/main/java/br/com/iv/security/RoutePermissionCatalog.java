@@ -380,6 +380,10 @@ public class RoutePermissionCatalog {
             // Cadastro de convênios (operadora, planos, credenciados) também é tela do consultório;
             // o prefixo mais longo vence, o resto do TISS continua só do faturamento.
             entry("tiss/contas/operadoras", "kfaturamento", "kadm", "kconsultorio_admin", "kconsultorio_financeiro"),
+            // Lote XML e guia de consulta do consultório: a cobrança de convênio vira guia e o lote sai
+            // pela tela do financeiro. O controller já restringe tudo à unidade da sessão (e a unidade SUS recebe 403).
+            entry("tiss/contas/lotes", "kfaturamento", "kadm", "kconsultorio_admin", "kconsultorio_financeiro"),
+            entry("tiss/contas/consulta", "kfaturamento", "kadm", "kconsultorio_admin", "kconsultorio_financeiro"),
 
             // Central Municipal de Faturamento SUS (Fase 1). Prefixos de acao mais
             // longos (fechar/reabrir/reprocessar/resolver/importar) vem antes dos

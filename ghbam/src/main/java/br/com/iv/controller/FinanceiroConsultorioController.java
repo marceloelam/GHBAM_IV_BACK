@@ -25,6 +25,9 @@ public class FinanceiroConsultorioController {
     @Inject
     FinanceiroConsultorioService service;
 
+    @Inject
+    br.com.iv.service.ConsultorioTissService tissService;
+
     @GET
     @Path("/data1/{dataInicio}/data2/{dataFim}/unidade/{unidade}")
     public Response listarPorPeriodoUnidade(@PathParam("dataInicio") String dataInicio,
@@ -85,6 +88,19 @@ public class FinanceiroConsultorioController {
     public Response registrarRetornoConvenio(@PathParam("id") int id, FinanceiroConsultorioDto dto) {
         try {
             return Response.ok(service.registrarRetornoConvenio(id, dto)).build();
+        } catch (IllegalArgumentException e) {
+            return Response.status(Response.Status.BAD_REQUEST).entity(java.util.Map.of("erro", e.getMessage())).build();
+        }
+    }
+
+    /** Gera (ou atualiza, se ainda fora de lote) a guia de consulta TISS desta cobrança de convênio. */
+    @PUT
+    @Path("{id}/guia-tiss")
+    public Response gerarGuiaTiss(@PathParam("id") int id, java.util.Map<String, Object> corpo) {
+        try {
+            String unidade = corpo == null || corpo.get("unidade") == null ? null : String.valueOf(corpo.get("unidade"));
+            String usuario = corpo == null || corpo.get("usuario") == null ? null : String.valueOf(corpo.get("usuario"));
+            return Response.ok(tissService.gerarGuia(id, unidade, usuario)).build();
         } catch (IllegalArgumentException e) {
             return Response.status(Response.Status.BAD_REQUEST).entity(java.util.Map.of("erro", e.getMessage())).build();
         }
