@@ -147,7 +147,8 @@ public class UnidadeEscopoFilter implements ContainerRequestFilter {
                 "SELECT municipiopadrao FROM configurarunidade WHERE upper(trim(sigla)) = ?1")
                 .setParameter(1, sigla).setMaxResults(1).getResultList();
         String municipio = linhas.isEmpty() || linhas.get(0) == null ? ""
-                : linhas.get(0).toString().trim().toUpperCase(Locale.ROOT);
+                : java.text.Normalizer.normalize(linhas.get(0).toString().trim().toUpperCase(Locale.ROOT),
+                        java.text.Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
         municipioPorUnidade.put(chave, municipio);
         return municipio;
     }
@@ -156,7 +157,12 @@ public class UnidadeEscopoFilter implements ContainerRequestFilter {
     boolean variosMunicipios() {
         long agora = System.currentTimeMillis();
         if (totalMunicipios < 0 || agora - municipiosLidosEm > INTERVALO_MUNICIPIOS_MS) {
-            Object n = em.createNativeQuery("SELECT count(DISTINCT upper(trim(municipiopadrao))) FROM configurarunidade"
+            // Acento nao cria municipio: "ITAGUAI" e "ITAGUAÍ" sao o mesmo (uma unidade digitada sem acento
+            // fazia o filtro enxergar 2 municipios e bloquear faturamento/recepcao com MUNICIPIO_FORA_DA_SESSAO).
+            Object n = em.createNativeQuery("SELECT count(DISTINCT translate(upper(trim(municipiopadrao)),"
+                    + " 'ÁÀÃÂÄÉÈÊÍÌÓÒÕÔÚÙÜÇ"
+                    + "áàãâäéèêíìóòõôúùüç',"
+                    + " 'AAAAAEEEIIOOOOUUUCAAAAAEEEIIOOOOUUUC')) FROM configurarunidade"
                     + " WHERE coalesce(trim(municipiopadrao), '') <> ''").getSingleResult();
             totalMunicipios = n instanceof Number num ? num.intValue() : 0;
             municipiosLidosEm = agora;
