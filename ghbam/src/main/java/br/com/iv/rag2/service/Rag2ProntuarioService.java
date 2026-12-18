@@ -179,7 +179,7 @@ public class Rag2ProntuarioService {
         return SYSTEM_PROMPT_APOIO;
     }
 
-    @org.eclipse.microprofile.config.inject.ConfigProperty(name = "ghbam.rag.apoio-clinico", defaultValue = "false")
+    @org.eclipse.microprofile.config.inject.ConfigProperty(name = "ghbam.rag.apoio-clinico", defaultValue = "true")
     boolean apoioClinico;
 
     /** So para a avaliacao automatica do RAG em dev; ver Rag2RespostaDto.contextoAvaliacao. */
@@ -313,10 +313,11 @@ public class Rag2ProntuarioService {
         resposta.setAvisos(List.of(AVISO_SEGURANCA));
         try {
             br.com.iv.iaauditoria.IaAuditoriaContexto.registrar("RAG2_SISTEMA", null, null, pergunta);
-            resposta.setResposta(acessoIa.enviarMensagensComMetadados(mensagens, null, 0.2, MAX_TOKENS_RESPOSTA, ESFORCO_RACIOCINIO).conteudo());
+            resposta.setResposta(filaIa.executar(mensagens, MAX_TOKENS_RESPOSTA, null,
+                () -> acessoIa.enviarMensagensComMetadados(mensagens, null, 0.2, MAX_TOKENS_RESPOSTA, ESFORCO_RACIOCINIO).conteudo()));
         } catch (Exception e) {
             registrarAuditoria(usuario, dto, null, "erro-ia-sistema:" + e.getMessage());
-            throw new Rag2IaException("Falha ao consultar a IA: " + e.getMessage(), e);
+            throw new Rag2IaException(mensagemFalhaIa(e), e);
         }
         resposta.setFontes(extrairFontes(docs));
         resposta.setModo("SISTEMA");
@@ -338,6 +339,14 @@ public class Rag2ProntuarioService {
 
     @Inject
     AcessoIa acessoIa;
+
+    @Inject
+    br.com.iv.util.FilaIa filaIa;
+
+    private static String mensagemFalhaIa(Exception e) {
+        String amigavel = br.com.iv.util.FilaIa.mensagemAmigavel(e);
+        return amigavel != null ? amigavel : "Falha ao consultar a IA: " + e.getMessage();
+    }
 
     @Inject
     LogService logService;
@@ -554,10 +563,11 @@ public class Rag2ProntuarioService {
         String textoResposta;
         try {
             br.com.iv.iaauditoria.IaAuditoriaContexto.registrar("RAG2_PRONTUARIO", idPaciente, bamSolicitado, pergunta);
-            textoResposta = acessoIa.enviarMensagensComMetadados(mensagens, null, 0.2, MAX_TOKENS_RESPOSTA, ESFORCO_RACIOCINIO).conteudo();
+            textoResposta = filaIa.executar(mensagens, MAX_TOKENS_RESPOSTA, null,
+                () -> acessoIa.enviarMensagensComMetadados(mensagens, null, 0.2, MAX_TOKENS_RESPOSTA, ESFORCO_RACIOCINIO).conteudo());
         } catch (Exception e) {
             registrarAuditoria(usuario, dto, idPaciente, "erro-ia:" + e.getMessage());
-            throw new Rag2IaException("Falha ao consultar a IA: " + e.getMessage(), e);
+            throw new Rag2IaException(mensagemFalhaIa(e), e);
         }
 
         resposta.setResposta(textoResposta);

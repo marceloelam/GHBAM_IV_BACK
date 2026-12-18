@@ -523,8 +523,12 @@ public class RagPacienteService {
         }
         // Sem bula compatível devolve null; antes caía em resultados.get(0), que podia
         // ser a bula de outro remédio que só citava este nas interações.
+        // Escolhe pelo indice leve (nome + principio ativo, os unicos campos que o
+        // BulaCasamento compara) e so entao le a bula inteira. Antes era um LIKE em 11
+        // colunas de texto por medicamento: ~4 s cada, ~110 s numa ficha com 25 remedios.
         return br.com.iv.cdss.service.BulaCasamento
-            .escolher(medicamento, bularioRepository.filtarBulario(medicamento))
+            .escolher(medicamento, bularioRepository.indiceNomePrincipio())
+            .map(leve -> bularioRepository.porId(leve.getId()))
             .orElse(null);
     }
 

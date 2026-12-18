@@ -78,6 +78,10 @@ public class Rag2ProntuarioResource {
         } catch (Rag2PermissaoException e) {
             return erro(Response.Status.FORBIDDEN, e.getMessage());
         } catch (Rag2IaException e) {
+            if (br.com.iv.util.FilaIa.mensagemAmigavel(e) != null) {
+                LOG.warn("IA ocupada/limite em /rag2/prontuario/perguntar: " + e.getMessage());
+                return erro(Response.Status.TOO_MANY_REQUESTS, e.getMessage());
+            }
             LOG.error("Erro na IA em /rag2/prontuario/perguntar", e);
             return erro(Response.Status.BAD_GATEWAY, e.getMessage());
         } catch (Exception e) {

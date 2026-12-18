@@ -57,6 +57,9 @@ public class RagService {
     AcessoIa acessoIa;
 
     @Inject
+    br.com.iv.util.FilaIa filaIa;
+
+    @Inject
     RagPacienteService ragPacienteService;
 
     @Inject
@@ -345,12 +348,16 @@ public class RagService {
             }
         }
 
-        statusCallback.accept("local");
-
         // 29/11 (pedido de Marcelo): com paciente, coleta so a ficha clinica do ultimo BAM e manda
         // para a IA. Antes calculava o embedding (ate ~15 s) e buscava documentos que eram
         // descartados logo abaixo quando havia paciente.
         boolean comPaciente = idpaciente != null && idpaciente > 0;
+
+        // "fase:detalhe" - o detalhe diz na tela o que esta sendo feito de fato (16/12),
+        // para a espera nao parecer travamento. O RagResource separa os dois campos.
+        statusCallback.accept(comPaciente
+            ? "local:Lendo a ficha clínica do último BAM"
+            : "local:Buscando nos documentos do hospital");
         // RAG documental (protocolos, bulario) em paralelo: so HTTP + cache, sem banco.
         java.util.concurrent.CompletableFuture<float[]> embedFuturo = comPaciente
             ? java.util.concurrent.CompletableFuture.supplyAsync(() -> embeddingService.gerarEmbedding(pergunta))
@@ -360,6 +367,7 @@ public class RagService {
         if (!dadosPaciente.isBlank()) {
             // todas as secoes: 1.000 caracteres cada (laboratorio, prescricao e sinais vitais 2.000), ate 10 mil no total
             dadosPaciente = br.com.iv.rag2.service.Rag2ProntuarioService.limitarContexto(fichaClinica(dadosPaciente), 1000, 10000);
+            statusCallback.accept("local:Consultando protocolos e bulário");
             String docs = documentosGerais(embedFuturo, pergunta);
             if (!docs.isBlank()) {
                 dadosPaciente = dadosPaciente + "\n" + docs;
@@ -422,7 +430,7 @@ public class RagService {
         userContent.append(pergunta);
 
         if (precisaBuscaWeb) {
-            statusCallback.accept("web");
+            statusCallback.accept("web:Pesquisando fontes clínicas na internet");
             try {
                 String resultadoWeb = webSearchService.buscar(pergunta);
                 if (!resultadoWeb.isBlank()) {
@@ -433,7 +441,9 @@ public class RagService {
             }
         }
 
-        statusCallback.accept("gerando");
+        statusCallback.accept("gerando:A IA está analisando "
+            + (comPaciente ? "o prontuário" : "a pergunta")
+            + " (" + Math.max(1, userContent.length() / 1000) + " mil caracteres)");
 
         List<Map<String, String>> mensagens = new ArrayList<>();
         mensagens.add(Map.of("role", "system", "content", SYSTEM_PROMPT));
@@ -444,7 +454,10 @@ public class RagService {
 
         br.com.iv.iaauditoria.IaAuditoriaContexto.registrar("RAG_PERGUNTA_STREAM", idpaciente, bam, pergunta);
         // Raciocinio "medium" (pedido de Marcelo); o AcessoIa reduz max_tokens se o Groq devolver 413.
-        String resposta = acessoIa.enviarMensagensComMetadados(mensagens, null, Math.min(temperatura, 0.4), 2000, "medium").conteudo();
+        final double temperaturaIa = Math.min(temperatura, 0.4);
+        String resposta = filaIa.executar(mensagens, 2000,
+            seg -> statusCallback.accept("gerando:Aguardando a vez na IA (~" + seg + " s)"),
+            () -> acessoIa.enviarMensagensComMetadados(mensagens, null, temperaturaIa, 2000, "medium").conteudo());
 
         if (precisaBuscaWeb && !contexto.isBlank()) {
             String notaWeb = "\n\n---\n*Nota: Foram consultadas fontes atualizadas na internet para complementar esta resposta.*";
@@ -585,7 +598,7 @@ public class RagService {
         mensagens.add(Map.of("role", "user", "content", userContent.toString()));
 
         br.com.iv.iaauditoria.IaAuditoriaContexto.registrar("RAG_PERGUNTA", idpaciente, bam, pergunta);
-        String resposta = acessoIa.enviarMensagens(mensagens);
+        String resposta = filaIa.executar(mensagens, 4000, null, () -> acessoIa.enviarMensagens(mensagens));
 
         if (precisaBuscaWeb && !contexto.isBlank()) {
             String notaWeb = "\n\n---\n*Nota: Foram consultadas fontes atualizadas na internet para complementar esta resposta.*";
@@ -764,7 +777,7 @@ public class RagService {
         mensagensCompletas.addAll(mensagens);
 
         br.com.iv.iaauditoria.IaAuditoriaContexto.registrar("RAG_CHAT", idpaciente, null, ultimaPergunta);
-        String resposta = acessoIa.enviarMensagens(mensagensCompletas);
+        String resposta = filaIa.executar(mensagensCompletas, 4000, null, () -> acessoIa.enviarMensagens(mensagensCompletas));
 
         LogDto logChatDto = new LogDto();
         logChatDto.setData(LocalDate.now());

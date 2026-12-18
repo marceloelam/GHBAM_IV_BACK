@@ -540,6 +540,11 @@ public class RagResource {
     @POST
     @Path("/perguntar-stream")
     @Produces(MediaType.SERVER_SENT_EVENTS)
+    // O nginx da producao (location /api/rag/) bufferiza por padrao e entregava as fases
+    // todas juntas no fim: a tela ficava "travada" em Dados locais. Este cabecalho
+    // desliga o buffer so para este stream, sem mexer na configuracao do servidor.
+    @org.jboss.resteasy.reactive.ResponseHeader(name = "X-Accel-Buffering", value = "no")
+    @org.jboss.resteasy.reactive.ResponseHeader(name = "Cache-Control", value = "no-cache")
     @Blocking
     public Multi<String> perguntarStream(Map<String, Object> body) {
         String pergunta = (String) body.get("pergunta");
@@ -558,7 +563,16 @@ public class RagResource {
             try {
                 RagService.RagAnswer answer = ragService.perguntarComContextoStream(
                     pergunta, setor, topK, idpaciente, historico, temperatura,
-                    status -> em.emit("{\"status\":\"" + status + "\"}"),
+                    // status chega como "fase" ou "fase:detalhe"; o campo status continua
+                    // so com a fase, entao telas antigas seguem funcionando.
+                    status -> {
+                        int sep = status.indexOf(':');
+                        com.fasterxml.jackson.databind.node.ObjectNode st =
+                            new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode();
+                        st.put("status", sep < 0 ? status : status.substring(0, sep));
+                        if (sep >= 0) st.put("detalhe", status.substring(sep + 1));
+                        em.emit(st.toString());
+                    },
                     bam
                 );
 
@@ -581,7 +595,9 @@ public class RagResource {
                     com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
                     com.fasterxml.jackson.databind.node.ObjectNode err = mapper.createObjectNode();
                     err.put("status", "erro");
-                    err.put("mensagem", e.getMessage() != null ? e.getMessage() : "Erro interno");
+                    String amigavel = FilaIa.mensagemAmigavel(e);
+                    err.put("mensagem", amigavel != null ? amigavel
+                        : (e.getMessage() != null ? e.getMessage() : "Erro interno"));
                     em.emit(mapper.writeValueAsString(err));
                 } catch (Exception ex) {
                     em.emit("{\"status\":\"erro\",\"mensagem\":\"Erro interno\"}");
