@@ -154,7 +154,18 @@ public final class DefinicaoCasoEpidemiologico {
         };
     }
 
+    /**
+     * Prefixo que o controller poe no texto do BAM antes do teste rapido reagente registrado na unidade.
+     * Reagente entra como suspeito mesmo sem os sintomas escritos; a confirmacao continua sendo da vigilancia.
+     */
+    public static final String TESTE_RAPIDO_REGISTRADO = "teste rapido registrado ";
+
+    private static List<String> testesRapidos(Definicao d) {
+        return d.chaves().stream().map(chave -> TESTE_RAPIDO_REGISTRADO + chave).toList();
+    }
+
     private static boolean atende(Definicao d, Predicate<String> tem) {
+        if (testesRapidos(d).stream().anyMatch(tem)) return true;
         if (!d.hipotese().isEmpty() && d.hipotese().stream().noneMatch(tem)) return false;
         if (!d.obrigatorios().stream().allMatch(g -> g.stream().anyMatch(tem))) return false;
         return d.adicionais().stream().filter(g -> g.stream().anyMatch(tem)).count() >= d.minimoAdicionais();
@@ -180,7 +191,8 @@ public final class DefinicaoCasoEpidemiologico {
         if (!d.hipotese().isEmpty()) partes.add(algum(coluna, d.hipotese()));
         d.obrigatorios().forEach(g -> partes.add(algum(coluna, g)));
         if (d.minimoAdicionais() > 0) partes.add(pelosMenos(coluna, d.adicionais(), d.minimoAdicionais()));
-        return partes.isEmpty() ? "FALSE" : "(" + String.join(" AND ", partes) + ")";
+        String testeRapido = algum(coluna, testesRapidos(d));
+        return partes.isEmpty() ? testeRapido : "(" + testeRapido + " OR (" + String.join(" AND ", partes) + "))";
     }
 
     private static String algum(String coluna, List<String> termos) {
@@ -199,6 +211,7 @@ public final class DefinicaoCasoEpidemiologico {
             todos.addAll(d.hipotese());
             d.obrigatorios().forEach(todos::addAll);
             d.adicionais().forEach(todos::addAll);
+            todos.addAll(testesRapidos(d));
         }
         return new ArrayList<>(todos);
     }

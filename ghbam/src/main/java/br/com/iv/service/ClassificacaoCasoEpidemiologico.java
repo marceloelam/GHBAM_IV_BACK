@@ -34,9 +34,9 @@ public final class ClassificacaoCasoEpidemiologico {
 
     /**
      * Ajusta as colunas 13 (e caso), 14 (cumpre a definicao) e 15 (cita termos) de cada linha da varredura.
-     * Coluna 1 = paciente, 2 = atendimento (BAM). O G-PEC nao tem classificacao por caso.
+     * Coluna 0 = fonte, 1 = paciente, 2 = atendimento (BAM ou atendimento do G-PEC).
      *
-     * @param porRegra para cada regra, na ordem dos indices: atendimento -> classificacao mais recente
+     * @param porRegra para cada regra, na ordem dos indices: chave(fonte, atendimento) -> classificacao mais recente
      * @return para cada regra, pacientes {confirmados, provaveis, descartados}; confirmado vale sobre os
      *         demais e so conta como descartado o paciente que nao tem outro atendimento contando como caso
      */
@@ -47,9 +47,8 @@ public final class ClassificacaoCasoEpidemiologico {
         List<Set<String>> descartados = conjuntos(total);
         List<Set<String>> casos = conjuntos(total);
         for (Object[] linha : linhas) {
-            if (!"GHBAM".equals(linha[0])) continue;
             String paciente = String.valueOf(linha[1]);
-            String atendimento = String.valueOf(linha[2]);
+            String atendimento = chave(linha[0], linha[2]);
             Set<String> emCaso = indices(linha[13]);
             Set<String> cumprem = indices(linha[14]);
             Set<String> citam = indices(linha[15]);
@@ -79,6 +78,11 @@ public final class ClassificacaoCasoEpidemiologico {
             resumo[i] = new long[] { confirmados.get(i).size(), provaveis.get(i).size(), descartados.get(i).size() };
         }
         return resumo;
+    }
+
+    /** O id do atendimento do G-PEC pode coincidir com um BAM: o prefixo separa os dois. */
+    public static String chave(Object fonte, Object atendimento) {
+        return ("GPEC".equals(fonte) ? "GPEC-" : "") + atendimento;
     }
 
     /** Para mostrar um paciente com varios atendimentos: confirmado vale sobre provavel, e provavel sobre suspeito. */

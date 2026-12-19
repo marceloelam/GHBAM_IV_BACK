@@ -127,6 +127,25 @@ public class VigilanciaEpidemiologicaController {
         }
     }
 
+    /** Parte leve da tela (regras ativas e fila SINAN), para nao esperar a varredura dos sinais. */
+    @GET @Path("resumo")
+    @Transactional
+    public Response resumo(@QueryParam("unidade") String unidadeInformada) {
+        try {
+            garantirEstrutura();
+            String unidade = unidadeEfetiva(unidadeInformada);
+            Map<String, Object> resposta = new LinkedHashMap<>();
+            resposta.put("regras", regras(unidade).stream().filter(r -> Boolean.TRUE.equals(r.get("ativo"))).toList());
+            carregarPendenciasSinan(resposta, unidade);
+            return Response.ok(resposta).build();
+        } catch (Exception e) {
+            LOG.error("Falha ao carregar resumo da vigilancia epidemiologica", e);
+            return Response.status(Response.Status.SERVICE_UNAVAILABLE)
+                    .entity(Map.of("erro", "Nao foi possivel carregar as regras e a fila SINAN. Consulte o log do backend."))
+                    .build();
+        }
+    }
+
     /**
      * Retorna somente dados espaciais agregados para o mapa epidemiologico.
      * Nao reutiliza o fluxo legado de marcas.xml e nunca devolve identificadores
@@ -355,8 +374,7 @@ public class VigilanciaEpidemiologicaController {
                 regiao.atuais.add(paciente);
                 if (aproximado) regiao.aproximados.add(paciente);
                 regiao.nomes.merge(texto(row[7]) + "|" + texto(row[8]), 1, Integer::sum);
-                // O id do G-PEC pode coincidir com um BAM, e a classificacao so existe para BAM.
-                String classificacao = "GHBAM".equals(row[0]) ? classificacoes.get(Integer.parseInt(indice)).get(texto(row[2])) : null;
+                String classificacao = classificacoes.get(Integer.parseInt(indice)).get(ClassificacaoCasoEpidemiologico.chave(row[0], texto(row[2])));
                 if (ClassificacaoCasoEpidemiologico.CONFIRMADO.equals(classificacao)) regiao.confirmados.add(paciente);
                 if (ClassificacaoCasoEpidemiologico.PROVAVEL.equals(classificacao)) regiao.provaveis.add(paciente);
             }
@@ -486,7 +504,9 @@ public class VigilanciaEpidemiologicaController {
               COALESCE((SELECT string_agg(e1.relato, ' ') FROM atendimento e1 WHERE e1.bam=b.idbam),'') || ' ' ||
               COALESCE((SELECT string_agg(e2.relato, ' ') FROM evolucaopaciente e2 WHERE e2.nbam=b.idbam AND e2.inativo IS NOT TRUE),'') || ' ' ||
               COALESCE((SELECT string_agg(e3.relato, ' ') FROM evolucaopacienteenf e3 WHERE e3.nbam=b.idbam),'') || ' ' ||
-              COALESCE((SELECT string_agg(e4.diagnostico, ' ') FROM novointernado e4 WHERE e4.nbam=b.idbam),'')
+              COALESCE((SELECT string_agg(e4.diagnostico, ' ') FROM novointernado e4 WHERE e4.nbam=b.idbam),'') || ' ' ||
+              COALESCE((SELECT string_agg('""" + DefinicaoCasoEpidemiologico.TESTE_RAPIDO_REGISTRADO + """
+' || tr.teste || ' reagente', ' ') FROM teste_rapido tr WHERE tr.idbam=b.idbam AND tr.resultado='REAGENTE' AND tr.cancelado_em IS NULL),'')
             ), :acentos, :semAcentos), '[^a-z0-9]+', ' ', 'g') || ' '
             """;
 
@@ -578,7 +598,7 @@ public class VigilanciaEpidemiologicaController {
             unidade = unidadeEfetiva(unidade);
             if (unidade.isBlank() && !escopoMunicipal()) {
                 return Response.status(Response.Status.BAD_REQUEST)
-                        .entity(Map.of("erro", "Unidade de trabalho nao identificada. Saia e entre novamente selecionando a unidade no login."))
+                        .entity(Map.of("erro", "Unidade de trabalho não identificada. Saia e entre novamente selecionando a unidade no login."))
                         .build();
             }
             garantirEstrutura();
@@ -1258,7 +1278,7 @@ public class VigilanciaEpidemiologicaController {
             unidade = unidadeEfetiva(unidade);
             if (unidade.isBlank() && !escopoMunicipal()) {
                 return Response.status(Response.Status.BAD_REQUEST)
-                        .entity(Map.of("erro", "Unidade de trabalho nao identificada. Saia e entre novamente selecionando a unidade no login."))
+                        .entity(Map.of("erro", "Unidade de trabalho não identificada. Saia e entre novamente selecionando a unidade no login."))
                         .build();
             }
             garantirEstrutura();
@@ -1425,10 +1445,8 @@ public class VigilanciaEpidemiologicaController {
                     // Termos da propria regra (nome, sintomas e hipoteses) para o realce no historico do paciente.
                     @SuppressWarnings("unchecked") java.util.Set<String> termosRealce = (java.util.Set<String>) caso.get("termosRealce");
                     termosRealce.addAll(DefinicaoCasoEpidemiologico.termosCitados(texto(regraDoCaso.get("nome")), texto(regraDoCaso.get("termos"))));
-                    if ("GHBAM".equals(row[0])) {
-                        caso.put("classificacao", ClassificacaoCasoEpidemiologico.maisForte(texto(caso.get("classificacao")),
-                                classificacoes.get(Integer.parseInt(indice)).get(texto(row[2]))));
-                    }
+                    caso.put("classificacao", ClassificacaoCasoEpidemiologico.maisForte(texto(caso.get("classificacao")),
+                            classificacoes.get(Integer.parseInt(indice)).get(ClassificacaoCasoEpidemiologico.chave(row[0], texto(row[2])))));
                 }
             }
             List<Map<String, Object>> casos = new ArrayList<>();
@@ -1591,7 +1609,7 @@ public class VigilanciaEpidemiologicaController {
         return classificar(brutas, regras, criterio);
     }
 
-    /** Como varrer, com os dias antigos reaproveitados da memoria (HistoricoVarredura). So para o mapa. */
+    /** Como varrer, com os dias antigos reaproveitados da memoria (HistoricoVarredura): mapa e comparacao dos sinais. */
     private List<Object[]> varrerComHistorico(List<Map<String, Object>> regras, LocalDate inicio, LocalDate fim, String unidade, String origem) {
         return br.com.iv.service.HistoricoVarredura.obter(chaveHistorico(regras, unidade, origem), inicio, fim, LocalDate.now(),
                 (de, ate) -> varrer(regras, de, ate, unidade, origem));
@@ -1614,6 +1632,26 @@ public class VigilanciaEpidemiologicaController {
             br.com.iv.service.HistoricoVarredura.esquecer(chaveHistorico(regras, "", "TODOS"));
             // 200 dias cobrem a base de comparacao de periodos de ate 40 dias; os demais carregam sob demanda.
             varrerComHistorico(regras, LocalDate.now().minusDays(199), LocalDate.now(), "", "TODOS");
+        });
+    }
+
+    /** Unidades com regra ativa, para o job preparar a comparacao dos sinais de cada uma. */
+    @SuppressWarnings("unchecked")
+    public List<String> unidadesComRegraAtiva() {
+        return io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().call(() -> {
+            garantirEstrutura();
+            return (List<String>) em.createNativeQuery(
+                    "SELECT DISTINCT unidade FROM vigilancia_epidemiologica_regra WHERE ativo AND TRIM(unidade) <> ''").getResultList();
+        });
+    }
+
+    /** Recarrega de madrugada os periodos de comparacao da tela de sinais; nao gera ocorrencia. */
+    public void aquecerSinaisDaUnidade(String unidade) {
+        io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().timeout(900).run(() -> {
+            List<Map<String, Object>> ativas = regras(unidade).stream().filter(r -> Boolean.TRUE.equals(r.get("ativo"))).toList();
+            gruposPorJanela(ativas).values().forEach(grupo ->
+                    br.com.iv.service.HistoricoVarredura.esquecer(chaveHistorico(grupo, unidade, "GHBAM")));
+            contarPorJanela(unidade, ativas);
         });
     }
 
@@ -1751,7 +1789,7 @@ public class VigilanciaEpidemiologicaController {
             chave = unidadeEfetiva(unidade);
             if (chave.isBlank()) {
                 return Response.status(Response.Status.BAD_REQUEST)
-                        .entity(Map.of("erro", "Unidade de trabalho nao identificada.")).build();
+                        .entity(Map.of("erro", "Unidade de trabalho não identificada. Saia e entre novamente selecionando a unidade no login.")).build();
             }
             Object[] cache = ALERTA_CACHE.get(porMunicipio(chave));
             if (cache != null && cache.length >= 2 && cache[0] instanceof Long geradoEm
@@ -1854,7 +1892,7 @@ public class VigilanciaEpidemiologicaController {
             String unidadeSessao = unidadeEfetiva(unidade);
             if (unidadeSessao.isBlank()) {
                 return Response.status(Response.Status.BAD_REQUEST)
-                        .entity(Map.of("erro", "Unidade de trabalho nao identificada. Saia e entre novamente selecionando a unidade no login.")).build();
+                        .entity(Map.of("erro", "Unidade de trabalho não identificada. Saia e entre novamente selecionando a unidade no login.")).build();
             }
             chave = unidadeSessao + "|" + dataInicio + "|" + dataFim;
             Object[] cache = SINDROMES_CACHE.get(porMunicipio(chave));
@@ -1930,7 +1968,7 @@ public class VigilanciaEpidemiologicaController {
             String unidadeSessao = unidadeEfetiva(unidade);
             if (unidadeSessao.isBlank()) {
                 return Response.status(Response.Status.BAD_REQUEST)
-                        .entity(Map.of("erro", "Unidade de trabalho nao identificada. Saia e entre novamente selecionando a unidade no login.")).build();
+                        .entity(Map.of("erro", "Unidade de trabalho não identificada. Saia e entre novamente selecionando a unidade no login.")).build();
             }
             List<Object[]> brutas = em.createNativeQuery(sqlVarredura(true))
                     .setParameter("inicio", dataInicio)
@@ -2097,7 +2135,7 @@ public class VigilanciaEpidemiologicaController {
         String unidadeSessao = unidadeEfetiva(unidade);
         if (unidadeSessao.isBlank()) {
             return Response.status(Response.Status.BAD_REQUEST)
-                    .entity(Map.of("erro", "Unidade de trabalho nao identificada. Saia e entre novamente selecionando a unidade no login.")).build();
+                    .entity(Map.of("erro", "Unidade de trabalho não identificada. Saia e entre novamente selecionando a unidade no login.")).build();
         }
         return calcularPainelMunicipio(inicio, fim, unidadeSessao);
     }
@@ -2217,23 +2255,37 @@ public class VigilanciaEpidemiologicaController {
             Map<String, java.util.Set<String>> munAtual = new LinkedHashMap<>();
             Map<String, java.util.Set<String>> munAnterior = new LinkedHashMap<>();
             Map<String, List<String>> unidadesDaDoenca = new LinkedHashMap<>();
+            // Taxa por 100 mil so no municipio (a populacao atendida por uma unidade nao e conhecida) e so com moradores.
+            br.com.iv.service.PopulacaoMunicipio.Municipio populacao = unidadeFixa != null ? null
+                    : br.com.iv.service.PopulacaoMunicipio.de(io.quarkus.arc.Arc.container()
+                            .instance(br.com.iv.plataforma.municipio.MunicipioRoteamento.class).get().atual());
+            java.util.Set<String> moradores = new java.util.HashSet<>();
+            Map<String, java.util.Set<String>> moradoresDaDoenca = new LinkedHashMap<>();
+            // Como no mapa: caso descartado pela vigilancia nao conta.
+            List<Map<String, String>> classificacoes = classificacoesPorIndice(regras);
             for (String unidade : unidades.values()) {
                 java.util.Set<String> pacAtual = new java.util.HashSet<>();
                 java.util.Set<String> pacAnterior = new java.util.HashSet<>();
                 Map<String, java.util.Set<String>> doencaAtual = new LinkedHashMap<>();
                 Map<String, java.util.Set<String>> doencaAnterior = new LinkedHashMap<>();
-                for (Object[] linha : varrer(regras, inicioAnterior, dataFim, unidade, "TODOS")) {
+                List<Object[]> linhas = varrer(regras, inicioAnterior, dataFim, unidade, "TODOS");
+                ClassificacaoCasoEpidemiologico.aplicar(linhas, classificacoes);
+                for (Object[] linha : linhas) {
                     String indices = texto(linha[13]);
                     if (indices.isBlank()) continue;
                     LocalDate dia = LocalDate.parse(texto(linha[4]).substring(0, 10));
                     String paciente = texto(linha[1]);
                     boolean atual = !dia.isBefore(dataInicio);
+                    boolean morador = atual && populacao != null
+                            && br.com.iv.service.PopulacaoMunicipio.ehMorador(texto(linha[8]), populacao);
+                    if (morador) moradores.add(paciente);
                     if (atual) { pacAtual.add(paciente); pacientesAtual.add(paciente); diarioTotal.computeIfAbsent(dia, d -> new java.util.HashSet<>()).add(paciente); }
                     else { pacAnterior.add(paciente); pacientesAnterior.add(paciente); }
                     for (String indice : indices.split(",")) {
                         String doenca = nomes.get(Integer.parseInt(indice.trim()));
                         (atual ? doencaAtual : doencaAnterior).computeIfAbsent(doenca, d -> new java.util.HashSet<>()).add(paciente);
                         (atual ? munAtual : munAnterior).computeIfAbsent(doenca, d -> new java.util.HashSet<>()).add(paciente);
+                        if (morador) moradoresDaDoenca.computeIfAbsent(doenca, d -> new java.util.HashSet<>()).add(paciente);
                         if (atual) diario.computeIfAbsent(dia, d -> new LinkedHashMap<>()).computeIfAbsent(doenca, d -> new java.util.HashSet<>()).add(paciente);
                     }
                 }
@@ -2273,12 +2325,24 @@ public class VigilanciaEpidemiologicaController {
             resposta.put("casos", (long) pacientesAtual.size()); resposta.put("anterior", (long) pacientesAnterior.size());
             resposta.put("variacaoPct", variacaoPct(pacientesAtual.size(), pacientesAnterior.size()));
             resposta.put("unidades", porUnidade);
+            if (populacao != null) {
+                resposta.put("populacao", populacao.habitantes());
+                resposta.put("populacaoAno", br.com.iv.service.PopulacaoMunicipio.ano());
+                resposta.put("populacaoMunicipio", populacao.nome());
+                resposta.put("casosMoradores", (long) moradores.size());
+                resposta.put("taxa100mil", br.com.iv.service.PopulacaoMunicipio.taxa100mil(moradores.size(), populacao));
+            }
             List<Map<String, Object>> escalas = new ArrayList<>();
             for (Map.Entry<String, java.util.Set<String>> e : munAtual.entrySet()) {
                 Map<String, Object> escalaDaDoenca = escalaMunicipal(e.getKey(), e.getValue().size(),
                         munAnterior.getOrDefault(e.getKey(), java.util.Set.of()).size(),
                         unidadesDaDoenca.getOrDefault(e.getKey(), List.of()));
                 escalaDaDoenca.put("termos", termosPorNome.getOrDefault(e.getKey(), ""));
+                if (populacao != null) {
+                    long casosMoradores = moradoresDaDoenca.getOrDefault(e.getKey(), java.util.Set.of()).size();
+                    escalaDaDoenca.put("casosMoradores", casosMoradores);
+                    escalaDaDoenca.put("taxa100mil", br.com.iv.service.PopulacaoMunicipio.taxa100mil(casosMoradores, populacao));
+                }
                 escalas.add(escalaDaDoenca);
             }
             escalas.sort((a, b) -> {
@@ -2368,7 +2432,7 @@ public class VigilanciaEpidemiologicaController {
     public Response configuracaoAlertaCabecalho(@QueryParam("unidade") String unidade) {
         String chave = unidadeEfetiva(unidade);
         if (chave.isBlank()) {
-            return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("erro", "Unidade de trabalho nao identificada.")).build();
+            return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("erro", "Unidade de trabalho não identificada. Saia e entre novamente selecionando a unidade no login.")).build();
         }
         garantirEstrutura();
         Map<String, Object> resposta = new LinkedHashMap<>();
@@ -2385,7 +2449,7 @@ public class VigilanciaEpidemiologicaController {
         }
         String chave = unidadeEfetiva(texto(dto.get("unidade")));
         if (chave.isBlank()) {
-            return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("erro", "Unidade de trabalho nao identificada.")).build();
+            return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("erro", "Unidade de trabalho não identificada. Saia e entre novamente selecionando a unidade no login.")).build();
         }
         garantirEstrutura();
         boolean ativo = booleano(dto.get("ativo"), true);
@@ -2481,6 +2545,8 @@ public class VigilanciaEpidemiologicaController {
             Map<String,Object> m = new LinkedHashMap<>();
             String[] k={"bam","idpaciente","paciente","data","unidade","setor","queixaPrincipal","diagnostico","anamneseTriagem","comentarioTriagem","hpp","evolucaoMedica","observacaoEnfermagem","anamneseMedicaFrente","anamneseMedicaVerso","mencaoNegada","semCriterio"};
             for(int i=0;i<k.length;i++)m.put(k[i],x[i]);
+            m.put("fonte", "GHBAM");
+            m.put("atendimento", x[0]);
             // O texto buscado tem mais campos que os informes da tela: mostra o que foi encontrado e de onde veio.
             List<String> encontrados = DefinicaoCasoEpidemiologico.termosNoTexto(texto(x[k.length]),
                     DefinicaoCasoEpidemiologico.termosCitados(texto(r.get("nome")), texto(r.get("termos"))));
@@ -2488,13 +2554,57 @@ public class VigilanciaEpidemiologicaController {
             m.put("trechosEncontrados", DefinicaoCasoEpidemiologico.trechosDoTexto(texto(x[k.length]), encontrados, 70, 4));
             out.add(m);
         }
-        anexarClassificacoes(id, out);
         anexarEvidencias(r, out);
+        out.addAll(casosGpec(r, criterio, unidadeConsulta, janela));
+        anexarClassificacoes(id, out);
         // Rastreabilidade do acesso a dado identificado; o log nao leva dado do paciente.
         var usuario = securityPermissionService.resolve(requestContext);
         LOG.infof("Casos da regra consultados: regra=%d, unidade=%s, matricula=%s, atendimentos=%d", id, unidadeConsulta,
                 usuario == null ? "" : usuario.matricula(), out.size());
         return Response.ok(out).build();
+    }
+
+    /** Atendimentos do G-PEC com o problema (CID/CIAP) da regra. Mesmo criterio da contagem do mapa. */
+    private List<Map<String, Object>> casosGpec(Map<String, Object> regra, CriterioCaso criterio, String unidade, int janela) {
+        @SuppressWarnings("unchecked") List<Object[]> rows = em.createNativeQuery("""
+                SELECT a.id, c.id_paciente, COALESCE(NULLIF(TRIM(c.nome_social), ''), c.nome), a.data_referencia, a.unidade, pt.descricao, pt.txt
+                FROM aps_atendimento a
+                JOIN aps_cidadao c ON c.id = a.id_cidadao
+                CROSS JOIN LATERAL (
+                    SELECT string_agg(CONCAT_WS(' ', pr.descricao, NULLIF(CONCAT_WS(' / ', NULLIF(pr.cid10, ''), NULLIF(pr.ciap, '')), '')), '; ') AS descricao,
+                           ' ' || string_agg(REGEXP_REPLACE(TRANSLATE(LOWER(COALESCE(pr.descricao,'') || ' ' || COALESCE(pr.cid10,'') || ' ' || COALESCE(pr.ciap,'')), :acentos, :semAcentos), '[^a-z0-9]+', ' ', 'g'), ' ') || ' ' AS txt
+                    FROM aps_problema pr
+                    WHERE pr.id_atendimento = a.id AND pr.tipo = 'PROBLEMA'
+                ) pt
+                WHERE a.data_referencia BETWEEN :inicio AND :fim
+                  AND a.status <> 'CANCELADO'
+                  AND (:unidade = '' OR UPPER(a.unidade) = UPPER(:unidade))
+                  AND pt.txt ILIKE ANY(CAST(string_to_array(:padroesGpec, '|') AS text[]))
+                ORDER BY a.data_referencia DESC, a.id DESC
+                LIMIT 500
+                """)
+                .setParameter("inicio", LocalDate.now().minusDays(janela - 1)).setParameter("fim", LocalDate.now())
+                .setParameter("unidade", unidade).setParameter("acentos", ACENTOS).setParameter("semAcentos", SEM_ACENTOS)
+                .setParameter("padroesGpec", criterio.padroesGpec())
+                .getResultList();
+        List<String> termos = DefinicaoCasoEpidemiologico.termosEstruturados(texto(regra.get("nome")), texto(regra.get("termos")));
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Object[] x : rows) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("fonte", "GPEC");
+            m.put("atendimento", x[0]);
+            m.put("idpaciente", x[1]);
+            m.put("paciente", x[2]);
+            m.put("data", texto(x[3]));
+            m.put("unidade", x[4]);
+            m.put("setor", "G-PEC");
+            m.put("diagnostico", x[5]);
+            m.put("mencaoNegada", false);
+            m.put("semCriterio", false);
+            m.put("termosEncontrados", DefinicaoCasoEpidemiologico.termosNoTexto(texto(x[6]), termos));
+            out.add(m);
+        }
+        return out;
     }
 
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON_FICHA = new com.fasterxml.jackson.databind.ObjectMapper();
@@ -2521,6 +2631,15 @@ public class VigilanciaEpidemiologicaController {
             EvidenciaCasoEpidemiologico.Evidencia evidencia = EvidenciaCasoEpidemiologico.doExame(temItem ? exame : resumoExame(exame), valor, nome, termos);
             if (evidencia != null) porBam.computeIfAbsent(texto(laudo[0]), bam -> new ArrayList<>()).add(evidencia);
         }
+        @SuppressWarnings("unchecked") List<Object[]> rapidos = em.createNativeQuery("""
+                SELECT idbam, teste, resultado FROM teste_rapido
+                WHERE idbam = ANY(CAST(:bams AS int[])) AND cancelado_em IS NULL AND resultado <> 'INVALIDO'
+                """).setParameter("bams", bams).getResultList();
+        for (Object[] rapido : rapidos) {
+            String valor = "REAGENTE".equals(texto(rapido[2])) ? "Reagente" : "Não reagente";
+            EvidenciaCasoEpidemiologico.Evidencia evidencia = EvidenciaCasoEpidemiologico.doExame(texto(rapido[1]) + " (teste rápido)", valor, nome, termos);
+            if (evidencia != null) porBam.computeIfAbsent(texto(rapido[0]), bam -> new ArrayList<>()).add(evidencia);
+        }
         // Desligado ate a leitura do PDF ser conferida com laudos reais: captura, mas nao influencia a vigilancia.
         if (sugestoesLaudoPdf) {
             @SuppressWarnings("unchecked") List<Object[]> lidos = em.createNativeQuery(
@@ -2541,6 +2660,8 @@ public class VigilanciaEpidemiologicaController {
                 @SuppressWarnings("unchecked") Map<String, Object> dados = JSON_FICHA.readValue(texto(ficha[2]), Map.class);
                 EvidenciaCasoEpidemiologico.Evidencia evidencia = EvidenciaCasoEpidemiologico.daFichaSinan(texto(ficha[1]), dados, nome, termos);
                 if (evidencia != null) porBam.computeIfAbsent(texto(ficha[0]), bam -> new ArrayList<>()).add(evidencia);
+                List<EvidenciaCasoEpidemiologico.Evidencia> exames = EvidenciaCasoEpidemiologico.examesDaFichaSinan(dados, nome, termos);
+                if (!exames.isEmpty()) porBam.computeIfAbsent(texto(ficha[0]), bam -> new ArrayList<>()).addAll(exames);
             } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
                 // A mensagem da excecao pode citar trecho da ficha: registra so o BAM.
                 LOG.warnf("Ficha SINAN com dados ilegiveis ignorada na vigilancia: bam=%s", texto(ficha[0]));
@@ -2561,16 +2682,20 @@ public class VigilanciaEpidemiologicaController {
         return limpo.length() > 120 ? limpo.substring(0, 120) + "..." : limpo;
     }
 
-    /** Ultima decisao de cada BAM nesta regra; sem registro o caso segue suspeito. */
+    /** Mesma chave de ClassificacaoCasoEpidemiologico.chave(), para BAM ou atendimento do G-PEC. */
+    private static final String CHAVE_CASO_SQL = "COALESCE(CAST(idbam AS varchar), 'GPEC-' || CAST(id_aps_atendimento AS varchar))";
+
+    /** Ultima decisao de cada atendimento nesta regra; sem registro o caso segue suspeito. */
     private void anexarClassificacoes(int regraId, List<Map<String, Object>> casos) {
         @SuppressWarnings("unchecked") List<Object[]> rows = !tabelaClassificacaoExiste() ? List.of() : em.createNativeQuery("""
-                SELECT DISTINCT ON (idbam) idbam, classificacao, criterio, justificativa, profissional, criado_em
-                FROM vigilancia_caso_classificacao WHERE regra_id=:regra ORDER BY idbam, id DESC
+                SELECT DISTINCT ON (idbam, id_aps_atendimento) """ + " " + CHAVE_CASO_SQL + """
+                , classificacao, criterio, justificativa, profissional, CAST(criado_em AS varchar)
+                FROM vigilancia_caso_classificacao WHERE regra_id=:regra ORDER BY idbam, id_aps_atendimento, id DESC
                 """).setParameter("regra", regraId).getResultList();
-        Map<String, Object[]> porBam = new LinkedHashMap<>();
-        rows.forEach(row -> porBam.put(texto(row[0]), row));
+        Map<String, Object[]> porCaso = new LinkedHashMap<>();
+        rows.forEach(row -> porCaso.put(texto(row[0]), row));
         for (Map<String, Object> caso : casos) {
-            Object[] row = porBam.get(texto(caso.get("bam")));
+            Object[] row = porCaso.get(ClassificacaoCasoEpidemiologico.chave(caso.get("fonte"), texto(caso.get("atendimento"))));
             caso.put("classificacao", row == null ? ClassificacaoCasoEpidemiologico.SUSPEITO : row[1]);
             if (row == null) continue;
             caso.put("classificacaoCriterio", row[2]);
@@ -2583,6 +2708,15 @@ public class VigilanciaEpidemiologicaController {
     /** Grava uma nova linha a cada decisao: a anterior fica como historico. Nao altera o prontuario. */
     @POST @Path("casos/{regraId}/{bam}/classificacao") @Transactional
     public Response classificarCaso(@PathParam("regraId") int regraId, @PathParam("bam") int bam, Map<String, Object> dto) {
+        return gravarClassificacao(regraId, bam, false, dto);
+    }
+
+    @POST @Path("casos/{regraId}/gpec/{atendimento}/classificacao") @Transactional
+    public Response classificarCasoGpec(@PathParam("regraId") int regraId, @PathParam("atendimento") long atendimento, Map<String, Object> dto) {
+        return gravarClassificacao(regraId, atendimento, true, dto);
+    }
+
+    private Response gravarClassificacao(int regraId, long idAtendimento, boolean gpec, Map<String, Object> dto) {
         garantirEstrutura();
         String classificacao = texto(dto == null ? null : dto.get("classificacao")).toUpperCase(Locale.ROOT);
         String criterio = texto(dto == null ? null : dto.get("criterio")).toUpperCase(Locale.ROOT);
@@ -2598,26 +2732,30 @@ public class VigilanciaEpidemiologicaController {
         }
         Map<String, Object> regra = regras("").stream().filter(item -> numero(item.get("id"), 0) == regraId).findFirst().orElse(null);
         if (regra == null) return Response.status(Response.Status.NOT_FOUND).entity(Map.of("erro", "Regra não encontrada.")).build();
-        @SuppressWarnings("unchecked") List<Object[]> atendimento = em.createNativeQuery("SELECT unidade, paciente_idpaciente FROM bam WHERE idbam=:bam")
-                .setParameter("bam", bam).getResultList();
-        if (atendimento.isEmpty()) return Response.status(Response.Status.NOT_FOUND).entity(Map.of("erro", "BAM não encontrado.")).build();
+        @SuppressWarnings("unchecked") List<Object[]> atendimento = em.createNativeQuery(gpec
+                ? "SELECT a.unidade, c.id_paciente FROM aps_atendimento a JOIN aps_cidadao c ON c.id = a.id_cidadao WHERE a.id=:id AND a.status <> 'CANCELADO'"
+                : "SELECT unidade, paciente_idpaciente FROM bam WHERE idbam=:id")
+                .setParameter("id", idAtendimento).getResultList();
+        if (atendimento.isEmpty()) return Response.status(Response.Status.NOT_FOUND).entity(Map.of("erro", gpec ? "Atendimento do G-PEC não encontrado." : "BAM não encontrado.")).build();
         String unidade = unidadeEfetiva(texto(regra.get("unidade")));
-        String unidadeBam = texto(atendimento.get(0)[0]);
-        if (!unidade.equalsIgnoreCase(unidadeBam)) {
-            return Response.status(Response.Status.FORBIDDEN).entity(Map.of("erro", "Este BAM não pertence à unidade da sessão.")).build();
+        String unidadeCaso = texto(atendimento.get(0)[0]);
+        if (!unidade.equalsIgnoreCase(unidadeCaso)) {
+            return Response.status(Response.Status.FORBIDDEN).entity(Map.of("erro", "Este atendimento não pertence à unidade da sessão.")).build();
         }
         em.createNativeQuery("""
                 INSERT INTO vigilancia_caso_classificacao
-                    (regra_id, doenca, unidade, idbam, idpaciente, classificacao, criterio, justificativa, matricula, profissional)
-                VALUES (:regra, :doenca, :unidade, :bam, :paciente, :classificacao, :criterio, :justificativa, :matricula, :profissional)
+                    (regra_id, doenca, unidade, """ + (gpec ? "id_aps_atendimento" : "idbam") + """
+                , idpaciente, classificacao, criterio, justificativa, matricula, profissional)
+                VALUES (:regra, :doenca, :unidade, :id, CAST(NULLIF(:paciente, '') AS integer), :classificacao, :criterio, :justificativa, :matricula, :profissional)
                 """)
-                .setParameter("regra", regraId).setParameter("doenca", texto(regra.get("nome"))).setParameter("unidade", unidadeBam)
-                .setParameter("bam", bam).setParameter("paciente", atendimento.get(0)[1]).setParameter("classificacao", classificacao)
+                .setParameter("regra", regraId).setParameter("doenca", texto(regra.get("nome"))).setParameter("unidade", unidadeCaso)
+                .setParameter("id", idAtendimento).setParameter("paciente", texto(atendimento.get(0)[1])).setParameter("classificacao", classificacao)
                 .setParameter("criterio", criterio).setParameter("justificativa", justificativa)
                 .setParameter("matricula", usuario.matricula()).setParameter("profissional", texto(usuario.nome()))
                 .executeUpdate();
         limparCaches();
-        LOG.infof("Caso epidemiologico classificado: regra=%d, bam=%d, classificacao=%s, matricula=%s", regraId, bam, classificacao, usuario.matricula());
+        LOG.infof("Caso epidemiologico classificado: regra=%d, atendimento=%s, classificacao=%s, matricula=%s", regraId,
+                ClassificacaoCasoEpidemiologico.chave(gpec ? "GPEC" : "GHBAM", idAtendimento), classificacao, usuario.matricula());
         Map<String, Object> resposta = new LinkedHashMap<>();
         resposta.put("classificacao", classificacao);
         resposta.put("classificacaoCriterio", criterio);
@@ -2749,12 +2887,8 @@ public class VigilanciaEpidemiologicaController {
     /** Contagens por regra, ja com a decisao humana por caso; uma varredura por janela distinta, nao por regra. */
     private Map<Map<String, Object>, ContagemRegra> contarPorJanela(String unidade, List<Map<String, Object>> regras) {
         Map<Map<String, Object>, ContagemRegra> resultado = new java.util.IdentityHashMap<>();
-        Map<Integer, List<Map<String, Object>>> porJanela = new LinkedHashMap<>();
-        for (Map<String, Object> regra : regras) {
-            resultado.put(regra, CONTAGEM_VAZIA);
-            if (texto(regra.get("termos")).isBlank()) continue;
-            porJanela.computeIfAbsent(numero(regra.get("janelaDias"), 7), j -> new ArrayList<>()).add(regra);
-        }
+        regras.forEach(regra -> resultado.put(regra, CONTAGEM_VAZIA));
+        Map<Integer, List<Map<String, Object>>> porJanela = gruposPorJanela(regras);
         Map<Integer, Map<String, String>> classificacoes = classificacoesDasRegras(regras);
         LocalDate hoje = LocalDate.now();
         porJanela.forEach((janela, grupo) -> {
@@ -2794,8 +2928,18 @@ public class VigilanciaEpidemiologicaController {
         return resultado;
     }
 
+    private Map<Integer, List<Map<String, Object>>> gruposPorJanela(List<Map<String, Object>> regras) {
+        Map<Integer, List<Map<String, Object>>> porJanela = new LinkedHashMap<>();
+        for (Map<String, Object> regra : regras) {
+            if (texto(regra.get("termos")).isBlank()) continue;
+            porJanela.computeIfAbsent(numero(regra.get("janelaDias"), 7), j -> new ArrayList<>()).add(regra);
+        }
+        return porJanela;
+    }
+
     private long[][] contarComClassificacao(List<Map<String, Object>> grupo, List<Map<String, String>> porRegra, LocalDate inicio, LocalDate fim, String unidade) {
-        List<Object[]> linhas = varrer(grupo, inicio, fim, unidade, "GHBAM");
+        // So periodos de comparacao passam por aqui: os dias antigos vem da memoria. A janela atual e sempre lida na hora.
+        List<Object[]> linhas = varrerComHistorico(grupo, inicio, fim, unidade, "GHBAM");
         ClassificacaoCasoEpidemiologico.aplicar(linhas, porRegra);
         return contarDasLinhas(linhas, grupo.size(), inicio, fim, "GHBAM");
     }
@@ -2847,14 +2991,15 @@ public class VigilanciaEpidemiologicaController {
         return regras.stream().map(regra -> porRegra.getOrDefault(numero(regra.get("id"), 0), Map.<String, String>of())).toList();
     }
 
-    /** regra -> BAM -> classificacao mais recente. */
+    /** regra -> atendimento (chave com a fonte) -> classificacao mais recente. */
     private Map<Integer, Map<String, String>> classificacoesDasRegras(List<Map<String, Object>> regras) {
         Map<Integer, Map<String, String>> out = new LinkedHashMap<>();
         List<Integer> ids = regras.stream().map(regra -> numero(regra.get("id"), 0)).filter(id -> id > 0).toList();
         if (ids.isEmpty() || !tabelaClassificacaoExiste()) return out;
         @SuppressWarnings("unchecked") List<Object[]> rows = em.createNativeQuery("""
-                SELECT DISTINCT ON (regra_id, idbam) regra_id, idbam, classificacao
-                FROM vigilancia_caso_classificacao WHERE regra_id IN (:ids) ORDER BY regra_id, idbam, id DESC
+                SELECT DISTINCT ON (regra_id, idbam, id_aps_atendimento) regra_id, """ + " " + CHAVE_CASO_SQL + """
+                , classificacao
+                FROM vigilancia_caso_classificacao WHERE regra_id IN (:ids) ORDER BY regra_id, idbam, id_aps_atendimento, id DESC
                 """).setParameter("ids", ids).getResultList();
         for (Object[] row : rows) {
             out.computeIfAbsent(((Number) row[0]).intValue(), id -> new LinkedHashMap<>()).put(texto(row[1]), texto(row[2]));
@@ -2980,7 +3125,7 @@ public class VigilanciaEpidemiologicaController {
     public Response configuracaoAlertaAutomatico() {
         String chave = unidadeEfetiva("");
         if (chave.isBlank()) {
-            return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("erro", "Unidade de trabalho nao identificada.")).build();
+            return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("erro", "Unidade de trabalho não identificada. Saia e entre novamente selecionando a unidade no login.")).build();
         }
         garantirEstrutura();
         List<?> rows = em.createNativeQuery("SELECT alerta_automatico, atualizado_por, atualizado_em FROM vigilancia_epidemiologica_unidade WHERE unidade=:u")
@@ -3010,7 +3155,7 @@ public class VigilanciaEpidemiologicaController {
         }
         String chave = unidadeEfetiva("");
         if (chave.isBlank()) {
-            return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("erro", "Unidade de trabalho nao identificada.")).build();
+            return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("erro", "Unidade de trabalho não identificada. Saia e entre novamente selecionando a unidade no login.")).build();
         }
         garantirEstrutura();
         boolean ativo = booleano(dto.get("ativo"), false);
@@ -3046,7 +3191,7 @@ public class VigilanciaEpidemiologicaController {
     public Response sugestoes() {
         String unidade = unidadeEfetiva("");
         if (unidade.isBlank()) {
-            return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("erro", "Unidade de trabalho nao identificada.")).build();
+            return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("erro", "Unidade de trabalho não identificada. Saia e entre novamente selecionando a unidade no login.")).build();
         }
         LocalDate fim = LocalDate.now();
         Response base = emergentes(fim.minusDays(DIAS_SUGESTAO - 1L).toString(), fim.toString(), unidade, "");

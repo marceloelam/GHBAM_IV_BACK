@@ -104,6 +104,25 @@ public final class EvidenciaCasoEpidemiologico {
         return new Evidencia(SINAN, "Ficha SINAN: " + valorFicha, resultado, CONFIRMADO.equals(resultado) ? criterio : "");
     }
 
+    /** Campos da ficha de dengue/chikungunya. RT-PCR e isolamento ficam de fora: o campo nao diz de qual virus e. */
+    private static final Map<String, String> EXAMES_FICHA = Map.of(
+            "resultadoNs1", "Dengue NS1",
+            "resultadoSorologiaDengue", "Dengue IgM",
+            "resultadoSorologiaChik", "Chikungunya IgM");
+
+    /** Exames digitados na ficha SINAN que tem relacao com a regra; vazio e "nao realizado" nao sao evidencia. */
+    public static List<Evidencia> examesDaFichaSinan(Map<String, Object> dados, String nomeRegra, String termosRegra) {
+        List<Evidencia> out = new ArrayList<>();
+        if (dados == null) return out;
+        EXAMES_FICHA.forEach((campo, exame) -> {
+            String valor = dados.get(campo) instanceof String texto ? texto.trim() : "";
+            if (valor.isEmpty() || normalizar(valor).contains(" nao realizado ")) return;
+            Evidencia evidencia = doExame(exame + " (ficha SINAN)", valor, nomeRegra, termosRegra);
+            if (evidencia != null) out.add(evidencia);
+        });
+        return out;
+    }
+
     private static String criterioDaFicha(String valor) {
         String texto = normalizar(valor);
         if (texto.contains(" laborat")) return "LABORATORIAL";

@@ -87,6 +87,31 @@ class EvidenciaCasoEpidemiologicoTest {
     }
 
     @Test
+    void examePositivoNaFichaSinanSugereConfirmar() {
+        List<Evidencia> exames = EvidenciaCasoEpidemiologico.examesDaFichaSinan(
+                Map.of("agravo", "Dengue", "resultadoNs1", "1 - Positivo"), DENGUE, TERMOS);
+        Sugestao s = EvidenciaCasoEpidemiologico.sugerir(exames);
+        assertEquals("CONFIRMADO", s.classificacao());
+        assertEquals("LABORATORIAL", s.criterio());
+    }
+
+    @Test
+    void exameDaFichaNegativoNaoRealizadoOuDeOutraDoencaNaoSugere() {
+        assertNull(EvidenciaCasoEpidemiologico.sugerir(EvidenciaCasoEpidemiologico.examesDaFichaSinan(
+                Map.of("resultadoNs1", "2 - Negativo", "resultadoSorologiaDengue", ""), DENGUE, TERMOS)));
+        assertEquals(List.of(), EvidenciaCasoEpidemiologico.examesDaFichaSinan(
+                Map.of("resultadoSorologiaChik", "1 - Reagente", "resultadoNs1", "4 - Não realizado"), DENGUE, TERMOS));
+    }
+
+    @Test
+    void fichaDescartaENs1PositivoNaoSugereNada() {
+        Map<String, Object> dados = Map.of("classificacaoDengue", "5 - Descartado", "resultadoNs1", "1 - Positivo");
+        List<Evidencia> todas = new java.util.ArrayList<>(EvidenciaCasoEpidemiologico.examesDaFichaSinan(dados, DENGUE, TERMOS));
+        todas.add(EvidenciaCasoEpidemiologico.daFichaSinan("DENGUE", dados, DENGUE, TERMOS));
+        assertEquals("", EvidenciaCasoEpidemiologico.sugerir(todas).classificacao());
+    }
+
+    @Test
     void fichaDescartadaSugereDescartar() {
         assertEquals("DESCARTADO", EvidenciaCasoEpidemiologico.sugerir(List.of(new Evidencia("SINAN", "Ficha", "DESCARTADO", ""))).classificacao());
     }

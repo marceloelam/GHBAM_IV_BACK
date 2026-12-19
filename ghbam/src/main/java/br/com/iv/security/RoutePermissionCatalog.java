@@ -135,6 +135,7 @@ public class RoutePermissionCatalog {
 			entry("vigilancia-epidemiologica/unidade/painel", "kmedico", "kenfermagem", "ktcenfermagem", "kconsultorio_medico", "pvigilanciaepidemiologica", "pccih", "kadm"),
 			entry("vigilancia-epidemiologica", "pvigilanciaepidemiologica", "pccih", "kadm"),
             entry("notificacoes-sinan", "psinan", "pvigilanciaepidemiologica", "pccih", "kadm"),
+            entry("testes-rapidos", "kmedico", "kenfermagem", "ktcenfermagem", "kadm"),
             entry("evolucao-sistema", "kadm"),
             entry("tema-visual", "ppersonalizacaovisual"),
             // Alterar modulos contratados (PUT); a leitura e liberada a qualquer usuario logado no RbacRequestFilter.

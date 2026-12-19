@@ -67,10 +67,23 @@ class ClassificacaoCasoEpidemiologicoTest {
     }
 
     @Test
-    void gpecNaoEAfetado() {
-        List<Object[]> linhas = lista(linha("GPEC", "GPEC-1", "100", "0", "0", "0"));
-        ClassificacaoCasoEpidemiologico.aplicar(linhas, List.of(Map.of("100", "DESCARTADO")));
+    void decisaoDoBamNaoAtingeOGpecDeMesmoNumero() {
+        List<Object[]> linhas = lista(linha("GPEC", "GPEC-1", "100", "0", "0", "0"), linha("GHBAM", "1", "100", "0", "0", "0"));
+        long[][] resumo = ClassificacaoCasoEpidemiologico.aplicar(linhas, List.of(Map.of("100", "DESCARTADO")));
         assertEquals("0", linhas.get(0)[13]);
+        assertEquals("", linhas.get(1)[13]);
+        assertArrayEquals(new long[] { 0, 0, 1 }, resumo[0]);
+    }
+
+    @Test
+    void gpecTambemEDescartadoEConfirmado() {
+        List<Object[]> linhas = lista(linha("GPEC", "GPEC-1", "100", "0", "0", "0"), linha("GPEC", "GPEC-2", "101", "0", "0", "0"),
+                linha("GHBAM", "1", "100", "0", "0", "0"));
+        long[][] resumo = ClassificacaoCasoEpidemiologico.aplicar(linhas, List.of(Map.of("GPEC-100", "DESCARTADO", "GPEC-101", "CONFIRMADO")));
+        assertEquals("", linhas.get(0)[13]);
+        assertEquals("0", linhas.get(1)[13]);
+        assertEquals("0", linhas.get(2)[13]);
+        assertArrayEquals(new long[] { 1, 0, 1 }, resumo[0]);
     }
 
     @Test
