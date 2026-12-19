@@ -64,13 +64,34 @@ public class VigilanciaEpidemiologicaController {
         String unidade = unidadeEfetiva(unidadeInformada);
         // A varredura de texto custava ~13 s por abertura; o resultado vale por 10 min e a fila SINAN segue sempre atual.
         String chaveCache = LocalDate.now() + "|" + texto(unidade);
-        Object[] cache = ANALISE_CACHE.get(porMunicipio(chaveCache));
-        if (cache != null && System.currentTimeMillis() - (Long) cache[0] < ALERTA_CACHE_MS) {
-            @SuppressWarnings("unchecked")
-            Map<String, Object> resposta = new LinkedHashMap<>((Map<String, Object>) cache[1]);
-            carregarPendenciasSinan(resposta, unidade);
-            return Response.ok(resposta).build();
+        String chave = porMunicipio(chaveCache);
+        Map<String, Object> resposta = analiseGuardada(chave);
+        if (resposta == null) {
+            // Menu e tela pedem juntos: um calcula e os demais aproveitam o resultado dele.
+            synchronized (ANALISE_TRAVAS.computeIfAbsent(porMunicipio(texto(unidade)), k -> new Object())) {
+                resposta = analiseGuardada(chave);
+                if (resposta == null) resposta = calcularAnalise(unidade, chave);
+            }
         }
+        carregarPendenciasSinan(resposta, unidade);
+        return Response.ok(resposta).build();
+        } catch (Exception e) {
+            LOG.error("Falha ao analisar vigilancia epidemiologica", e);
+            return Response.status(Response.Status.SERVICE_UNAVAILABLE)
+                    .entity(Map.of("erro", "Vigilancia indisponivel. Confirme a aplicacao das migrations V52 e V53 e consulte o log do backend."))
+                    .build();
+        }
+    }
+
+    /** Copia da analise ainda valida, ou null. */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> analiseGuardada(String chave) {
+        Object[] cache = ANALISE_CACHE.get(chave);
+        if (cache == null || System.currentTimeMillis() - (Long) cache[0] >= ALERTA_CACHE_MS) return null;
+        return new LinkedHashMap<>((Map<String, Object>) cache[1]);
+    }
+
+    private Map<String, Object> calcularAnalise(String unidade, String chave) {
         List<Map<String, Object>> regras = regras(unidade).stream().filter(r -> Boolean.TRUE.equals(r.get("ativo"))).toList();
         Map<Map<String, Object>, ContagemRegra> contagens = contarPorJanela(unidade, regras);
         List<Map<String, Object>> sinais = new ArrayList<>();
@@ -116,15 +137,8 @@ public class VigilanciaEpidemiologicaController {
         resposta.put("unidade", texto(unidade));
         resposta.put("sinais", sinais);
         resposta.put("aviso", "Os resultados sao sinais estatisticos e exigem validacao humana pela vigilancia epidemiologica.");
-        ANALISE_CACHE.put(porMunicipio(chaveCache), new Object[] { System.currentTimeMillis(), new LinkedHashMap<>(resposta) });
-        carregarPendenciasSinan(resposta, unidade);
-        return Response.ok(resposta).build();
-        } catch (Exception e) {
-            LOG.error("Falha ao analisar vigilancia epidemiologica", e);
-            return Response.status(Response.Status.SERVICE_UNAVAILABLE)
-                    .entity(Map.of("erro", "Vigilancia indisponivel. Confirme a aplicacao das migrations V52 e V53 e consulte o log do backend."))
-                    .build();
-        }
+        ANALISE_CACHE.put(chave, new Object[] { System.currentTimeMillis(), new LinkedHashMap<>(resposta) });
+        return resposta;
     }
 
     /** Parte leve da tela (regras ativas e fila SINAN), para nao esperar a varredura dos sinais. */
@@ -1772,6 +1786,7 @@ public class VigilanciaEpidemiologicaController {
     private static final long ALERTA_CACHE_MS = 10 * 60 * 1000L;
     private static final Map<String, Object[]> ALERTA_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
     private static final Map<String, Object[]> ANALISE_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String, Object> ANALISE_TRAVAS = new java.util.concurrent.ConcurrentHashMap<>();
     /** Unidades com calculo do alerta em andamento: evita que o cache vencido dispare N calculos pesados ao mesmo tempo. */
     private static final Map<String, Boolean> ALERTA_CALCULANDO = new java.util.concurrent.ConcurrentHashMap<>();
 
