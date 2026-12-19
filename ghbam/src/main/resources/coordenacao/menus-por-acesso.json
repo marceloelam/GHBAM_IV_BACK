@@ -105,6 +105,21 @@
     "ciclomedicacao": [
       "Enfermagem"
     ],
+    "classificacaoghbam": [
+      "Enfermagem"
+    ],
+    "classificacaoghbam_admin": [
+      "Enfermagem"
+    ],
+    "classificacaoghbam_aprovar": [
+      "Enfermagem"
+    ],
+    "classificacaoghbam_auditar": [
+      "Enfermagem"
+    ],
+    "classificacaoghbam_revisar": [
+      "Enfermagem"
+    ],
     "comoestaopaciente": [
       "Administrativo",
       "Recepção",
@@ -833,6 +848,11 @@
       "bulariomedico",
       "ccih",
       "chatprofissionais",
+      "classificacaoghbam",
+      "classificacaoghbam_admin",
+      "classificacaoghbam_aprovar",
+      "classificacaoghbam_auditar",
+      "classificacaoghbam_revisar",
       "comoestaopaciente",
       "gedconsulta",
       "historicocompleto",
@@ -1429,6 +1449,33 @@
     "ciclomedicacao": {
       "Enfermagem": [
         "/base2/ciclo-medicacao?modo=enfermagem"
+      ]
+    },
+    "classificacaoghbam": {
+      "Enfermagem": [
+        "/base2/classificacao-ghbam",
+        "/base2/plano-cuidados-ghbam"
+      ]
+    },
+    "classificacaoghbam_admin": {
+      "Enfermagem": [
+        "/base2/classificacao-ghbam"
+      ]
+    },
+    "classificacaoghbam_aprovar": {
+      "Enfermagem": [
+        "/base2/classificacao-ghbam"
+      ]
+    },
+    "classificacaoghbam_auditar": {
+      "Enfermagem": [
+        "/base2/classificacao-ghbam",
+        "/base2/plano-cuidados-ghbam"
+      ]
+    },
+    "classificacaoghbam_revisar": {
+      "Enfermagem": [
+        "/base2/classificacao-ghbam"
       ]
     },
     "comoestaopaciente": {
