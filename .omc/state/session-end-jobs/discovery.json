@@ -1,13 +1,13 @@
 {
   "version": 2,
-  "cursor": 1,
+  "cursor": 2,
   "tickets": [
     {
       "sessionId": "11b9e665-af22-4641-97db-31938e3c2473",
       "attempts": 0,
       "retryAt": "2026-12-15T23:21:07.526Z",
-      "claimNonce": "b8790cb1-a024-4c23-bdc0-f1eb1ef6ab13",
-      "leaseExpiresAt": "2026-12-16T11:26:18.629Z"
+      "claimNonce": "504ab9dd-e554-4dd4-9a35-6344827d52af",
+      "leaseExpiresAt": "2026-12-18T22:54:09.429Z"
     },
     {
       "sessionId": "f0c3a577-d528-477b-8f7b-d0c5eb723a50",

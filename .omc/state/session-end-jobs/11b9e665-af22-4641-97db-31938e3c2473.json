@@ -3,9 +3,9 @@
   "jobId": "de1807df-d0cd-4953-8641-634dc477d916",
   "sessionId": "11b9e665-af22-4641-97db-31938e3c2473",
   "scopeKey": "238b61c0a50a51d2bcf213eee5145a15ccba74e0feb188fd087f9f1fcf624ee0",
-  "revision": 96,
+  "revision": 102,
   "createdAt": "2026-12-15T23:21:07.513Z",
-  "updatedAt": "2026-12-16T11:26:04.776Z",
+  "updatedAt": "2026-12-18T22:53:57.136Z",
   "producerGraceExpiresAt": "2026-12-15T23:21:37.514Z",
   "bestEffortDeadlineAt": "2026-12-15T23:22:30.514Z",
   "producers": {
@@ -341,7 +341,7 @@
   "phase": "recoverable-failure",
   "recoverableFailure": {
     "reason": "actions-settled",
-    "releasedAt": "2026-12-16T11:26:04.756Z",
-    "ownerNonce": "6ace93fd-4ccd-417a-89b9-f2083347acc5"
+    "releasedAt": "2026-12-18T22:53:57.094Z",
+    "ownerNonce": "bdbcb42d-dd04-4d38-adb3-0119730cae0f"
   }
 }

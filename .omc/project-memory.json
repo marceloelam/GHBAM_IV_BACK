@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "lastScanned": 1797544365041,
+  "lastScanned": 1797634106545,
   "projectRoot": "c:\\Projeto\\Backend\\GHBAM_IV_BACK",
   "techStack": {
     "languages": [],
@@ -36,7 +36,7 @@
       "path": "ghbam",
       "purpose": null,
       "fileCount": 31,
-      "lastAccessed": 1797544364932,
+      "lastAccessed": 1797634106393,
       "keyFiles": [
         "AGENTS.md",
         "app.py",
@@ -49,7 +49,7 @@
       "path": "RemoteSystemsTempFiles",
       "purpose": null,
       "fileCount": 1,
-      "lastAccessed": 1797544364943,
+      "lastAccessed": 1797634106394,
       "keyFiles": []
     }
   },
@@ -58,6 +58,12 @@
       "path": "ghbam/src/main/java/br/com/iv/security/AuditPacienteResolver.java",
       "accessCount": 8,
       "lastAccessed": 1797376737991,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/src/main/java",
+      "accessCount": 4,
+      "lastAccessed": 1797634305424,
       "type": "directory"
     },
     {
@@ -73,9 +79,9 @@
       "type": "file"
     },
     {
-      "path": "ghbam/src/main/java",
-      "accessCount": 2,
-      "lastAccessed": 1797376138757,
+      "path": "ghbam/src/main",
+      "accessCount": 3,
+      "lastAccessed": 1797634329211,
       "type": "directory"
     },
     {
@@ -100,6 +106,18 @@
       "path": "ghbam",
       "accessCount": 2,
       "lastAccessed": 1797518643781,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/service/SituacaoPacienteService.java",
+      "accessCount": 2,
+      "lastAccessed": 1797634319809,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/service/FluxoPacientesService.java",
+      "accessCount": 2,
+      "lastAccessed": 1797634320206,
       "type": "directory"
     },
     {
@@ -193,12 +211,6 @@
       "type": "directory"
     },
     {
-      "path": "ghbam/src/main",
-      "accessCount": 1,
-      "lastAccessed": 1797376646000,
-      "type": "directory"
-    },
-    {
       "path": "ghbam/src/main/resources",
       "accessCount": 1,
       "lastAccessed": 1797376676320,
@@ -226,6 +238,18 @@
       "path": "ghbam/src/test",
       "accessCount": 1,
       "lastAccessed": 1797376745605,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/entity/ConfiguracaoUnidade.java",
+      "accessCount": 1,
+      "lastAccessed": 1797634335772,
+      "type": "directory"
+    },
+    {
+      "path": "ghbam/src/main/java/br/com/iv/repository/TratamentoRepository.java",
+      "accessCount": 1,
+      "lastAccessed": 1797634336641,
       "type": "directory"
     }
   ],
