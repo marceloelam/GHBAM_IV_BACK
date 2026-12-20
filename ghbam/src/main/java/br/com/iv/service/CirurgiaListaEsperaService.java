@@ -26,6 +26,9 @@ public class CirurgiaListaEsperaService {
     @Inject
     CentroCirurgicoService centroCirurgicoService;
 
+    @Inject
+    CirurgiaRastroService rastro;
+
     private String texto(String valor) {
         return valor == null ? "" : valor.trim();
     }
@@ -39,7 +42,7 @@ public class CirurgiaListaEsperaService {
             return v.length() == 16 ? LocalDateTime.parse(v, ISO)
                     : LocalDateTime.parse(v.length() > 19 ? v.substring(0, 19) : v);
         } catch (Exception e) {
-            throw new IllegalArgumentException("Data invalida: " + valor);
+            throw new IllegalArgumentException("Data inválida: " + valor);
         }
     }
 
@@ -51,7 +54,7 @@ public class CirurgiaListaEsperaService {
         try {
             return PrioridadeListaEsperaCirurgica.valueOf(p).name();
         } catch (Exception e) {
-            throw new IllegalArgumentException("Prioridade invalida. Use EMERGENCIA, URGENCIA, PRIORIDADE ou ELETIVA.");
+            throw new IllegalArgumentException("Prioridade inválida. Use EMERGENCIA, URGENCIA, PRIORIDADE ou ELETIVA.");
         }
     }
 
@@ -84,17 +87,17 @@ public class CirurgiaListaEsperaService {
     @Transactional
     public CirurgiaListaEspera incluir(CirurgiaListaEsperaDto dto, AuthenticatedUser user) {
         if (dto == null || dto.getIdpaciente() <= 0) {
-            throw new IllegalArgumentException("Paciente e obrigatorio.");
+            throw new IllegalArgumentException("Paciente é obrigatório.");
         }
         if (texto(dto.getProcedimentoDescricao()).isBlank()) {
-            throw new IllegalArgumentException("Procedimento e obrigatorio.");
+            throw new IllegalArgumentException("Procedimento é obrigatório.");
         }
         String unidade = texto(dto.getUnidade());
         if (unidade.isBlank() && user != null) {
             unidade = texto(user.unidade());
         }
         if (unidade.isBlank() || "TODAS".equalsIgnoreCase(unidade)) {
-            throw new IllegalArgumentException("Unidade e obrigatoria.");
+            throw new IllegalArgumentException("Unidade é obrigatória.");
         }
         String prioridade = validarPrioridade(dto.getPrioridade());
         if (!PrioridadeListaEsperaCirurgica.ELETIVA.name().equals(prioridade)
@@ -105,7 +108,7 @@ public class CirurgiaListaEsperaService {
                 "idpaciente = ?1 and procedimentoDescricao = ?2 and status = ?3",
                 dto.getIdpaciente(), texto(dto.getProcedimentoDescricao()), "AGUARDANDO");
         if (duplicada > 0) {
-            throw new IllegalArgumentException("Paciente ja esta na fila para este procedimento.");
+            throw new IllegalArgumentException("Paciente já está na fila para este procedimento.");
         }
 
         CirurgiaListaEspera e = new CirurgiaListaEspera();
@@ -122,22 +125,29 @@ public class CirurgiaListaEsperaService {
         e.setObservacao(texto(dto.getObservacao()));
         e.setUsuarioCriador(user == null ? null : user.matricula());
         e.persist();
+        rastro.registrar(e, "FILA: PACIENTE INCLUÍDO", CirurgiaRegras.descrever(CirurgiaRegras.campos(
+                "procedimento", e.getProcedimentoCodigo() + " " + e.getProcedimentoDescricao(), "especialidade", e.getEspecialidade(),
+                "prioridade", e.getPrioridade(), "data prevista", e.getDataPrevista(), "observação", e.getObservacao())),
+                e.getJustificativaPrioridade(), user);
         return e;
     }
 
     @Transactional
-    public CirurgiaListaEspera atualizarPrioridade(int idespera, String prioridade, String justificativa) {
+    public CirurgiaListaEspera atualizarPrioridade(int idespera, String prioridade, String justificativa,
+            AuthenticatedUser user) {
         CirurgiaListaEspera e = CirurgiaListaEspera.findById((long) idespera);
         if (e == null) {
-            throw new IllegalArgumentException("Item da lista de espera nao encontrado.");
+            throw new IllegalArgumentException("Item da lista de espera não encontrado.");
         }
         String nova = validarPrioridade(prioridade);
         if (!PrioridadeListaEsperaCirurgica.ELETIVA.name().equals(nova) && texto(justificativa).isBlank()) {
             throw new IllegalArgumentException("Justifique a prioridade informada.");
         }
+        String anterior = e.getPrioridade();
         e.setPrioridade(nova);
         e.setJustificativaPrioridade(texto(justificativa));
         e.setAtualizadoEm(LocalDateTime.now());
+        rastro.registrar(e, "FILA: PRIORIDADE ALTERADA", anterior + " -> " + nova, justificativa, user);
         return e;
     }
 
@@ -154,13 +164,13 @@ public class CirurgiaListaEsperaService {
     public CirurgiaListaEspera cancelar(int idespera, String motivo, AuthenticatedUser user) {
         CirurgiaListaEspera e = CirurgiaListaEspera.findById((long) idespera);
         if (e == null) {
-            throw new IllegalArgumentException("Item da lista de espera nao encontrado.");
+            throw new IllegalArgumentException("Item da lista de espera não encontrado.");
         }
         if ("CANCELADA".equals(e.getStatus())) {
-            throw new IllegalArgumentException("Item ja cancelado.");
+            throw new IllegalArgumentException("Item já cancelado.");
         }
         if ("REALIZADA".equals(e.getStatus())) {
-            throw new IllegalArgumentException("Cirurgia ja realizada: o item nao pode ser cancelado.");
+            throw new IllegalArgumentException("Cirurgia já realizada: o item não pode ser cancelado.");
         }
         Integer idcirurgia = e.getIdcirurgia();
         boolean agendamentoExcluido = false;
@@ -172,11 +182,9 @@ public class CirurgiaListaEsperaService {
         e.setStatus("CANCELADA");
         e.setObservacao(texto(e.getObservacao()) + " | Cancelado: " + texto(motivo));
         e.setAtualizadoEm(LocalDateTime.now());
-        centroCirurgicoService.registrarLog(
-                "LISTA DE ESPERA CIRURGICA CANCELADA - item " + idespera + " (" + texto(e.getNomepaciente())
-                        + ") motivo: " + (texto(motivo).isEmpty() ? "nao informado" : texto(motivo))
-                        + (agendamentoExcluido ? " - agendamento " + idcirurgia + " excluido do mapa" : ""),
-                e.getUnidade(), user);
+        rastro.registrar(e, "FILA: PACIENTE RETIRADO",
+                agendamentoExcluido ? "agendamento " + idcirurgia + " excluído do mapa" : null,
+                texto(motivo).isEmpty() ? "não informado" : motivo, user);
         return e;
     }
 

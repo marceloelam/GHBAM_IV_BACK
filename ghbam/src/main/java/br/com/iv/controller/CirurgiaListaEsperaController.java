@@ -88,11 +88,11 @@ public class CirurgiaListaEsperaController {
     @PUT
     @Path("/{idespera}/prioridade")
     public Response atualizarPrioridade(@PathParam("idespera") int idespera, Map<String, String> corpo) {
-        user(GERIR);
+        AuthenticatedUser u = user(GERIR);
         try {
             String prioridade = corpo == null ? null : corpo.get("prioridade");
             String justificativa = corpo == null ? null : corpo.get("justificativa");
-            return Response.ok(listaEsperaService.atualizarPrioridade(idespera, prioridade, justificativa)).build();
+            return Response.ok(listaEsperaService.atualizarPrioridade(idespera, prioridade, justificativa, u)).build();
         } catch (IllegalArgumentException e) {
             return erro(e);
         }

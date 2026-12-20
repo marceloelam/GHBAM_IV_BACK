@@ -91,9 +91,9 @@ public class CirurgiaSalaController {
     @DELETE
     @Path("/{idsala}")
     public Response inativar(@PathParam("idsala") int idsala) {
-        user(ADMIN);
+        AuthenticatedUser u = user(ADMIN);
         try {
-            salaService.inativar(idsala);
+            salaService.inativar(idsala, u);
             return Response.noContent().build();
         } catch (IllegalArgumentException e) {
             return erro(e);

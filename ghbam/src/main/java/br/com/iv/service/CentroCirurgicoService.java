@@ -1,20 +1,19 @@
 package br.com.iv.service;
 
-import java.time.LocalDate;
-import java.time.LocalTime;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 
 import br.com.iv.dto.CirurgiaAgendamentoDto;
-import br.com.iv.dto.LogDto;
 import br.com.iv.dto.CirurgiaEquipeDto;
 import br.com.iv.dto.CirurgiaProcedimentoDto;
 import br.com.iv.dto.CirurgiaSuspensaoDto;
@@ -26,8 +25,10 @@ import br.com.iv.entity.CirurgiaEquipe;
 import br.com.iv.entity.CirurgiaFichaAnestesica;
 import br.com.iv.entity.CirurgiaListaEspera;
 import br.com.iv.entity.CirurgiaOpme;
+import br.com.iv.entity.CirurgiaPreparo;
 import br.com.iv.entity.CirurgiaProcedimento;
 import br.com.iv.entity.CirurgiaSala;
+import br.com.iv.entity.CirurgiaSrpa;
 import br.com.iv.entity.CirurgiaSuspensao;
 import br.com.iv.entity.CirurgiaTempo;
 import br.com.iv.enums.CirurgiaStatus;
@@ -50,25 +51,22 @@ public class CentroCirurgicoService {
     CirurgiaFaturamentoService cirurgiaFaturamentoService;
 
     @Inject
-    LogService logService;
-
-    @Inject
     FluxoCirurgicoAssistencial fluxoCirurgicoAssistencial;
 
-    /**
-     * Registra o evento no log da unidade.
-     *
-     * Assincrono de proposito: o log nao pode segurar nem derrubar a operacao
-     * clinica que o originou.
-     */
-    void registrarLog(String evento, String unidade, AuthenticatedUser user) {
-        LogDto dto = new LogDto();
-        dto.setData(LocalDate.now());
-        dto.setHora(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")));
-        dto.setEvento(evento + (user == null ? "" : " - por " + texto(user.nome()) + " (matricula " + texto(user.matricula()) + ")"));
-        dto.setUnidade(texto(unidade).isEmpty() ? "GERAL" : texto(unidade));
-        logService.salvarLogAsync(dto);
-    }
+    @Inject
+    CirurgiaRastroService rastro;
+
+    @Inject
+    CirurgiaPreparoService preparoService;
+
+    @Inject
+    CirurgiaSrpaService srpaService;
+
+    @Inject
+    CirurgiaAnestesiaService anestesiaService;
+
+    @Inject
+    CirurgiaPainelService painelService;
 
     private String texto(String valor) {
         return valor == null ? "" : valor.trim();
@@ -85,7 +83,7 @@ public class CentroCirurgicoService {
             }
             return LocalDateTime.parse(v.length() > 19 ? v.substring(0, 19) : v);
         } catch (Exception e) {
-            throw new IllegalArgumentException("Data invalida: " + valor);
+            throw new IllegalArgumentException("Data inválida: " + valor);
         }
     }
 
@@ -100,24 +98,108 @@ public class CentroCirurgicoService {
         return candidato;
     }
 
-    private void validarSalaDisponivel(Integer idsala, LocalDateTime inicio, int duracaoMin, Integer ignorar) {
-        if (idsala == null) {
-            return;
+    /** Profissional da equipe para comparar agendas: matrícula, senão o cadastro, senão o nome. */
+    private String identidade(String matricula, Integer idservidor, String nome) {
+        if (!texto(matricula).isBlank()) {
+            return "M" + texto(matricula).toUpperCase(Locale.ROOT);
         }
-        CirurgiaSala sala = salaRepository.findById(idsala.longValue());
+        return idservidor != null && idservidor > 0 ? "I" + idservidor : "N" + texto(nome).toUpperCase(Locale.ROOT);
+    }
+
+    private static final Map<String, String> FUNCOES_SEM_DUPLICIDADE = Map.of("ANESTESISTA", "anestesista",
+            "CIRURGIAO", "cirurgião");
+
+    /**
+     * Confere sala, paciente, anestesista e cirurgião no horário proposto.
+     *
+     * Sala e paciente não admitem exceção. Anestesia simultânea pelo mesmo anestesista é vedada pela
+     * Resolução CFM 2.174/2017 (art. 1º, IV) e só passa em emergência, com justificativa. Cirurgião em duas
+     * salas passa com justificativa, porque há cirurgias em sequência com equipe de apoio.
+     */
+    private void validarAgenda(CirurgiaAgendamento c, List<CirurgiaEquipeDto> equipe, String justificativa) {
+        CirurgiaSala sala = salaRepository.findById(c.getIdsala().longValue());
         if (sala == null) {
-            throw new IllegalArgumentException("Sala cirurgica nao encontrada.");
+            throw new IllegalArgumentException("Sala cirúrgica não encontrada.");
         }
         if (!sala.isAtiva()) {
-            throw new IllegalArgumentException("Sala cirurgica esta inativa.");
+            throw new IllegalArgumentException("Sala cirúrgica está inativa.");
         }
-        LocalDateTime fim = inicio.plusMinutes(duracaoMin + sala.getTempoLimpezaMin());
-        List<CirurgiaAgendamento> conflitos = agendamentoRepository.conflitosDeSala(idsala, inicio, fim, ignorar);
-        if (!conflitos.isEmpty()) {
-            CirurgiaAgendamento c = conflitos.get(0);
-            throw new IllegalArgumentException("Sala ocupada no horario pela cirurgia " + c.getNumero()
-                    + " (" + c.getDataPrevista().format(ISO) + ").");
+        LocalDateTime inicio = c.getDataPrevista();
+        LocalDateTime fim = inicio.plusMinutes(c.getDuracaoPrevistaMin());
+        List<String> justificaveis = new ArrayList<>();
+        if (inicio.isBefore(LocalDateTime.now().toLocalDate().atStartOfDay())) {
+            justificaveis.add("a data está no passado");
         }
+        Map<String, String> proprios = new LinkedHashMap<>();
+        if (equipe != null) {
+            for (CirurgiaEquipeDto e : equipe) {
+                if (e != null && !texto(e.getNome()).isBlank() && FUNCOES_SEM_DUPLICIDADE.containsKey(texto(e.getFuncao()).toUpperCase(Locale.ROOT))) {
+                    proprios.put(identidade(e.getMatricula(), e.getIdservidor(), e.getNome()), texto(e.getFuncao()).toUpperCase(Locale.ROOT));
+                }
+            }
+        }
+        for (CirurgiaAgendamento o : agendamentoRepository.ativasNaJanela(inicio, fim.plusHours(3), c.getIdcirurgia())) {
+            LocalDateTime oInicio = o.getDataPrevista();
+            LocalDateTime oFim = oInicio.plusMinutes(o.getDuracaoPrevistaMin());
+            String quando = " na cirurgia " + o.getNumero() + ", " + CirurgiaRegras.hora(oInicio) + " a "
+                    + oFim.format(DateTimeFormatter.ofPattern("HH:mm"));
+            if (c.getIdsala().equals(o.getIdsala()) && CirurgiaRegras.sobrepoe(inicio, fim.plusMinutes(sala.getTempoLimpezaMin()),
+                    oInicio, oFim.plusMinutes(sala.getTempoLimpezaMin()))) {
+                throw new IllegalArgumentException("Sala ocupada" + quando + ". Contando " + sala.getTempoLimpezaMin()
+                        + " min de limpeza, ela libera às "
+                        + oFim.plusMinutes(sala.getTempoLimpezaMin()).format(DateTimeFormatter.ofPattern("HH:mm")) + ".");
+            }
+            if (!CirurgiaRegras.sobrepoe(inicio, fim, oInicio, oFim)) {
+                continue;
+            }
+            if (o.getIdpaciente() == c.getIdpaciente()) {
+                throw new IllegalArgumentException("Este paciente já está" + quando + ".");
+            }
+            List<CirurgiaEquipe> outros = CirurgiaEquipe.list("idcirurgia", o.getIdcirurgia());
+            for (CirurgiaEquipe e : outros) {
+                String propria = proprios.get(identidade(e.getMatricula(), e.getIdservidor(), e.getNome()));
+                if (propria == null || !FUNCOES_SEM_DUPLICIDADE.containsKey(texto(e.getFuncao()))) {
+                    continue;
+                }
+                String aviso = texto(e.getNome()) + " (" + FUNCOES_SEM_DUPLICIDADE.get(propria) + ") já está" + quando;
+                if ("ANESTESISTA".equals(propria) && "ANESTESISTA".equals(e.getFuncao()) && !"EMERGENCIA".equals(c.getCarater())) {
+                    throw new IllegalArgumentException(aviso
+                            + ". O mesmo anestesista não pode fazer anestesias simultâneas (Resolução CFM 2.174/2017).");
+                }
+                justificaveis.add(aviso);
+            }
+        }
+        if (!justificaveis.isEmpty() && texto(justificativa).isBlank()) {
+            throw new PendenciaJustificavelException("Atenção: " + String.join("; ", justificaveis) + ".");
+        }
+    }
+
+    private List<CirurgiaEquipeDto> equipeAtual(int idcirurgia) {
+        List<CirurgiaEquipe> atual = CirurgiaEquipe.list("idcirurgia", idcirurgia);
+        return atual.stream().map(e -> {
+            CirurgiaEquipeDto d = new CirurgiaEquipeDto();
+            d.setIdservidor(e.getIdservidor());
+            d.setMatricula(e.getMatricula());
+            d.setNome(e.getNome());
+            d.setFuncao(e.getFuncao());
+            return d;
+        }).toList();
+    }
+
+    /** Fotografia do agendamento para o log mostrar o que mudou, campo a campo. */
+    private Map<String, Object> retrato(CirurgiaAgendamento c) {
+        int id = c.getIdcirurgia();
+        List<CirurgiaProcedimento> procedimentos = CirurgiaProcedimento.list("idcirurgia = ?1 order by idprocedimento", id);
+        List<CirurgiaEquipe> equipe = CirurgiaEquipe.list("idcirurgia = ?1 order by idequipe", id);
+        return CirurgiaRegras.campos("data", c.getDataPrevista(), "duração (min)", c.getDuracaoPrevistaMin(),
+                "sala", c.getNomesala(), "caráter", c.getCarater(), "porte", c.getPorte(), "especialidade", c.getEspecialidade(),
+                "cirurgião", c.getNomecirurgiao(), "anestesia", c.getTipoAnestesia(), "lateralidade", c.getLateralidade(),
+                "CID", c.getCid(), "diagnóstico", c.getDiagnostico(), "UTI", c.isNecessitaUti(),
+                "hemocomponente", c.isNecessitaHemocomponente(), "reserva de sangue", c.getReservaSangue(),
+                "observação", c.getObservacao(),
+                "procedimentos", procedimentos.stream().map(p -> texto(p.getCodigo()) + " " + texto(p.getDescricao()) + " x" + p.getQuantidade()
+                        + (texto(p.getLateralidade()).isBlank() ? "" : " " + texto(p.getLateralidade()))).collect(Collectors.joining(", ")),
+                "equipe", equipe.stream().map(e -> texto(e.getFuncao()) + " " + texto(e.getNome())).collect(Collectors.joining(", ")));
     }
 
     private void gravarProcedimentos(int idcirurgia, List<CirurgiaProcedimentoDto> itens) {
@@ -170,35 +252,33 @@ public class CentroCirurgicoService {
     @Transactional
     public CirurgiaAgendamento criar(CirurgiaAgendamentoDto dto, AuthenticatedUser user) {
         if (dto == null || dto.getIdpaciente() <= 0) {
-            throw new IllegalArgumentException("Paciente e obrigatorio.");
+            throw new IllegalArgumentException("Paciente é obrigatório.");
         }
         LocalDateTime dataPrevista = parseData(dto.getDataPrevista());
         if (dataPrevista == null) {
-            throw new IllegalArgumentException("Data prevista e obrigatoria.");
+            throw new IllegalArgumentException("Data prevista é obrigatória.");
         }
         String unidade = texto(dto.getUnidade());
         if (unidade.isBlank() && user != null) {
             unidade = texto(user.unidade());
         }
         if (unidade.isBlank() || "TODAS".equalsIgnoreCase(unidade)) {
-            throw new IllegalArgumentException("Unidade e obrigatoria para agendar cirurgia.");
+            throw new IllegalArgumentException("Unidade é obrigatória para agendar cirurgia.");
         }
         // Sem sala a cirurgia caia no bloco "sem sala" do mapa e a checagem de
         // conflito de horario nao tinha o que comparar: duas cirurgias podiam ser
         // marcadas para a mesma hora sem ninguem ser avisado.
         if (dto.getIdsala() == null || dto.getIdsala() <= 0) {
-            throw new IllegalArgumentException("Sala cirurgica e obrigatoria para agendar.");
+            throw new IllegalArgumentException("Sala cirúrgica é obrigatória para agendar.");
         }
         // CID ausente so aparece na glosa do faturamento, com a competencia ja
         // fechada.
         if (texto(dto.getCid()).isBlank()) {
-            throw new IllegalArgumentException("CID e obrigatorio para agendar cirurgia.");
+            throw new IllegalArgumentException("CID é obrigatório para agendar cirurgia.");
         }
         int duracao = dto.getDuracaoPrevistaMin() == null || dto.getDuracaoPrevistaMin() < 15
                 ? 60
                 : dto.getDuracaoPrevistaMin();
-        validarSalaDisponivel(dto.getIdsala(), dataPrevista, duracao, null);
-
         CirurgiaAgendamento c = new CirurgiaAgendamento();
         c.setNumero(gerarNumero(unidade));
         c.setIdpaciente(dto.getIdpaciente());
@@ -230,6 +310,7 @@ public class CentroCirurgicoService {
         c.setReservaSangue(texto(dto.getReservaSangue()));
         c.setObservacao(texto(dto.getObservacao()));
         c.setUsuarioCriador(user == null ? null : user.matricula());
+        validarAgenda(c, dto.getEquipe(), dto.getJustificativa());
         c.persist();
 
         gravarProcedimentos(c.getIdcirurgia(), dto.getProcedimentos());
@@ -247,11 +328,10 @@ public class CentroCirurgicoService {
                 espera.setIdcirurgia(c.getIdcirurgia());
                 espera.setDataPrevista(dataPrevista);
                 espera.setAtualizadoEm(LocalDateTime.now());
-                registrarLog("LISTA DE ESPERA CIRURGICA AGENDADA - item " + espera.getIdespera() + " ("
-                        + texto(espera.getNomepaciente()) + ") vinculado a cirurgia " + texto(c.getNumero()),
-                        c.getUnidade(), user);
+                rastro.registrar(espera, "FILA: PACIENTE AGENDADO", "cirurgia " + texto(c.getNumero()), null, user);
             }
         }
+        rastro.registrar(c, "CIRURGIA AGENDADA", CirurgiaRegras.descrever(retrato(c)), dto.getJustificativa(), user);
         return c;
     }
 
@@ -259,30 +339,47 @@ public class CentroCirurgicoService {
     public CirurgiaAgendamento atualizar(int idcirurgia, CirurgiaAgendamentoDto dto, AuthenticatedUser user) {
         CirurgiaAgendamento c = agendamentoRepository.findById((long) idcirurgia);
         if (c == null) {
-            throw new IllegalArgumentException("Cirurgia nao encontrada.");
+            throw new IllegalArgumentException("Cirurgia não encontrada.");
         }
         if (CirurgiaStatus.ENCERRADA.name().equals(c.getStatus())
                 || CirurgiaStatus.CANCELADA.name().equals(c.getStatus())) {
-            throw new IllegalArgumentException("Cirurgia encerrada ou cancelada nao pode ser alterada.");
+            throw new IllegalArgumentException("Cirurgia encerrada ou cancelada não pode ser alterada.");
         }
-        if (dto.getDataPrevista() != null) {
-            LocalDateTime nova = parseData(dto.getDataPrevista());
-            if (nova != null) {
-                c.setDataPrevista(nova);
-            }
+        Map<String, Object> antes = retrato(c);
+        boolean suspensa = CirurgiaStatus.SUSPENSA.name().equals(c.getStatus());
+        LocalDateTime dataAnterior = c.getDataPrevista();
+        Integer salaAnterior = c.getIdsala();
+        LocalDateTime nova = parseData(dto.getDataPrevista());
+        boolean mudouData = nova != null && !nova.equals(dataAnterior.withSecond(0).withNano(0));
+        boolean mudouSala = dto.getIdsala() != null && !dto.getIdsala().equals(salaAnterior);
+        boolean mudouHorario = mudouData || mudouSala;
+        if (mudouHorario && (CirurgiaStatus.PACIENTE_EM_SALA.name().equals(c.getStatus())
+                || CirurgiaStatus.EM_ANDAMENTO.name().equals(c.getStatus()))) {
+            throw new IllegalArgumentException("O paciente já entrou em sala: data e sala não podem mais ser alteradas.");
+        }
+        if (suspensa && !mudouHorario) {
+            throw new IllegalArgumentException("Cirurgia suspensa: escolha uma nova data ou sala para remarcar.");
+        }
+        if (mudouData) {
+            c.setDataPrevista(nova);
         }
         if (dto.getDuracaoPrevistaMin() != null && dto.getDuracaoPrevistaMin() >= 15) {
             c.setDuracaoPrevistaMin(dto.getDuracaoPrevistaMin());
         }
-        if (dto.getIdsala() != null) {
+        if (mudouSala) {
             CirurgiaSala sala = salaRepository.findById(dto.getIdsala().longValue());
             c.setIdsala(dto.getIdsala());
             c.setNomesala(sala == null ? null : sala.getNome());
         }
-        validarSalaDisponivel(c.getIdsala(), c.getDataPrevista(), c.getDuracaoPrevistaMin(), c.getIdcirurgia());
+        if (c.getIdsala() == null) {
+            throw new IllegalArgumentException("Sala cirúrgica é obrigatória.");
+        }
 
         if (dto.getCarater() != null) {
             c.setCarater(texto(dto.getCarater()).toUpperCase());
+        }
+        if (mudouHorario || dto.getDuracaoPrevistaMin() != null || dto.getEquipe() != null) {
+            validarAgenda(c, dto.getEquipe() != null ? dto.getEquipe() : equipeAtual(idcirurgia), dto.getJustificativa());
         }
         if (dto.getPorte() != null) {
             c.setPorte(texto(dto.getPorte()));
@@ -329,7 +426,38 @@ public class CentroCirurgicoService {
         fluxoCirurgicoAssistencial.sincronizarDemandas(c, user);
         c.setAtualizadoEm(LocalDateTime.now());
         c.setUsuarioAtualizacao(user == null ? null : user.matricula());
+        if (mudouHorario) {
+            // Horário novo precisa de nova confirmação da equipe e do paciente.
+            if (suspensa || CirurgiaStatus.CONFIRMADA.name().equals(c.getStatus())) {
+                c.setStatus(CirurgiaStatus.AGENDADA.name());
+            }
+            if (suspensa) {
+                religarFila(c);
+                CirurgiaSuspensao.update("remarcada = true where idcirurgia = ?1", idcirurgia);
+            }
+            CirurgiaListaEspera.update("dataPrevista = ?1 where idcirurgia = ?2", c.getDataPrevista(), idcirurgia);
+        }
+        agendamentoRepository.flush();
+        String mudou = CirurgiaRegras.diferencas(antes, retrato(c));
+        if (!mudou.isEmpty()) {
+            rastro.registrar(c, suspensa ? "CIRURGIA SUSPENSA REMARCADA" : mudouHorario ? "CIRURGIA REMARCADA" : "CIRURGIA ALTERADA",
+                    mudou, dto.getJustificativa(), user);
+        }
         return c;
+    }
+
+    /** Suspensa que tinha voltado para a fila: ao remarcar, o item sai de AGUARDANDO e volta a apontar para ela. */
+    private void religarFila(CirurgiaAgendamento c) {
+        List<CirurgiaProcedimento> procedimentos = CirurgiaProcedimento.list("idcirurgia", c.getIdcirurgia());
+        List<CirurgiaListaEspera> itens = CirurgiaListaEspera.list("idpaciente = ?1 and status = 'AGUARDANDO'", c.getIdpaciente());
+        for (CirurgiaListaEspera e : itens) {
+            if (procedimentos.stream().anyMatch(p -> texto(p.getDescricao()).equalsIgnoreCase(texto(e.getProcedimentoDescricao())))) {
+                e.setStatus("AGENDADA");
+                e.setIdcirurgia(c.getIdcirurgia());
+                e.setAtualizadoEm(LocalDateTime.now());
+                return;
+            }
+        }
     }
 
     public List<CirurgiaAgendamento> listar(String unidade, String status, String especialidade, String busca,
@@ -401,6 +529,11 @@ public class CentroCirurgicoService {
         m.put("especialidade", c.getEspecialidade());
         m.put("nomecirurgiao", c.getNomecirurgiao());
         m.put("tipoAnestesia", c.getTipoAnestesia());
+        m.put("lateralidade", c.getLateralidade());
+        m.put("idsala", c.getIdsala());
+        m.put("tempos", CirurgiaTempo.find("idcirurgia", c.getIdcirurgia()).firstResult());
+        CirurgiaSrpa srpa = srpaService.obter(c.getIdcirurgia());
+        m.put("emRecuperacao", srpa != null && srpa.saidaEm == null);
         m.put("necessitaUti", c.isNecessitaUti());
         m.put("necessitaHemocomponente", c.isNecessitaHemocomponente());
         m.put("procedimentos", CirurgiaProcedimento.list("idcirurgia", c.getIdcirurgia()));
@@ -411,7 +544,7 @@ public class CentroCirurgicoService {
     public Map<String, Object> detalhe(int idcirurgia) {
         CirurgiaAgendamento c = agendamentoRepository.findById((long) idcirurgia);
         if (c == null) {
-            throw new IllegalArgumentException("Cirurgia nao encontrada.");
+            throw new IllegalArgumentException("Cirurgia não encontrada.");
         }
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("cirurgia", c);
@@ -424,6 +557,13 @@ public class CentroCirurgicoService {
         m.put("descricao", CirurgiaDescricao.find("idcirurgia", idcirurgia).firstResult());
         m.put("fichaAnestesica", CirurgiaFichaAnestesica.find("idcirurgia", idcirurgia).firstResult());
         m.put("demandasAssistenciais", fluxoCirurgicoAssistencial.listarDemandas(c));
+        m.put("preparo", preparoService.obter(idcirurgia));
+        m.put("prontidao", preparoService.prontidao(idcirurgia));
+        m.put("recuperacao", srpaService.situacao(idcirurgia));
+        m.put("avaliacaoPre", anestesiaService.obterAvaliacao(idcirurgia));
+        m.put("consentimentos", anestesiaService.consentimentos(idcirurgia));
+        m.put("monitorizacao", anestesiaService.monitorizacao(idcirurgia));
+        m.put("pacotesCme", preparoService.pacotesCme(c));
         m.put("suspensoes", CirurgiaSuspensao.list("idcirurgia", idcirurgia));
         // Fecha o prontuario cirurgico impresso: sem isto a folha nao mostra se o
         // ato chegou ao faturamento, que e a pergunta do fim do processo.
@@ -435,13 +575,13 @@ public class CentroCirurgicoService {
     public CirurgiaAgendamento confirmar(int idcirurgia, AuthenticatedUser user) {
         CirurgiaAgendamento c = agendamentoRepository.findById((long) idcirurgia);
         if (c == null) {
-            throw new IllegalArgumentException("Cirurgia nao encontrada.");
+            throw new IllegalArgumentException("Cirurgia não encontrada.");
         }
         if (!CirurgiaStatus.AGENDADA.name().equals(c.getStatus())) {
             throw new IllegalArgumentException("Somente cirurgia agendada pode ser confirmada.");
         }
         if (c.getIdsala() == null) {
-            throw new IllegalArgumentException("Defina a sala cirurgica antes de confirmar.");
+            throw new IllegalArgumentException("Defina a sala cirúrgica antes de confirmar.");
         }
         long procedimentos = CirurgiaProcedimento.count("idcirurgia", idcirurgia);
         if (procedimentos == 0) {
@@ -449,11 +589,12 @@ public class CentroCirurgicoService {
         }
         long cirurgioes = CirurgiaEquipe.count("idcirurgia = ?1 and funcao = ?2", idcirurgia, "CIRURGIAO");
         if (cirurgioes == 0) {
-            throw new IllegalArgumentException("Informe o cirurgiao responsavel antes de confirmar.");
+            throw new IllegalArgumentException("Informe o cirurgião responsavel antes de confirmar.");
         }
         c.setStatus(CirurgiaStatus.CONFIRMADA.name());
         c.setAtualizadoEm(LocalDateTime.now());
         c.setUsuarioAtualizacao(user == null ? null : user.matricula());
+        rastro.registrar(c, "CIRURGIA CONFIRMADA", CirurgiaRegras.hora(c.getDataPrevista()) + ", " + texto(c.getNomesala()), null, user);
         return c;
     }
 
@@ -461,13 +602,15 @@ public class CentroCirurgicoService {
     public CirurgiaSuspensao suspender(int idcirurgia, CirurgiaSuspensaoDto dto, AuthenticatedUser user) {
         CirurgiaAgendamento c = agendamentoRepository.findById((long) idcirurgia);
         if (c == null) {
-            throw new IllegalArgumentException("Cirurgia nao encontrada.");
+            throw new IllegalArgumentException("Cirurgia não encontrada.");
         }
-        if (CirurgiaStatus.ENCERRADA.name().equals(c.getStatus())) {
-            throw new IllegalArgumentException("Cirurgia encerrada nao pode ser suspensa.");
+        if (!List.of("AGENDADA", "CONFIRMADA", "PACIENTE_EM_SALA").contains(c.getStatus())) {
+            throw new IllegalArgumentException("EM_ANDAMENTO".equals(c.getStatus())
+                    ? "A cirurgia já começou: registre o fim e encerre, descrevendo a interrupção na descrição cirúrgica."
+                    : "Cirurgia " + texto(c.getStatus()).toLowerCase(Locale.ROOT) + " não pode ser suspensa.");
         }
         if (dto == null || texto(dto.getCategoria()).isBlank() || texto(dto.getMotivo()).isBlank()) {
-            throw new IllegalArgumentException("Categoria e motivo da suspensao sao obrigatorios.");
+            throw new IllegalArgumentException("Categoria e motivo da suspensão são obrigatórios.");
         }
         CirurgiaSuspensao s = new CirurgiaSuspensao();
         s.setIdcirurgia(idcirurgia);
@@ -488,8 +631,11 @@ public class CentroCirurgicoService {
                 espera.setStatus("AGUARDANDO");
                 espera.setIdcirurgia(null);
                 espera.setAtualizadoEm(LocalDateTime.now());
+                rastro.registrar(espera, "FILA: PACIENTE DEVOLVIDO", "cirurgia " + texto(c.getNumero()) + " suspensa", null, user);
             }
         }
+        rastro.registrar(c, "CIRURGIA SUSPENSA", "categoria " + s.getCategoria() + (Boolean.TRUE.equals(dto.getDevolverParaListaEspera())
+                ? ", paciente devolvido para a fila" : ""), s.getMotivo(), user);
         return s;
     }
 
@@ -497,16 +643,29 @@ public class CentroCirurgicoService {
     public CirurgiaAgendamento cancelar(int idcirurgia, String motivo, AuthenticatedUser user) {
         CirurgiaAgendamento c = agendamentoRepository.findById((long) idcirurgia);
         if (c == null) {
-            throw new IllegalArgumentException("Cirurgia nao encontrada.");
+            throw new IllegalArgumentException("Cirurgia não encontrada.");
         }
-        if (CirurgiaStatus.ENCERRADA.name().equals(c.getStatus())) {
-            throw new IllegalArgumentException("Cirurgia encerrada nao pode ser cancelada.");
+        if (!List.of("AGENDADA", "CONFIRMADA", "SUSPENSA").contains(c.getStatus())) {
+            throw new IllegalArgumentException("Só é possível cancelar antes da entrada em sala. Situação atual: "
+                    + texto(c.getStatus()).replace('_', ' ').toLowerCase(Locale.ROOT) + ".");
+        }
+        if (texto(motivo).isBlank()) {
+            throw new IllegalArgumentException("Informe o motivo do cancelamento.");
         }
         c.setStatus(CirurgiaStatus.CANCELADA.name());
         c.setObservacao(texto(c.getObservacao()) + "\nCancelada: " + texto(motivo));
         c.setAtualizadoEm(LocalDateTime.now());
         c.setUsuarioAtualizacao(user == null ? null : user.matricula());
         fluxoCirurgicoAssistencial.cancelarDemandasAbertas(c, "Cirurgia cancelada: " + texto(motivo), user);
+        // O paciente continua precisando da cirurgia: volta a aguardar em vez de ficar preso em AGENDADA.
+        CirurgiaListaEspera espera = CirurgiaListaEspera.find("idcirurgia", idcirurgia).firstResult();
+        if (espera != null && "AGENDADA".equals(espera.getStatus())) {
+            espera.setStatus("AGUARDANDO");
+            espera.setIdcirurgia(null);
+            espera.setAtualizadoEm(LocalDateTime.now());
+            rastro.registrar(espera, "FILA: PACIENTE DEVOLVIDO", "cirurgia " + texto(c.getNumero()) + " cancelada", null, user);
+        }
+        rastro.registrar(c, "CIRURGIA CANCELADA", null, motivo, user);
         return c;
     }
 
@@ -536,8 +695,8 @@ public class CentroCirurgicoService {
         // destruir prontuario.
         if (!CirurgiaStatus.AGENDADA.name().equals(status) && !CirurgiaStatus.CONFIRMADA.name().equals(status)) {
             throw new IllegalArgumentException(
-                    "A cirurgia " + texto(c.getNumero()) + " ja esta em execucao ou encerrada (" + status
-                            + ") e nao pode ser excluida. Suspenda ou cancele a cirurgia.");
+                    "A cirurgia " + texto(c.getNumero()) + " já está em execucao ou encerrada (" + status
+                            + ") e não pode ser excluída. Suspenda ou cancele a cirurgia.");
         }
         CirurgiaProcedimento.delete("idcirurgia", idcirurgia);
         CirurgiaEquipe.delete("idcirurgia", idcirurgia);
@@ -548,11 +707,9 @@ public class CentroCirurgicoService {
         CirurgiaDescricao.delete("idcirurgia", idcirurgia);
         CirurgiaFichaAnestesica.delete("idcirurgia", idcirurgia);
         CirurgiaSuspensao.delete("idcirurgia", idcirurgia);
-        String numero = texto(c.getNumero());
-        String unidade = c.getUnidade();
+        CirurgiaPreparo.delete("idcirurgia", idcirurgia);
+        rastro.registrar(c, "CIRURGIA EXCLUÍDA DO MAPA", "pelo cancelamento na lista de espera", null, user);
         agendamentoRepository.delete(c);
-        registrarLog("CIRURGIA EXCLUIDA - " + numero + " (id " + idcirurgia
-                + ") removida do mapa pelo cancelamento na lista de espera", unidade, user);
         return true;
     }
 
@@ -601,6 +758,7 @@ public class CentroCirurgicoService {
         m.put("motivosSuspensao", motivosSuspensao);
         m.put("tempoMedioSalaMin", contagemTempoSala == 0 ? 0 : somaTempoSala / contagemTempoSala);
         m.put("cirurgiasComTempoRegistrado", contagemTempoSala);
+        m.putAll(painelService.indicadores(unidade, periodo, inicio.toLocalDate(), fim.toLocalDate()));
         return m;
     }
 

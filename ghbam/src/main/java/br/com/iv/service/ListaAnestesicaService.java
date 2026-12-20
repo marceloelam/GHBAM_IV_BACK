@@ -28,6 +28,17 @@ public class ListaAnestesicaService implements Serializable {
     @Inject
     AssinaturaClinicaService assinaturaClinicaService;
 
+    @Inject
+    CirurgiaRastroService rastro;
+
+    @Inject
+    com.fasterxml.jackson.databind.ObjectMapper json;
+
+    @SuppressWarnings("unchecked")
+    private java.util.Map<String, Object> retrato(ListaAnestesica ficha) {
+        return json.convertValue(ficha, java.util.LinkedHashMap.class);
+    }
+
     public List<ListaAnestesica> listarPorBam(int bam) {
         return listaAnestesicaRepository.listarPorBam(bam);
     }
@@ -124,6 +135,7 @@ public class ListaAnestesicaService implements Serializable {
         
         entityManager.persist(listaAnestesica);
         entityManager.flush();
+        rastro.registrar(listaAnestesica, "FICHA ANESTÉSICA CRIADA", CirurgiaRegras.descrever(retrato(listaAnestesica)), usuario);
         return listaAnestesica;
     }
 
@@ -136,6 +148,7 @@ public class ListaAnestesicaService implements Serializable {
 
         ListaAnestesica listaAnestesica = listaAnestesicaOp.get();
         bloquearSeAssinado("FICHA_ANESTESICA", id);
+        java.util.Map<String, Object> antes = retrato(listaAnestesica);
         
         // Dados principais
         listaAnestesica.setBam(dto.getBam());
@@ -217,6 +230,10 @@ public class ListaAnestesicaService implements Serializable {
         
         entityManager.merge(listaAnestesica);
         entityManager.flush();
+        String mudou = CirurgiaRegras.diferencas(antes, retrato(listaAnestesica));
+        if (!mudou.isEmpty()) {
+            rastro.registrar(listaAnestesica, "FICHA ANESTÉSICA ALTERADA", mudou, usuario);
+        }
         return listaAnestesica;
     }
 
@@ -229,6 +246,7 @@ public class ListaAnestesicaService implements Serializable {
 
         ListaAnestesica listaAnestesica = listaAnestesicaOp.get();
         bloquearSeAssinado("FICHA_ANESTESICA", id);
+        rastro.registrar(listaAnestesica, "FICHA ANESTÉSICA EXCLUÍDA", CirurgiaRegras.descrever(retrato(listaAnestesica)), usuario);
         listaAnestesica.delete();
     }
 

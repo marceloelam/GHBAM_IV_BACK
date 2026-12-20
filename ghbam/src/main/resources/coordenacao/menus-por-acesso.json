@@ -92,7 +92,7 @@
       "Consultorio Admin",
       "GED",
       "Dentista",
-      "Centro Cirurgico",
+      "Centro Cirúrgico",
       "Apoio Assistencial",
       "Vigilância",
       "Coordenação de setor",
@@ -217,7 +217,7 @@
       "Laboratório",
       "Imagem",
       "SPA",
-      "Centro Cirurgico",
+      "Centro Cirúrgico",
       "Apoio Assistencial",
       "Vigilância",
       "Coordenação de setor",
@@ -325,7 +325,7 @@
       "Consultorio Admin",
       "GED",
       "Dentista",
-      "Centro Cirurgico",
+      "Centro Cirúrgico",
       "Apoio Assistencial",
       "Vigilância",
       "Coordenação de setor",
@@ -348,10 +348,10 @@
       "Consultorio Medico"
     ],
     "pcirurgialistaespera": [
-      "Centro Cirurgico"
+      "Centro Cirúrgico"
     ],
     "pcirurgiasalas": [
-      "Centro Cirurgico"
+      "Centro Cirúrgico"
     ],
     "pclassificarpaciente": [
       "Triagem"
@@ -420,7 +420,7 @@
       "Enfermagem"
     ],
     "pindicadorescirurgicos": [
-      "Centro Cirurgico"
+      "Centro Cirúrgico"
     ],
     "pinternados": [
       "Médico"
@@ -445,7 +445,7 @@
       "Nir"
     ],
     "pmapacirurgico": [
-      "Centro Cirurgico"
+      "Centro Cirúrgico"
     ],
     "pmapaepidemiologico": [
       "Administrativo",
@@ -625,7 +625,7 @@
         "papoioassistencial"
       ]
     },
-    "Centro Cirurgico": {
+    "Centro Cirúrgico": {
       "perfis": [],
       "acessos": [
         "pcentrocirurgico"
@@ -929,7 +929,7 @@
       "imprimirbam",
       "palmoxpedir"
     ],
-    "Centro Cirurgico": [
+    "Centro Cirúrgico": [
       "pindicadorescirurgicos",
       "pmapacirurgico",
       "pcentrocirurgico",
@@ -1418,7 +1418,7 @@
       "Dentista": [
         "/chat"
       ],
-      "Centro Cirurgico": [
+      "Centro Cirúrgico": [
         "/chat"
       ],
       "Apoio Assistencial": [
@@ -1663,7 +1663,7 @@
       "SPA": [
         "/base2/reimpressaodebam"
       ],
-      "Centro Cirurgico": [
+      "Centro Cirúrgico": [
         "/base2/reimpressaodebam"
       ],
       "Apoio Assistencial": [
@@ -1897,7 +1897,7 @@
       "Dentista": [
         "/base2/almoxarifado/pedido"
       ],
-      "Centro Cirurgico": [
+      "Centro Cirúrgico": [
         "/base2/almoxarifado/pedido"
       ],
       "Apoio Assistencial": [
@@ -1946,12 +1946,12 @@
       ]
     },
     "pcirurgialistaespera": {
-      "Centro Cirurgico": [
+      "Centro Cirúrgico": [
         "/base2/lista-espera-cirurgica"
       ]
     },
     "pcirurgiasalas": {
-      "Centro Cirurgico": [
+      "Centro Cirúrgico": [
         "/base2/salas-cirurgicas"
       ]
     },
@@ -2086,7 +2086,7 @@
       ]
     },
     "pindicadorescirurgicos": {
-      "Centro Cirurgico": [
+      "Centro Cirúrgico": [
         "/base2/indicadores-cirurgicos"
       ]
     },
@@ -2137,8 +2137,9 @@
       ]
     },
     "pmapacirurgico": {
-      "Centro Cirurgico": [
-        "/base2/mapa-cirurgico"
+      "Centro Cirúrgico": [
+        "/base2/mapa-cirurgico",
+        "/base2/painel-cirurgico"
       ]
     },
     "pmapaepidemiologico": {

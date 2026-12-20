@@ -19,7 +19,9 @@ import jakarta.ws.rs.core.Response;
 
 import br.com.iv.entity.CirurgiaDescricao;
 import br.com.iv.entity.CirurgiaFichaAnestesica;
+import br.com.iv.entity.CirurgiaMonitorizacao;
 import br.com.iv.security.AuthenticatedUser;
+import br.com.iv.service.CirurgiaAnestesiaService;
 import br.com.iv.service.CirurgiaDocumentacaoService;
 
 @Path("centro-cirurgico/documentacao")
@@ -32,12 +34,17 @@ public class CirurgiaDocumentacaoController {
             "pcirurgiadescrever", "pcirurgiaanestesia", "kadm");
     private static final List<String> DESCREVER = List.of("pcirurgiadescrever", "kmedico", "kadm");
     private static final List<String> ANESTESIA = List.of("pcirurgiaanestesia", "kmedico", "kadm");
+    private static final List<String> CONSENTIR = List.of("pcirurgiadescrever", "pcirurgiaanestesia", "kmedico",
+            "kenfermagem", "kadm");
 
     @Context
     ContainerRequestContext context;
 
     @Inject
     CirurgiaDocumentacaoService documentacaoService;
+
+    @Inject
+    CirurgiaAnestesiaService anestesiaService;
 
     private AuthenticatedUser user(List<String> permissoes) {
         Object u = context.getProperty("ghbam.user");
@@ -80,6 +87,18 @@ public class CirurgiaDocumentacaoController {
         }
     }
 
+    /** Ficha anestésica completa do mesmo BAM, para não digitar duas vezes. */
+    @GET
+    @Path("/{idcirurgia}/ficha-completa")
+    public Response fichaCompleta(@PathParam("idcirurgia") int idcirurgia) {
+        user(LEITURA);
+        try {
+            return Response.ok(documentacaoService.fichaCompleta(idcirurgia)).build();
+        } catch (IllegalArgumentException e) {
+            return erro(e);
+        }
+    }
+
     @GET
     @Path("/{idcirurgia}/ficha-anestesica")
     public Response obterFicha(@PathParam("idcirurgia") int idcirurgia) {
@@ -93,6 +112,90 @@ public class CirurgiaDocumentacaoController {
         AuthenticatedUser u = user(ANESTESIA);
         try {
             return Response.ok(documentacaoService.salvarFicha(idcirurgia, dados, u)).build();
+        } catch (IllegalArgumentException e) {
+            return erro(e);
+        }
+    }
+
+    @GET
+    @Path("/{idcirurgia}/monitorizacao")
+    public Response obterMonitorizacao(@PathParam("idcirurgia") int idcirurgia) {
+        user(LEITURA);
+        return Response.ok(anestesiaService.monitorizacao(idcirurgia)).build();
+    }
+
+    @PUT
+    @Path("/{idcirurgia}/avaliacao-pre")
+    public Response salvarAvaliacaoPre(@PathParam("idcirurgia") int idcirurgia, Map<String, Object> dados) {
+        AuthenticatedUser u = user(ANESTESIA);
+        try {
+            return Response.ok(anestesiaService.salvarAvaliacao(idcirurgia, dados, false, u)).build();
+        } catch (IllegalArgumentException e) {
+            return erro(e);
+        }
+    }
+
+    @POST
+    @Path("/{idcirurgia}/avaliacao-pre/assinar")
+    public Response assinarAvaliacaoPre(@PathParam("idcirurgia") int idcirurgia, Map<String, Object> dados) {
+        AuthenticatedUser u = user(ANESTESIA);
+        try {
+            return Response.ok(anestesiaService.salvarAvaliacao(idcirurgia, dados, true, u)).build();
+        } catch (IllegalArgumentException e) {
+            return erro(e);
+        }
+    }
+
+    @POST
+    @Path("/{idcirurgia}/avaliacao-pre/reabrir")
+    public Response reabrirAvaliacaoPre(@PathParam("idcirurgia") int idcirurgia, Map<String, Object> dados) {
+        AuthenticatedUser u = user(ANESTESIA);
+        try {
+            return Response.ok(anestesiaService.reabrirAvaliacao(idcirurgia, dados == null ? null : String.valueOf(dados.getOrDefault("motivo", "")), u)).build();
+        } catch (IllegalArgumentException e) {
+            return erro(e);
+        }
+    }
+
+    @POST
+    @Path("/{idcirurgia}/consentimento")
+    public Response registrarConsentimento(@PathParam("idcirurgia") int idcirurgia, Map<String, Object> dados) {
+        AuthenticatedUser u = user(CONSENTIR);
+        try {
+            return Response.ok(anestesiaService.registrarConsentimento(idcirurgia, dados, u)).build();
+        } catch (IllegalArgumentException e) {
+            return erro(e);
+        }
+    }
+
+    @POST
+    @Path("/{idcirurgia}/consentimento/{id}/cancelar")
+    public Response cancelarConsentimento(@PathParam("idcirurgia") int idcirurgia, @PathParam("id") long id, Map<String, Object> dados) {
+        AuthenticatedUser u = user(CONSENTIR);
+        try {
+            return Response.ok(anestesiaService.cancelarConsentimento(idcirurgia, id, dados == null ? null : String.valueOf(dados.getOrDefault("motivo", "")), u)).build();
+        } catch (IllegalArgumentException e) {
+            return erro(e);
+        }
+    }
+
+    @POST
+    @Path("/{idcirurgia}/monitorizacao")
+    public Response registrarMonitorizacao(@PathParam("idcirurgia") int idcirurgia, CirurgiaMonitorizacao dados) {
+        AuthenticatedUser u = user(ANESTESIA);
+        try {
+            return Response.ok(anestesiaService.registrar(idcirurgia, dados, u)).build();
+        } catch (IllegalArgumentException e) {
+            return erro(e);
+        }
+    }
+
+    @POST
+    @Path("/{idcirurgia}/monitorizacao/{id}/cancelar")
+    public Response cancelarMonitorizacao(@PathParam("idcirurgia") int idcirurgia, @PathParam("id") long id, Map<String, Object> dados) {
+        AuthenticatedUser u = user(ANESTESIA);
+        try {
+            return Response.ok(anestesiaService.cancelarRegistro(idcirurgia, id, dados == null ? null : String.valueOf(dados.getOrDefault("motivo", "")), u)).build();
         } catch (IllegalArgumentException e) {
             return erro(e);
         }

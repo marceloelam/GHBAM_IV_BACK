@@ -33,6 +33,8 @@ public class CirurgiaAgendamentoDto implements Serializable {
 	private String reservaSangue;
 	private String observacao;
 	private Integer idespera;
+	/** Motivo para passar por cima de um aviso de conflito (fica no log e na trilha). */
+	private String justificativa;
 	private List<CirurgiaProcedimentoDto> procedimentos;
 	private List<CirurgiaEquipeDto> equipe;
 }

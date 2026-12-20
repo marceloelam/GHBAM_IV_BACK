@@ -1,6 +1,7 @@
 package br.com.iv.service;
 
 import java.util.List;
+import java.util.Map;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -17,6 +18,15 @@ public class CirurgiaSalaService {
     @Inject
     CirurgiaSalaRepository salaRepository;
 
+    @Inject
+    CirurgiaRastroService rastro;
+
+    private static Map<String, Object> retrato(CirurgiaSala s) {
+        return CirurgiaRegras.campos("nome", s.getNome(), "CNES", s.getCnes(), "especialidades", s.getEspecialidades(),
+                "início", s.getHoraInicioExpediente(), "fim", s.getHoraFimExpediente(), "limpeza (min)", s.getTempoLimpezaMin(),
+                "ativa", s.isAtiva(), "observação", s.getObservacao());
+    }
+
     private String texto(String valor) {
         return valor == null ? "" : valor.trim();
     }
@@ -28,17 +38,17 @@ public class CirurgiaSalaService {
     @Transactional
     public CirurgiaSala criar(CirurgiaSala dados, AuthenticatedUser user) {
         if (dados == null || texto(dados.getNome()).isBlank()) {
-            throw new IllegalArgumentException("Nome da sala e obrigatorio.");
+            throw new IllegalArgumentException("Nome da sala é obrigatório.");
         }
         String unidade = texto(dados.getUnidade());
         if (unidade.isBlank() && user != null) {
             unidade = texto(user.unidade());
         }
         if (unidade.isBlank() || "TODAS".equalsIgnoreCase(unidade)) {
-            throw new IllegalArgumentException("Unidade e obrigatoria para cadastrar sala cirurgica.");
+            throw new IllegalArgumentException("Unidade é obrigatória para cadastrar sala cirúrgica.");
         }
         if (salaRepository.nomeDuplicado(unidade, texto(dados.getNome()), null)) {
-            throw new IllegalArgumentException("Ja existe uma sala com esse nome nesta unidade.");
+            throw new IllegalArgumentException("Já existe uma sala com esse nome nesta unidade.");
         }
         CirurgiaSala s = new CirurgiaSala();
         s.setNome(texto(dados.getNome()));
@@ -52,6 +62,7 @@ public class CirurgiaSalaService {
         s.setObservacao(texto(dados.getObservacao()));
         s.setUsuarioCriador(user == null ? null : user.matricula());
         s.persist();
+        rastro.registrar(s.getUnidade(), "sala " + s.getNome(), "SALA CRIADA", CirurgiaRegras.descrever(retrato(s)), user);
         return s;
     }
 
@@ -59,11 +70,12 @@ public class CirurgiaSalaService {
     public CirurgiaSala atualizar(int idsala, CirurgiaSala dados, AuthenticatedUser user) {
         CirurgiaSala s = salaRepository.findById((long) idsala);
         if (s == null) {
-            throw new IllegalArgumentException("Sala cirurgica nao encontrada.");
+            throw new IllegalArgumentException("Sala cirúrgica não encontrada.");
         }
+        Map<String, Object> antes = retrato(s);
         if (texto(dados.getNome()).length() > 0) {
             if (salaRepository.nomeDuplicado(s.getUnidade(), texto(dados.getNome()), idsala)) {
-                throw new IllegalArgumentException("Ja existe uma sala com esse nome nesta unidade.");
+                throw new IllegalArgumentException("Já existe uma sala com esse nome nesta unidade.");
             }
             s.setNome(texto(dados.getNome()));
         }
@@ -86,14 +98,18 @@ public class CirurgiaSalaService {
             s.setObservacao(texto(dados.getObservacao()));
         }
         s.setAtiva(dados.isAtiva());
+        String mudou = CirurgiaRegras.diferencas(antes, retrato(s));
+        if (!mudou.isEmpty()) {
+            rastro.registrar(s.getUnidade(), "sala " + s.getNome(), "SALA ALTERADA", mudou, user);
+        }
         return s;
     }
 
     @Transactional
-    public void inativar(int idsala) {
+    public void inativar(int idsala, AuthenticatedUser user) {
         CirurgiaSala s = salaRepository.findById((long) idsala);
         if (s == null) {
-            throw new IllegalArgumentException("Sala cirurgica nao encontrada.");
+            throw new IllegalArgumentException("Sala cirúrgica não encontrada.");
         }
         long agendadas = CirurgiaAgendamento.count(
                 "idsala = ?1 and status in ('AGENDADA', 'CONFIRMADA', 'PACIENTE_EM_SALA', 'EM_ANDAMENTO')", idsala);
@@ -101,5 +117,6 @@ public class CirurgiaSalaService {
             throw new IllegalArgumentException("Sala possui " + agendadas + " cirurgia(s) em aberto. Remaneje antes de inativar.");
         }
         s.setAtiva(false);
+        rastro.registrar(s.getUnidade(), "sala " + s.getNome(), "SALA INATIVADA", null, user);
     }
 }

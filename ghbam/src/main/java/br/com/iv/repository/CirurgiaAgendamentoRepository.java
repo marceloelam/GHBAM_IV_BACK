@@ -55,21 +55,12 @@ public class CirurgiaAgendamentoRepository implements PanacheRepository<Cirurgia
                 .page(pagina, tamanho).list();
     }
 
-    public List<CirurgiaAgendamento> conflitosDeSala(int idsala, LocalDateTime inicio, LocalDateTime fim,
-            Integer idcirurgiaIgnorar) {
-        List<CirurgiaAgendamento> candidatas = list("idsala = ?1 and status not in ('SUSPENSA', 'CANCELADA')", idsala);
-        List<CirurgiaAgendamento> conflitos = new ArrayList<>();
-        for (CirurgiaAgendamento c : candidatas) {
-            if (idcirurgiaIgnorar != null && idcirurgiaIgnorar.equals(c.getIdcirurgia())) {
-                continue;
-            }
-            LocalDateTime cIni = c.getDataPrevista();
-            LocalDateTime cFim = cIni.plusMinutes(c.getDuracaoPrevistaMin());
-            if (cIni.isBefore(fim) && cFim.isAfter(inicio)) {
-                conflitos.add(c);
-            }
-        }
-        return conflitos;
+    /** Cirurgias ativas que podem cruzar a janela: nenhuma dura mais que 24 h, então a véspera basta. */
+    public List<CirurgiaAgendamento> ativasNaJanela(LocalDateTime inicio, LocalDateTime fim, Integer idcirurgiaIgnorar) {
+        return list("dataPrevista > ?1 and dataPrevista < ?2 and idcirurgia <> ?3"
+                + " and status not in ('SUSPENSA', 'CANCELADA', 'ENCERRADA')",
+                Sort.by("dataPrevista").ascending(), inicio.minusDays(1), fim,
+                idcirurgiaIgnorar == null ? -1 : idcirurgiaIgnorar);
     }
 
     public List<CirurgiaAgendamento> porPaciente(int idpaciente) {

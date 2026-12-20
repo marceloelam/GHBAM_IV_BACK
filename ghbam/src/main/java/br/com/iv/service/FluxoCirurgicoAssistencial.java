@@ -62,19 +62,33 @@ public class FluxoCirurgicoAssistencial {
         }
     }
 
-    public void garantirLiberacoesParaInicio(CirurgiaAgendamento cirurgia) {
+    /** O que falta liberar para iniciar, ou "" quando está tudo liberado. */
+    public String liberacoesPendentes(CirurgiaAgendamento cirurgia) {
         Map<String, EvidenciaAssistencial> porModulo = demandasDaCirurgia(cirurgia);
-        EvidenciaAssistencial cme = porModulo.get("CME");
-        EvidenciaAssistencial hemoterapia = porModulo.get("HEMOTERAPIA");
-        if (!podeIniciar(status(cme), status(hemoterapia), cirurgia.isNecessitaHemocomponente())) {
-            StringBuilder pendencias = new StringBuilder();
-            if (!CONCLUIDO.equals(status(cme))) pendencias.append("CME/esterilizacao");
-            if (cirurgia.isNecessitaHemocomponente() && !CONCLUIDO.equals(status(hemoterapia))) {
-                if (!pendencias.isEmpty()) pendencias.append(" e ");
-                pendencias.append("hemoterapia");
-            }
-            throw new IllegalArgumentException("A cirurgia nao pode iniciar sem liberacao de " + pendencias + ".");
+        String cme = status(porModulo.get("CME"));
+        String hemoterapia = status(porModulo.get("HEMOTERAPIA"));
+        if (podeIniciar(cme, hemoterapia, cirurgia.isNecessitaHemocomponente())) {
+            return "";
         }
+        StringBuilder pendencias = new StringBuilder();
+        if (!CONCLUIDO.equals(cme)) pendencias.append("material esterilizado (CME)");
+        if (cirurgia.isNecessitaHemocomponente() && !CONCLUIDO.equals(hemoterapia)) {
+            if (!pendencias.isEmpty()) pendencias.append(" e ");
+            pendencias.append("reserva de sangue (hemoterapia)");
+        }
+        return pendencias.toString();
+    }
+
+    public void concluirDemanda(CirurgiaAgendamento cirurgia, String modulo, String detalhe, AuthenticatedUser user) {
+        EvidenciaAssistencial evidencia = evidencias.buscarPorOrigemEModulo(ORIGEM_CENTRO_CIRURGICO,
+                String.valueOf(cirurgia.getIdcirurgia()), modulo);
+        if (evidencia == null) {
+            throw new IllegalArgumentException("Esta cirurgia não tem demanda de " + modulo + " aberta.");
+        }
+        evidencia.status = CONCLUIDO;
+        evidencia.descricao = texto(evidencia.descricao) + " Liberada: " + texto(detalhe) + ".";
+        evidencia.dataAtualizacao = LocalDateTime.now();
+        evidencia.usuarioAtualizacao = user == null ? null : user.matricula();
     }
 
     public List<EvidenciaAssistencial> listarDemandas(CirurgiaAgendamento cirurgia) {
@@ -112,7 +126,7 @@ public class FluxoCirurgicoAssistencial {
         String descricao = demanda.modulo().equals("CME")
                 ? "Demanda cirurgica para preparo e liberacao de material esterilizado."
                 : "Solicitacao cirurgica de avaliacao e reserva de hemocomponente: " + texto(cirurgia.getReservaSangue());
-        boolean mudou = evidencia != null && (!texto(evidencia.referencia).equals(referencia) || !texto(evidencia.descricao).equals(descricao));
+        boolean mudou = evidencia != null && (!texto(evidencia.referencia).equals(referencia) || !texto(evidencia.descricao).startsWith(descricao.trim()));
         if (evidencia == null) {
             evidencia = new EvidenciaAssistencial();
             evidencia.modulo = demanda.modulo();
@@ -122,7 +136,7 @@ public class FluxoCirurgicoAssistencial {
             evidencia.usuarioRegistro = user == null ? null : user.matricula();
             evidencias.persist(evidencia);
             registrarLog("DEMANDA " + demanda.modulo() + " CRIADA - cirurgia " + cirurgia.getNumero(), cirurgia, user);
-        } else if (mudou && CONCLUIDO.equals(evidencia.status)) {
+        } else if (CANCELADO.equals(evidencia.status) || (mudou && CONCLUIDO.equals(evidencia.status))) {
             evidencia.status = ABERTO;
             registrarLog("DEMANDA " + demanda.modulo() + " REABERTA - cirurgia " + cirurgia.getNumero(), cirurgia, user);
         }
@@ -134,7 +148,7 @@ public class FluxoCirurgicoAssistencial {
         evidencia.origemId = String.valueOf(cirurgia.getIdcirurgia());
         evidencia.origemDescricao = "Cirurgia " + cirurgia.getNumero();
         evidencia.responsavel = demanda.modulo().equals("CME") ? "CME" : "Hemoterapia";
-        evidencia.descricao = descricao;
+        if (!CONCLUIDO.equals(evidencia.status)) evidencia.descricao = descricao;
         evidencia.dataAtualizacao = LocalDateTime.now();
         evidencia.usuarioAtualizacao = user == null ? null : user.matricula();
     }

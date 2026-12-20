@@ -22,7 +22,10 @@ import jakarta.ws.rs.core.Response;
 import br.com.iv.dto.CirurgiaAgendamentoDto;
 import br.com.iv.dto.CirurgiaSuspensaoDto;
 import br.com.iv.security.AuthenticatedUser;
+import br.com.iv.entity.CirurgiaCartaoPreferencia;
 import br.com.iv.service.CentroCirurgicoService;
+import br.com.iv.service.CirurgiaPainelService;
+import br.com.iv.service.PendenciaJustificavelException;
 
 @Path("centro-cirurgico")
 @Consumes(MediaType.APPLICATION_JSON)
@@ -42,6 +45,9 @@ public class CentroCirurgicoController {
     @Inject
     CentroCirurgicoService centroCirurgicoService;
 
+    @Inject
+    CirurgiaPainelService painelService;
+
     private AuthenticatedUser user(List<String> permissoes) {
         Object u = context.getProperty("ghbam.user");
         if (!(u instanceof AuthenticatedUser a) || !a.hasAnyPermission(permissoes)) {
@@ -59,7 +65,8 @@ public class CentroCirurgicoController {
     }
 
     private Response erro(IllegalArgumentException e) {
-        return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("erro", e.getMessage())).build();
+        return Response.status(Response.Status.BAD_REQUEST)
+                .entity(Map.of("erro", e.getMessage(), "podeJustificar", e instanceof PendenciaJustificavelException)).build();
     }
 
     @GET
@@ -110,6 +117,66 @@ public class CentroCirurgicoController {
         AuthenticatedUser u = user(LEITURA);
         try {
             return Response.ok(centroCirurgicoService.indicadores(unidadeDoUsuario(u, unidade), inicio, fim)).build();
+        } catch (IllegalArgumentException e) {
+            return erro(e);
+        }
+    }
+
+    /** Salas e recuperação ao vivo. */
+    @GET
+    @Path("/painel")
+    public Response painel(@QueryParam("unidade") String unidade) {
+        AuthenticatedUser u = user(LEITURA);
+        return Response.ok(painelService.painel(unidadeDoUsuario(u, unidade))).build();
+    }
+
+    @GET
+    @Path("/sugestao-duracao")
+    public Response sugestaoDuracao(@QueryParam("unidade") String unidade, @QueryParam("codigo") String codigo,
+            @QueryParam("cirurgiao") String cirurgiao) {
+        AuthenticatedUser u = user(LEITURA);
+        return Response.ok(painelService.sugestaoDuracao(unidadeDoUsuario(u, unidade), codigo, cirurgiao)).build();
+    }
+
+    @GET
+    @Path("/cartoes")
+    public Response cartoes(@QueryParam("unidade") String unidade, @QueryParam("codigo") String codigo,
+            @QueryParam("cirurgiao") String cirurgiao) {
+        AuthenticatedUser u = user(LEITURA);
+        return Response.ok(painelService.cartoes(unidadeDoUsuario(u, unidade), codigo, cirurgiao)).build();
+    }
+
+    @POST
+    @Path("/cartoes")
+    public Response criarCartao(@QueryParam("unidade") String unidade, CirurgiaCartaoPreferencia dados) {
+        AuthenticatedUser u = user(AGENDAR);
+        try {
+            return Response.status(Response.Status.CREATED)
+                    .entity(painelService.salvarCartao(null, dados, unidadeDoUsuario(u, unidade), u)).build();
+        } catch (IllegalArgumentException e) {
+            return erro(e);
+        }
+    }
+
+    @PUT
+    @Path("/cartoes/{idcartao}")
+    public Response alterarCartao(@PathParam("idcartao") long idcartao, @QueryParam("unidade") String unidade,
+            CirurgiaCartaoPreferencia dados) {
+        AuthenticatedUser u = user(AGENDAR);
+        try {
+            return Response.ok(painelService.salvarCartao(idcartao, dados, unidadeDoUsuario(u, unidade), u)).build();
+        } catch (IllegalArgumentException e) {
+            return erro(e);
+        }
+    }
+
+    @DELETE
+    @Path("/cartoes/{idcartao}")
+    public Response excluirCartao(@PathParam("idcartao") long idcartao, @QueryParam("unidade") String unidade) {
+        AuthenticatedUser u = user(AGENDAR);
+        try {
+            painelService.inativarCartao(idcartao, unidadeDoUsuario(u, unidade), u);
+            return Response.noContent().build();
         } catch (IllegalArgumentException e) {
             return erro(e);
         }

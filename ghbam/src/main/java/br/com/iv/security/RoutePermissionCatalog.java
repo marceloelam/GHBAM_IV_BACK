@@ -148,7 +148,7 @@ public class RoutePermissionCatalog {
             entry("centro-cirurgico/salas", "pcirurgiasalas", "pcentrocirurgico", "kmedico", "kenfermagem", "kadm"),
             entry("centro-cirurgico/lista-espera", "pcirurgialistaespera", "pcirurgiaagendar", "pcentrocirurgico",
                     "kmedico", "kenfermagem", "kadm"),
-            entry("centro-cirurgico/execucao", "pcirurgiaexecutar", "pcirurgiaopme", "pcentrocirurgico", "kmedico",
+            entry("centro-cirurgico/execucao", "pcirurgiaexecutar", "pcirurgiaopme", "pcirurgiaanestesia", "pcentrocirurgico", "kmedico",
                     "kenfermagem", "kadm"),
             entry("centro-cirurgico/documentacao", "pcirurgiadescrever", "pcirurgiaanestesia", "pcentrocirurgico",
                     "kmedico", "kenfermagem", "kadm"),

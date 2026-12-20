@@ -109,6 +109,9 @@ public class HistoricoPacienteController {
     }
 
     @Inject
+    br.com.iv.service.CirurgiaHistoricoService cirurgiaHistorico;
+
+    @Inject
     br.com.iv.plataforma.municipio.MunicipioRoteamento municipios;
 
     @Inject
@@ -271,6 +274,8 @@ public class HistoricoPacienteController {
         // cirurgia cancelada com motivo registrado, e o historico completo nao
         // mostrava nada disso.
         eventos.addAll(listarCirurgias(idpaciente));
+        eventos.addAll(cirurgiaHistorico.eventos(idpaciente,
+                bams.stream().map(b -> ((Number) b.get("idbam")).intValue()).toList()));
         eventos.addAll(listarListaEsperaCirurgica(idpaciente));
         eventos.addAll(listarDemandasAssistenciaisCirurgicas(idpaciente));
         eventos.addAll(listarPlanoCuidadosGhbam(idpaciente));
