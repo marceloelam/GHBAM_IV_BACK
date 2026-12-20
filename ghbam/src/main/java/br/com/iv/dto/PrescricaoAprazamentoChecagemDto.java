@@ -24,4 +24,6 @@ public class PrescricaoAprazamentoChecagemDto implements Serializable {
     private String checadoPor;
     private String checadoPorMatricula;
     private String observacaoChecagem;
+    /** Volume infundido (ml) que deve entrar no balanço hídrico; vazio = não lançar. */
+    private Double volumeMl;
 }

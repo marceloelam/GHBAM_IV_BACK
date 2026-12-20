@@ -40,7 +40,7 @@ public class BalancoHidricoEntrada extends PanacheEntityBase implements Serializ
 	// Lifecycle callbacks
 	@PrePersist
 	protected void onCreate() {
-		dataRegistro = converteData();
+		if (dataRegistro == null || dataRegistro.isBlank()) dataRegistro = converteData();
 		dataAtualizacao = converteTime();
 	}
 

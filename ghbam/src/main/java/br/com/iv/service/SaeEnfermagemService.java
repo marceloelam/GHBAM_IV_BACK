@@ -3,18 +3,25 @@ package br.com.iv.service;
 import java.io.Serializable;
 import java.text.Normalizer;
 import java.util.Locale;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import br.com.iv.cdss.entity.RegistroBeiraLeito;
 import br.com.iv.dto.SaeEnfermagemDto;
 import br.com.iv.entity.SaeEnfermagem;
 import br.com.iv.repository.SaeEnfermagemRepository;
@@ -26,6 +33,9 @@ import jakarta.transaction.Transactional;
 @ApplicationScoped
 public class SaeEnfermagemService implements Serializable {
     private static final long serialVersionUID = 1L;
+    private static final List<String> CAMPOS_CHECAGEM = List.of("checado", "checadoPor", "checadoEm", "naoRealizado", "justificativa");
+    private static final Set<String> ESCALAS = Set.of("riscoQueda", "morseEscore", "morseItens",
+            "riscoLesaoPressao", "bradenEscore", "bradenItens");
 
     @Inject
     SaeEnfermagemRepository repository;
@@ -33,13 +43,21 @@ public class SaeEnfermagemService implements Serializable {
     @Inject
     ObjectMapper mapper;
 
+    @Inject
+    AssinaturaClinicaService assinaturas;
+
+    @Inject
+    EnfermagemLogService logEnfermagem;
+
     public SaeEnfermagemDto buscar(Integer idbam, Integer idpaciente, LocalDate data, String tipoSae) {
         return toDto(repository.buscarRegistro(idbam, idpaciente, data, tipoSae(tipoSae)));
     }
 
     public List<SaeEnfermagemDto> listarHistorico(Integer idbam, Integer idpaciente) {
+        Map<Integer, List<RegistroBeiraLeito>> execucoes = new HashMap<>();
         return repository.listarHistorico(idbam, idpaciente).stream()
-                .map(this::toDto)
+                .map(item -> toDto(item, execucoes.computeIfAbsent(item.getIdbam() == null ? 0 : item.getIdbam(),
+                        repository::listarExecucoes)))
                 .toList();
     }
 
@@ -91,14 +109,40 @@ public class SaeEnfermagemService implements Serializable {
                 if (vigente != null && !item.getUuid().equals(vigente.getUuid())) {
                     throw new IllegalStateException("Esta versao da SAE foi retificada. Abra a versao mais recente para checar a prescricao.");
                 }
-                item.setPrescricoesJson(toJson(dto.getPrescricoes(), "[]"));
+                JsonNode antesDaChecagem = fromJson(item.getPrescricoesJson(), "[]");
+                JsonNode checadas = carimbarChecagens(antesDaChecagem, dto.getPrescricoes(), usuario);
+                item.setPrescricoesJson(toJson(checadas, "[]"));
                 item.setAtualizadoPor(safe(usuario.nome()));
                 item.setAtualizadoPorMatricula(safe(usuario.matricula()));
                 item.persist();
                 repository.flush();
+                registrarLog(item, usuario, SaeAlteracoes.prescricoes(antesDaChecagem, checadas));
                 return new ResultadoSalvar(toDto(item), false);
             }
             exigirChecagensPreservadas(item, dto);
+            exigirEvolucoesPreservadas(item, dto);
+            exigirConteudoNaoAssinado(item, dto);
+        }
+
+        JsonNode prescricoesAntes = fromJson(item.getPrescricoesJson(), "[]");
+        JsonNode prescricoes = carimbarChecagens(prescricoesAntes, dto.getPrescricoes(), usuario);
+        JsonNode evolucoesAntes = fromJson(item.getEvolucoesJson(), "[]");
+        JsonNode evolucoes = carimbarEvolucoes(evolucoesAntes, dto.getEvolucoes(), usuario);
+        boolean concluindo = "CONCLUIDA".equals(status(dto.getStatus()));
+        if (concluindo) {
+            exigirProntaParaConcluir(item, dto, criado);
+        }
+        List<String> alteracoes = new ArrayList<>();
+        if (criado) {
+            alteracoes.add("iniciou a SAE");
+        }
+        alteracoes.addAll(SaeAlteracoes.historico(fromJson(item.getHistoricoJson(), "{}"), ouVazio(dto.getHistorico(), "{}")));
+        alteracoes.addAll(SaeAlteracoes.diagnosticos(fromJson(item.getDiagnosticosJson(), "[]"), ouVazio(dto.getDiagnosticos(), "[]")));
+        alteracoes.addAll(SaeAlteracoes.cuidados(fromJson(item.getCuidadosJson(), "[]"), ouVazio(dto.getCuidados(), "[]")));
+        alteracoes.addAll(SaeAlteracoes.prescricoes(prescricoesAntes, prescricoes));
+        alteracoes.addAll(SaeAlteracoes.evolucoes(evolucoesAntes, evolucoes));
+        if (concluindo) {
+            alteracoes.add("concluiu e assinou a SAE");
         }
 
         item.setStatus(status(dto.getStatus()));
@@ -116,8 +160,8 @@ public class SaeEnfermagemService implements Serializable {
         item.setHistoricoJson(toJson(dto.getHistorico(), "{}"));
         item.setDiagnosticosJson(toJson(dto.getDiagnosticos(), "[]"));
         item.setCuidadosJson(toJson(dto.getCuidados(), "[]"));
-        item.setPrescricoesJson(toJson(dto.getPrescricoes(), "[]"));
-        item.setEvolucoesJson(toJson(dto.getEvolucoes(), "[]"));
+        item.setPrescricoesJson(toJson(prescricoes, "[]"));
+        item.setEvolucoesJson(toJson(evolucoes, "[]"));
         if (criado) {
             item.setCriadoPor(safe(usuario.nome()));
             item.setCriadoPorMatricula(safe(usuario.matricula()));
@@ -127,11 +171,188 @@ public class SaeEnfermagemService implements Serializable {
         item.persist();
         // Garante que atualizadoEm (PreUpdate) volte ja atualizado para a trava de edicao concorrente.
         repository.flush();
+        registrarLog(item, usuario, alteracoes);
 
         return new ResultadoSalvar(toDto(item), criado);
     }
 
     public record ResultadoSalvar(SaeEnfermagemDto sae, boolean criado) { }
+
+    /** Uma linha no log por alteracao: quem, para qual paciente e o que mudou. */
+    private void registrarLog(SaeEnfermagem item, AuthenticatedUser usuario, List<String> alteracoes) {
+        String referencia = " (SAE " + item.getTipoSae() + " de " + item.getData().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                + ", versão " + (item.getVersao() == null ? 1 : item.getVersao()) + ")";
+        for (String alteracao : alteracoes) {
+            logEnfermagem.registrar(usuario, "SAE Enfermagem", item.getIdbam(), item.getNomepaciente(), alteracao + referencia);
+        }
+    }
+
+    private JsonNode ouVazio(JsonNode node, String padrao) {
+        return node == null || node.isNull() ? fromJson(padrao, padrao) : node;
+    }
+
+    // Autor e hora da checagem saem da sessao e do relogio do servidor, nunca do que a tela enviou.
+    private JsonNode carimbarChecagens(JsonNode antigos, JsonNode novos, AuthenticatedUser usuario) {
+        Map<String, JsonNode> porUuid = porUuid(antigos);
+        ArrayNode resultado = mapper.createArrayNode();
+        for (JsonNode novo : ouVazio(novos, "[]")) {
+            JsonNode antigo = porUuid.get(novo.path("uuid").asText(""));
+            boolean checagemNova = novo.path("checado").asBoolean(false)
+                    && (antigo == null || !antigo.path("checado").asBoolean(false));
+            if (checagemNova) {
+                ObjectNode carimbado = novo.deepCopy();
+                carimbado.put("checadoPor", assinaturaProfissional(usuario));
+                carimbado.put("checadoEm", agoraIso());
+                resultado.add(carimbado);
+            } else {
+                resultado.add(novo);
+            }
+        }
+        return resultado;
+    }
+
+    private JsonNode carimbarEvolucoes(JsonNode antigas, JsonNode novas, AuthenticatedUser usuario) {
+        Map<String, JsonNode> porUuid = porUuid(antigas);
+        ArrayNode resultado = mapper.createArrayNode();
+        for (JsonNode nova : ouVazio(novas, "[]")) {
+            if (nova.isObject() && !porUuid.containsKey(nova.path("uuid").asText(""))) {
+                ObjectNode carimbada = nova.deepCopy();
+                carimbada.put("criadoEm", agoraIso());
+                carimbada.putObject("profissional")
+                        .put("nome", safe(usuario.nome()))
+                        .put("matricula", safe(usuario.matricula()))
+                        .put("coren", safe(usuario.corem()))
+                        .put("categoria", categoria(usuario));
+                resultado.add(carimbada);
+            } else {
+                resultado.add(nova);
+            }
+        }
+        return resultado;
+    }
+
+    private static String agoraIso() {
+        return Instant.now().truncatedTo(ChronoUnit.MILLIS).toString();
+    }
+
+    // Nome + categoria + COREN, como a tela ja exibia; sem COREN no cadastro, usa a matricula.
+    private String assinaturaProfissional(AuthenticatedUser usuario) {
+        String coren = safe(usuario.corem());
+        return safe(usuario.nome()) + " - " + categoria(usuario)
+                + (coren.isEmpty() ? " - Mat. " + safe(usuario.matricula()) : " - COREN: " + coren);
+    }
+
+    private String categoria(AuthenticatedUser usuario) {
+        if (ehEnfermeiro(usuario)) {
+            return "ENF";
+        }
+        return cargoNormalizado(usuario).contains("AUXILIAR") ? "AE" : "TE";
+    }
+
+    private void exigirEvolucoesPreservadas(SaeEnfermagem item, SaeEnfermagemDto dto) {
+        Map<String, JsonNode> novas = porUuid(dto.getEvolucoes());
+        for (JsonNode antiga : fromJson(item.getEvolucoesJson(), "[]")) {
+            if (!antiga.equals(novas.get(antiga.path("uuid").asText("")))) {
+                throw new IllegalStateException("Evolução já registrada não pode ser alterada nem excluída. Registre uma nova evolução.");
+            }
+        }
+    }
+
+    // Assinada e ainda nao concluida (queda de rede entre as duas chamadas): o conteudo tem que ser o assinado.
+    private void exigirConteudoNaoAssinado(SaeEnfermagem item, SaeEnfermagemDto dto) {
+        if (assinaturas.assinaturaAtivaPorDocumento(AssinaturaClinicaService.SAE_ENFERMAGEM, item.getId()) == null) {
+            return;
+        }
+        if (!mesmoJson(item.getHistoricoJson(), dto.getHistorico(), "{}")
+                || !mesmoJson(item.getDiagnosticosJson(), dto.getDiagnosticos(), "[]")
+                || !mesmoJson(item.getCuidadosJson(), dto.getCuidados(), "[]")
+                || !mesmoJson(item.getEvolucoesJson(), dto.getEvolucoes(), "[]")
+                || !semChecagem(fromJson(item.getPrescricoesJson(), "[]")).equals(semChecagem(dto.getPrescricoes()))) {
+            throw new IllegalStateException("Esta SAE já foi assinada. Selecione o paciente novamente, conclua a SAE e, para corrigir, crie uma retificação.");
+        }
+    }
+
+    private List<JsonNode> semChecagem(JsonNode prescricoes) {
+        List<JsonNode> itens = new ArrayList<>();
+        for (JsonNode item : ouVazio(prescricoes, "[]")) {
+            JsonNode copia = item.deepCopy();
+            if (copia instanceof ObjectNode objeto) {
+                objeto.remove(CAMPOS_CHECAGEM);
+            }
+            itens.add(copia);
+        }
+        return itens;
+    }
+
+    // Mesmas exigencias da tela (Res. COFEN 736/2024, art. 4o), agora tambem no servidor.
+    private void exigirProntaParaConcluir(SaeEnfermagem item, SaeEnfermagemDto dto, boolean criado) {
+        List<String> faltas = new ArrayList<>();
+        JsonNode historico = ouVazio(dto.getHistorico(), "{}");
+        if (!avaliacaoPreenchida(historico)) {
+            faltas.add("avaliação");
+        }
+        String tipo = criado ? tipoSae(dto.getTipoSae()) : item.getTipoSae();
+        if ("PEDIATRICA".equals(tipo) && (algumVazio(historico, "responsavelPediatrico", "escalaDorPediatrica", "medidasQuedaPediatrica")
+                || historico.path("humptyDumptyItens").size() < 7)) {
+            faltas.add("avaliação pediátrica");
+        }
+        if ("CTI".equals(tipo) && algumVazio(historico, "glasgow", "rass", "camIcu", "dorSedacaoCti", "suporteCti", "bundlesCti")) {
+            faltas.add("avaliação da CTI");
+        }
+        JsonNode diagnosticos = ouVazio(dto.getDiagnosticos(), "[]");
+        if (diagnosticos.isEmpty()) {
+            faltas.add("diagnóstico");
+        }
+        for (JsonNode diagnostico : diagnosticos) {
+            if (algumVazio(diagnostico, "prioridade", "resultadoEsperado")) {
+                faltas.add("prioridade e resultado esperado de cada diagnóstico");
+                break;
+            }
+        }
+        if (ouVazio(dto.getCuidados(), "[]").isEmpty()) {
+            faltas.add("plano de cuidados");
+        }
+        if (ouVazio(dto.getPrescricoes(), "[]").isEmpty()) {
+            faltas.add("prescrição");
+        }
+        if (ouVazio(dto.getEvolucoes(), "[]").isEmpty()) {
+            faltas.add("evolução");
+        }
+        if (!faltas.isEmpty()) {
+            throw new IllegalArgumentException("Para concluir a SAE falta registrar: " + String.join(", ", faltas) + ".");
+        }
+        if (criado || assinaturas.assinaturaAtivaPorDocumento(AssinaturaClinicaService.SAE_ENFERMAGEM, item.getId()) == null) {
+            throw new IllegalStateException("A SAE precisa ser assinada pelo enfermeiro antes de ser concluída.");
+        }
+    }
+
+    private boolean avaliacaoPreenchida(JsonNode historico) {
+        Iterator<String> campos = historico.fieldNames();
+        while (campos.hasNext()) {
+            String campo = campos.next();
+            JsonNode valor = historico.path(campo);
+            if (valor.isValueNode() && !ESCALAS.contains(campo) && !SaeAlteracoes.valor(valor).isEmpty()) {
+                return true;
+            }
+        }
+        for (String escala : List.of("morseItens", "bradenItens")) {
+            for (JsonNode marcado : historico.path(escala)) {
+                if (!SaeAlteracoes.valor(marcado).isEmpty()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean algumVazio(JsonNode node, String... campos) {
+        for (String campo : campos) {
+            if (SaeAlteracoes.valor(node.path(campo)).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     // Trava otimista: quem abriu a SAE antes de outro profissional salvar nao sobrescreve o trabalho dele.
     private void exigirVersaoAtual(SaeEnfermagem item, SaeEnfermagemDto dto) {
@@ -155,7 +376,7 @@ public class SaeEnfermagemService implements Serializable {
             }
             JsonNode novo = novos.get(antigo.path("uuid").asText(""));
             if (novo == null) {
-                continue; // exclusao de item checado e permitida e auditada no frontend
+                continue; // exclusao de item checado e permitida e vai para o log com autor e hora da checagem
             }
             if (!novo.path("checado").asBoolean(false)
                     || !antigo.path("checadoPor").equals(novo.path("checadoPor"))
@@ -197,7 +418,7 @@ public class SaeEnfermagemService implements Serializable {
             }
             ObjectNode semChecagemAntigo = antigo.deepCopy();
             ObjectNode semChecagemNovo = novo.deepCopy();
-            for (String campo : List.of("checado", "checadoPor", "checadoEm", "naoRealizado", "justificativa")) {
+            for (String campo : CAMPOS_CHECAGEM) {
                 semChecagemAntigo.remove(campo);
                 semChecagemNovo.remove(campo);
             }
@@ -221,7 +442,9 @@ public class SaeEnfermagemService implements Serializable {
 
     private boolean ehTecnicoEnfermagem(AuthenticatedUser usuario) {
         String cargo = cargoNormalizado(usuario);
-        return "TEC".equals(cargo) || cargo.contains("TECNICO");
+        // Auxiliar tambem implementa e checa os cuidados prescritos (Res. COFEN 736/2024, art. 7o).
+        return "TEC".equals(cargo) || cargo.contains("TECNICO")
+                || (cargo.contains("AUXILIAR") && cargo.contains("ENFERMAGEM"));
     }
 
     private boolean mesmoJson(String armazenado, JsonNode recebido, String fallback) {
@@ -251,9 +474,27 @@ public class SaeEnfermagemService implements Serializable {
     }
 
     private SaeEnfermagemDto toDto(SaeEnfermagem item) {
-        if (item == null) {
-            return null;
+        return item == null ? null : toDto(item, repository.listarExecucoes(item.getIdbam()));
+    }
+
+    private JsonNode execucoesDosItens(JsonNode prescricoes, List<RegistroBeiraLeito> registros) {
+        Set<String> itens = porUuid(prescricoes).keySet();
+        ArrayNode lista = mapper.createArrayNode();
+        for (RegistroBeiraLeito r : registros) {
+            if (!itens.contains(r.getGrupo())) {
+                continue;
+            }
+            lista.addObject()
+                    .put("item", r.getGrupo())
+                    .put("etapa", r.getEtapa())
+                    .put("justificativa", fromJson(r.getDados(), "{}").path("justificativa").asText(""))
+                    .put("por", safe(r.getRegistradoPor()) + " - Mat. " + safe(r.getRegistradoPorMatricula()))
+                    .put("em", String.valueOf(r.getRegistradoEm()));
         }
+        return lista;
+    }
+
+    private SaeEnfermagemDto toDto(SaeEnfermagem item, List<RegistroBeiraLeito> registros) {
         SaeEnfermagemDto dto = new SaeEnfermagemDto();
         dto.setId(item.getId());
         dto.setUuid(item.getUuid());
@@ -278,6 +519,7 @@ public class SaeEnfermagemService implements Serializable {
         dto.setCriadoEm(item.getCriadoEm());
         dto.setAtualizadoEm(item.getAtualizadoEm());
         dto.setGravado(true);
+        dto.setExecucoes(execucoesDosItens(dto.getPrescricoes(), registros));
         return dto;
     }
 
@@ -328,6 +570,7 @@ public class SaeEnfermagemService implements Serializable {
         nova.setAtualizadoPor(safe(usuario.nome()));
         nova.setAtualizadoPorMatricula(safe(usuario.matricula()));
         nova.persist();
+        registrarLog(nova, usuario, List.of("abriu retificação da SAE concluída, motivo: \"" + motivoSeguro + "\""));
         return toDto(nova);
     }
 

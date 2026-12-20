@@ -11,11 +11,12 @@ public class BalancoHibricoEntradaDto implements Serializable {
 	  private String uuid;
 	    private String hora;
 	    private String tipo;          // ORAL, PARENTERAL, ENTERAL
-	    private Integer volumeMl;
+	    private Double volumeMl;
 	    private String observacao;
 	    private String bam;
 	    private String subtipo;
 	    private String profissional;
 	    private String turno;
+	    private String data;          // competência da folha (yyyy-MM-dd); vazio = agora
 	   
 }

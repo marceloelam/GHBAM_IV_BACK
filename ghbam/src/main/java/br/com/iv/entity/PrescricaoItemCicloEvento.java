@@ -4,6 +4,7 @@ import java.io.Serializable;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
+import br.com.iv.service.BalancoHidricoMedicacaoService;
 import io.quarkus.hibernate.orm.panache.PanacheEntityBase;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -12,6 +13,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import lombok.Data;
 
 @Data
@@ -68,6 +70,10 @@ public class PrescricaoItemCicloEvento extends PanacheEntityBase implements Seri
 
     @Column(name = "criado_em")
     private LocalDateTime criadoEm;
+
+    /** Resultado do volume no balanço hídrico. Só na resposta da checagem, não é gravado aqui. */
+    @Transient
+    private BalancoHidricoMedicacaoService.Resultado balanco;
 
     @PrePersist
     public void prePersist() {

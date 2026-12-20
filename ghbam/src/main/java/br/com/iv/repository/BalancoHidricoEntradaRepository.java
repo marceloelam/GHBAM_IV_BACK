@@ -14,6 +14,10 @@ public class BalancoHidricoEntradaRepository implements PanacheRepository<Balanc
 		return find("uuid", id).firstResult();
 	}
 
+	public List<BalancoHidricoEntrada> daHora(String bam, String dataRegistro, String hora) {
+		return list("bam = ?1 and dataRegistro = ?2 and hora like ?3 order by hora", bam, dataRegistro, hora + ":%");
+	}
+
 	@Transactional
 	public List<BalancoHidricoEntrada> filtrarPorBamData(String bam, String data) {
 	    //LocalDate date = LocalDate.parse(data); // converte "2025-09-02" para LocalDate

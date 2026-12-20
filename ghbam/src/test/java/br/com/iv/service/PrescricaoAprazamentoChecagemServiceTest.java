@@ -40,6 +40,7 @@ class PrescricaoAprazamentoChecagemServiceTest {
         PrescricaoRepository prescricaoRepository = mock(PrescricaoRepository.class);
         service.repository = repository;
         service.prescricaoRepository = prescricaoRepository;
+        service.balancoMedicacao = mock(BalancoHidricoMedicacaoService.class);
 
         Prescricao prescricao = new Prescricao();
         prescricao.setBam(777);
@@ -110,7 +111,7 @@ class PrescricaoAprazamentoChecagemServiceTest {
         dto.setChecadoPor("TECNICO TESTE");
         dto.setChecadoPorMatricula("12345");
 
-        service.checarHorario(10, 1, dto);
+        service.checarHorario(10, 1, dto, null);
 
         assertTrue(r.isChecado());
         assertEquals("12345", r.getChecadoPorMatricula());
@@ -119,8 +120,8 @@ class PrescricaoAprazamentoChecagemServiceTest {
 
     @Test
     void checarHorarioInvalidoOuInexistenteFalha() {
-        assertThrows(IllegalArgumentException.class, () -> service.checarHorario(10, 9, null));
-        assertThrows(IllegalArgumentException.class, () -> service.checarHorario(10, 1, null));
+        assertThrows(IllegalArgumentException.class, () -> service.checarHorario(10, 9, null, null));
+        assertThrows(IllegalArgumentException.class, () -> service.checarHorario(10, 1, null, null));
     }
 
     @Test
@@ -129,7 +130,7 @@ class PrescricaoAprazamentoChecagemServiceTest {
         r.setChecadoPorMatricula("12345");
         when(repository.buscarHorario(10, 1)).thenReturn(Optional.of(r));
 
-        service.desfazerChecagem(10, 1);
+        service.desfazerChecagem(10, 1, null);
 
         assertFalse(r.isChecado());
         assertNull(r.getChecadoPorMatricula());

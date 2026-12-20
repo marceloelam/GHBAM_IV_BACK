@@ -18,6 +18,32 @@ import br.com.iv.repository.ConfiguracaoUnidadeRepository;
 
 @ApplicationScoped
 public class BiExecutivoService {
+	// Uma linha por BAM: entrada e inicio do atendimento medico. O inicio e a primeira abertura pelo
+	// medico (bam.atendimento_medico_em, V216); sem ela, a reserva e o log de auditoria, igual ao BI da PA.
+	// A tabela atendimento nao serve: a recepcao cria a linha vazia na entrada do paciente.
+	// BAM sem inicio registrado, ou com inicio antes da entrada, fica fora.
+	static final String CTE_PORTA_MEDICO = "WITH entradas AS ("
+			+ "SELECT idbam, atendimento_medico_em, CAST(data AS DATE) + CAST(hora AS TIME) AS entrada FROM bam "
+			+ "WHERE unidade = :unidade AND CAST(data AS DATE) BETWEEN :inicio AND :fim "
+			+ "AND hora ~ '^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)*$'), "
+			+ "aberturas_log AS ("
+			+ "SELECT CAST(substring(evento FROM 'PATCH /bam/(\\d+)/em-atendimento/true') AS INTEGER) AS idbam, "
+			+ "MIN(CAST(data AS DATE) + CAST(TRIM(CAST(hora AS TEXT)) AS TIME)) AS quando FROM logs "
+			+ "WHERE unidade = :unidade AND data BETWEEN :inicio AND CAST(:fim AS DATE) + 1 "
+			+ "AND evento LIKE '%PATCH /bam/%/em-atendimento/true%' "
+			+ "AND TRIM(CAST(hora AS TEXT)) ~ '^([01]\\d|2[0-3]|\\d):[0-5]\\d(:[0-5]\\d)*$' GROUP BY 1), "
+			+ "porta_medico AS ("
+			+ "SELECT e.idbam, e.entrada, COALESCE(e.atendimento_medico_em, l.quando) AS medico "
+			+ "FROM entradas e LEFT JOIN aberturas_log l ON l.idbam = e.idbam "
+			+ "WHERE COALESCE(e.atendimento_medico_em, l.quando) >= e.entrada) ";
+
+	// Pacientes distintos com mais de um BAM no periodo / pacientes distintos atendidos.
+	static final String SQL_TAXA_RETORNO = "SELECT CASE WHEN COUNT(*) = 0 THEN 0 "
+			+ "ELSE ROUND(COUNT(*) FILTER (WHERE passagens > 1) * 100.0 / COUNT(*), 2) END "
+			+ "FROM (SELECT paciente_idpaciente, COUNT(*) AS passagens FROM bam "
+			+ "WHERE unidade = :unidade AND CAST(data AS DATE) BETWEEN :inicio AND :fim "
+			+ "AND paciente_idpaciente IS NOT NULL GROUP BY paciente_idpaciente) pacientes_periodo";
+
 	@Inject
 	EntityManager entityManager;
 	@Inject
@@ -291,15 +317,9 @@ public class BiExecutivoService {
 				"SELECT AVG(CURRENT_DATE - CAST(diainternacao AS DATE)) FROM novointernado WHERE unidade = :unidade AND alta = false AND diainternacao IS NOT NULL",
 				unidade, inicio, fim);
 		BigDecimal portaMedico = scalar(
-				"SELECT AVG(EXTRACT(EPOCH FROM ((CAST(a.data AS DATE) + CAST(a.hora AS TIME)) - (CAST(b.data AS DATE) + CAST(b.hora AS TIME)))) / 60) "
-						+ "FROM atendimento a JOIN bam b ON b.idbam = a.bam WHERE b.unidade = :unidade "
-						+ "AND CAST(b.data AS DATE) BETWEEN :inicio AND :fim AND a.hora IS NOT NULL AND b.hora IS NOT NULL",
+				CTE_PORTA_MEDICO + "SELECT AVG(EXTRACT(EPOCH FROM (medico - entrada)) / 60) FROM porta_medico",
 				unidade, inicio, fim);
-		BigDecimal taxaRetorno = scalar(
-				"SELECT CASE WHEN COUNT(*) = 0 THEN 0 ELSE ROUND((COUNT(*) FILTER (WHERE total_paciente > 1)::numeric / COUNT(*)) * 100, 2) END "
-						+ "FROM (SELECT b.paciente_idpaciente, COUNT(*) OVER (PARTITION BY b.paciente_idpaciente) total_paciente "
-						+ "FROM bam b WHERE b.unidade = :unidade AND CAST(b.data AS DATE) BETWEEN :inicio AND :fim) retornos",
-				unidade, inicio, fim);
+		BigDecimal taxaRetorno = scalar(SQL_TAXA_RETORNO, unidade, inicio, fim);
 		BigDecimal examesPendentes = scalar(
 				"SELECT COUNT(*) FROM bam b JOIN registro r ON b.registro_idregistro = r.idregistro "
 						+ "WHERE b.unidade = :unidade AND CAST(b.data AS DATE) BETWEEN :inicio AND :fim "
@@ -330,7 +350,7 @@ public class BiExecutivoService {
 		painel.getIndicadores().add(indicador("permanencia_media", "Permanencia media", permanencia, "dias",
 				statusMenorMelhor(permanencia, 5, 8), "Pacientes atualmente internados"));
 		painel.getIndicadores().add(indicador("porta_medico", "Tempo porta-medico (BAM-medico)", portaMedico, "min",
-				statusMenorMelhor(portaMedico, 30, 60), "Media entre abertura do BAM e primeiro atendimento medico"));
+				statusMenorMelhor(portaMedico, 30, 60), "Media entre abertura do BAM e inicio do atendimento medico"));
 		painel.getIndicadores().add(indicador("taxa_retorno", "Taxa de retorno", taxaRetorno, "%",
 				statusMenorMelhor(taxaRetorno, 10, 20), "Pacientes com mais de uma passagem no periodo"));
 		painel.getIndicadores().add(indicador("consumo_paciente", "Consumo por paciente", consumoPorPaciente, "itens",
@@ -465,13 +485,12 @@ public class BiExecutivoService {
 				unidade, inicio, fim));
 		lista.addAll(detalhesGenericos(
 				"Tempo porta-medico (BAM-medico)",
-				"SELECT b.idbam, p.nome, COALESCE(r.setor, ''), TO_CHAR(CAST(b.data AS DATE), 'DD/MM/YYYY'), "
-						+ "ROUND(EXTRACT(EPOCH FROM ((CAST(a.data AS DATE) + CAST(a.hora AS TIME)) - (CAST(b.data AS DATE) + CAST(b.hora AS TIME)))) / 60)::TEXT || ' min', "
-						+ "'BAM ' || COALESCE(b.hora, '') || ' / medico ' || COALESCE(a.hora, '') "
-						+ "FROM atendimento a JOIN bam b ON b.idbam = a.bam JOIN pacientes p ON b.paciente_idpaciente = p.idpaciente "
+				CTE_PORTA_MEDICO + "SELECT b.idbam, p.nome, COALESCE(r.setor, ''), TO_CHAR(m.entrada, 'DD/MM/YYYY'), "
+						+ "CAST(ROUND(EXTRACT(EPOCH FROM (m.medico - m.entrada)) / 60) AS TEXT) || ' min', "
+						+ "'BAM ' || TO_CHAR(m.entrada, 'DD/MM HH24:MI') || ' / medico ' || TO_CHAR(m.medico, 'DD/MM HH24:MI') "
+						+ "FROM porta_medico m JOIN bam b ON b.idbam = m.idbam JOIN pacientes p ON b.paciente_idpaciente = p.idpaciente "
 						+ "LEFT JOIN registro r ON b.registro_idregistro = r.idregistro "
-						+ "WHERE b.unidade = :unidade AND CAST(b.data AS DATE) BETWEEN :inicio AND :fim AND a.hora IS NOT NULL AND b.hora IS NOT NULL "
-						+ "ORDER BY CAST(b.data AS DATE) DESC, b.hora DESC LIMIT 200",
+						+ "ORDER BY m.entrada DESC LIMIT 200",
 				unidade, inicio, fim));
 		lista.addAll(detalhesGenericos(
 				"Taxa de retorno",

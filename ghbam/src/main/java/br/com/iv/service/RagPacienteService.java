@@ -274,7 +274,7 @@ public class RagPacienteService {
                 sb.append(ultimaEvoEnf.getRelato().trim()).append("\n\n");
             }
 
-            PrescricaoContinuacao ultimosVitais = prescricaoContinuacaoRepository.filtarUltimaPoBam(idbam);
+            PrescricaoContinuacao ultimosVitais = prescricaoContinuacaoRepository.ultimaComMedida(idbam);
             if (ultimosVitais != null) {
                 sb.append("SINAIS VITAIS (BAM ").append(idbam).append("):\n");
                 sb.append("Data: ").append(formatarData(ultimosVitais.getData())).append(" Hora: ").append(ultimosVitais.getHora()).append("\n");
@@ -289,8 +289,14 @@ public class RagPacienteService {
                 if (ultimosVitais.getSpo() != 0)
                     sb.append("SpO2: ").append((int)ultimosVitais.getSpo()).append("%\n");
                 if (ultimosVitais.getPeso() != 0)
-                    sb.append("Peso: ").append(ultimosVitais.getPeso()).append(" kg\n");
+                    // "peso" dos sinais vitais guarda o HGT; o peso corporal fica em peso2.
+                    sb.append("Glicemia capilar (HGT): ").append(ultimosVitais.getPeso()).append(" mg/dL\n");
                 sb.append("\n");
+            }
+            PrescricaoContinuacao ultimoPeso = prescricaoContinuacaoRepository.ultimaComPeso(idbam);
+            if (ultimoPeso != null) {
+                sb.append("PESO CORPORAL (BAM ").append(idbam).append("): ").append(ultimoPeso.getPeso2()).append(" kg em ")
+                        .append(formatarData(ultimoPeso.getData())).append("\n\n");
             }
 
             List<PedidoResultadoLaboratorio> labResults = pedidoResultadoLaboratorioRepository.filtrarBamPedidoResultadoLaboratorio(idbam);

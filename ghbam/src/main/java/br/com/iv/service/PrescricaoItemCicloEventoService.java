@@ -24,6 +24,9 @@ public class PrescricaoItemCicloEventoService implements Serializable {
     @Inject
     PrescricaoItemEstruturadoRepository itemRepository;
 
+    @Inject
+    BalancoHidricoMedicacaoService balancoMedicacao;
+
     public List<PrescricaoItemCicloEvento> listarPorItem(int iditem) {
         return repository.listarPorItem(iditem);
     }
@@ -66,7 +69,23 @@ public class PrescricaoItemCicloEventoService implements Serializable {
         evento.setResponsavelMatricula(safe(dto.getResponsavelMatricula()));
         evento.setObservacao(safeText(dto.getObservacao()));
         evento.persist();
+        if ("CHECAGEM".equals(evento.getTipoEvento()) && "ADMINISTRADO".equals(evento.getStatusEvento())) {
+            BalancoHidricoMedicacaoService.Resultado balanco = balancoMedicacao.lancar(chaveBalanco(evento), evento.getIdbam(),
+                    dto.getVolumeMl(), evento.getDataHoraRealizada(), descricaoBalanco(item, evento), evento.getResponsavel(), usuario);
+            evento.setObservacao(BalancoHidricoMedicacaoService.anotar(evento.getObservacao(), balanco));
+            evento.setBalanco(balanco);
+        }
         return evento;
+    }
+
+    private String chaveBalanco(PrescricaoItemCicloEvento evento) {
+        return evento.getDataHoraPrevista() == null ? "CICLO_EVENTO:" + evento.getIdevento()
+                : "CICLO_DOSE:" + evento.getIditem() + ":" + evento.getDataHoraPrevista();
+    }
+
+    private String descricaoBalanco(PrescricaoItemEstruturado item, PrescricaoItemCicloEvento evento) {
+        String dose = evento.getDoseAdministrada().isBlank() ? safe(item.getDose()) : evento.getDoseAdministrada();
+        return String.join(" ", safe(item.getMedicamento()), dose, safe(item.getVia())).replaceAll(" +", " ").trim();
     }
 
     private String safeDefault(String value, String fallback) {

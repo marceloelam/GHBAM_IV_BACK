@@ -23,7 +23,7 @@ import br.com.iv.security.AuthenticatedUser;
 /**
  * Leva ao balanço hídrico do paciente o que ele recebeu e perdeu na cirurgia.
  *
- * Usa o serviço do próprio balanço (as regras dele continuam valendo).
+ * Usa o serviço do próprio balanço (dia de competência, folha fechada e auditoria continuam valendo).
  * O uuid fixo por cirurgia e tipo faz a correção atualizar o lançamento em vez de somar outro.
  */
 @ApplicationScoped
@@ -88,6 +88,8 @@ public class CirurgiaBalancoService {
         }
         LocalDateTime fim = t.getFimCirurgia() != null ? t.getFimCirurgia() : LocalDateTime.now();
         String hora = fim.format(DateTimeFormatter.ofPattern("HH:mm"));
+        // O balanço começa às 08:00: o lançamento da madrugada pertence à folha do dia anterior.
+        String folha = (fim.getHour() < BalancoHidricoDia.HORA_INICIO ? fim.toLocalDate().minusDays(1) : fim.toLocalDate()).toString();
         String turno = fim.getHour() >= 7 && fim.getHour() < 13 ? "MANHA" : fim.getHour() >= 13 && fim.getHour() < 19 ? "TARDE" : "NOITE";
         Map<String, Object> antes = new LinkedHashMap<>();
         Map<String, Object> depois = new LinkedHashMap<>();
@@ -100,7 +102,7 @@ public class CirurgiaBalancoService {
                 }
                 antes.put(l.rotulo() + " (mL)", anterior);
                 depois.put(l.rotulo() + " (mL)", volume);
-                gravar(c, l, volume, anterior != null, hora, turno, user);
+                gravar(c, l, volume, anterior != null, hora, folha, turno, user);
             }
         } catch (WebApplicationException e) {
             Object corpo = e.getResponse() == null ? null : e.getResponse().getEntity();
@@ -114,7 +116,7 @@ public class CirurgiaBalancoService {
         return obter(id);
     }
 
-    private void gravar(CirurgiaAgendamento c, Linha l, Double volume, boolean existe, String hora,
+    private void gravar(CirurgiaAgendamento c, Linha l, Double volume, boolean existe, String hora, String folha,
             String turno, AuthenticatedUser user) {
         String observacao = l.rotulo() + " na cirurgia " + c.getNumero();
         String bam = String.valueOf(c.getIdbam());
@@ -124,32 +126,34 @@ public class CirurgiaBalancoService {
             BalancoHibricoEntradaDto d = new BalancoHibricoEntradaDto();
             d.setUuid(uuid);
             d.setHora(hora);
+            d.setData(folha);
             d.setTipo(l.tipo());
-            d.setVolumeMl((int) Math.round(volume));
+            d.setVolumeMl(volume);
             d.setObservacao(observacao);
             d.setBam(bam);
             d.setProfissional(profissional);
             d.setTurno(turno);
             if (existe) {
-                entradas.alterarBalancoHidricoEntrada(uuid, d).setVolumeMl(volume);
+                entradas.alterarBalancoHidricoEntrada(uuid, d, user);
             } else {
-                entradas.salvarBalancoHidricoEntrada(d).setVolumeMl(volume);
+                entradas.salvarBalancoHidricoEntrada(d, user);
             }
             return;
         }
         BalancoHibricoSaidaDto d = new BalancoHibricoSaidaDto();
         d.setUuid(uuid);
         d.setHora(hora);
+        d.setData(folha);
         d.setTipo(l.tipo());
-        d.setVolumeMl((int) Math.round(volume));
+        d.setVolumeMl(volume);
         d.setObservacao(observacao);
         d.setBam(bam);
         d.setProfissional(profissional);
         d.setTurno(turno);
         if (existe) {
-            saidas.alterarBalancoHidricoSaida(uuid, d).setVolumeMl(volume);
+            saidas.alterarBalancoHidricoSaida(uuid, d, user);
         } else {
-            saidas.salvarBalancoHidricoSaida(d).setVolumeMl(volume);
+            saidas.salvarBalancoHidricoSaida(d, user);
         }
     }
 

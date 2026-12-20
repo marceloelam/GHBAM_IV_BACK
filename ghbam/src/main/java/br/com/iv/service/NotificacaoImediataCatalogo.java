@@ -37,7 +37,7 @@ public final class NotificacaoImediataCatalogo {
 			new Agravo("Cólera", List.of("colera"), true, "COLERA"),
 			new Agravo("Difteria", List.of("difteria"), true, "DIFTERIA"),
 			new Agravo("Poliomielite / paralisia flácida aguda", List.of("poliomielite", "paralisia flacida aguda"), true, "PFA_POLIOMIELITE"),
-			new Agravo("Mpox", List.of("mpox", "monkeypox", "variola dos macacos"), true, "ESUS_SINAN"),
+			new Agravo("Mpox", List.of("mpox", "monkeypox", "variola dos macacos"), true, "MPOX_INVESTIGACAO"),
 			new Agravo("Febre maculosa / riquetsioses", List.of("febre maculosa", "riquetsiose", "rickettsiose"), true, "FEBRE_MACULOSA"),
 			new Agravo("Hantavirose", List.of("hantavirose", "hantavirus"), true, "HANTAVIROSE"),
 			new Agravo("Doença de Chagas aguda", List.of("chagas aguda", "doenca de chagas aguda"), true, "CHAGAS_AGUDA"),
@@ -74,6 +74,8 @@ public final class NotificacaoImediataCatalogo {
 			new Agravo("Leishmaniose visceral", List.of("leishmaniose visceral", "calazar"), false, "LV"),
 			new Agravo("Leishmaniose tegumentar", List.of("leishmaniose tegumentar"), false, "LTA"),
 			new Agravo("Hanseníase", List.of("hanseniase"), false, "HANSENIASE"),
+			// Portaria GM/MS 12.508/2026 (vigencia 01/01/2027).
+			new Agravo("Brucelose humana", List.of("brucelose"), false, INDIVIDUAL),
 			new Agravo("Esquistossomose", List.of("esquistossomose"), false, "ESQUISTOSSOMOSE"),
 			// Sifilis com contexto de gestacao/parto vai na ficha propria (vem antes da adquirida: vira a ficha sugerida).
 			new Agravo("Sífilis em gestante", List.of("sifilis gestacional", "sifilis na gestacao", "sifilis em gestante", "sifilis adquirida",

@@ -25,4 +25,6 @@ public class PrescricaoItemCicloEventoDto implements Serializable {
     private String responsavel;
     private String responsavelMatricula;
     private String observacao;
+    /** Volume infundido (ml) que deve entrar no balanço hídrico; vazio = não lançar. */
+    private Double volumeMl;
 }

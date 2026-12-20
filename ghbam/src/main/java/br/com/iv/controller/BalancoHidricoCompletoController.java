@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -20,6 +21,14 @@ import br.com.iv.entity.BalancoHidricoPendencia;
 import br.com.iv.entity.BalancoHidricoPlantao;
 import br.com.iv.entity.BalancoHidricoSaida;
 import br.com.iv.entity.BalancoHidricoTransporteSaldo;
+import br.com.iv.entity.Bam;
+import br.com.iv.entity.PrescricaoContinuacao;
+import br.com.iv.dto.PrescricaoContinuacaoDto;
+import br.com.iv.security.AuthenticatedUser;
+import br.com.iv.security.SecurityPermissionService;
+import br.com.iv.service.BalancoHidricoDia;
+import br.com.iv.service.BalancoHidricoRegraService;
+import br.com.iv.service.PrescricaoContinuacaoService;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 import jakarta.ws.rs.Consumes;
@@ -29,6 +38,8 @@ import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
@@ -39,6 +50,15 @@ public class BalancoHidricoCompletoController {
 
     @Inject
     ObjectMapper mapper;
+
+    @Inject
+    BalancoHidricoRegraService regras;
+
+    @Inject
+    PrescricaoContinuacaoService sinaisVitais;
+
+    @Inject
+    SecurityPermissionService securityPermissionService;
 
     @ConfigProperty(name = "ldap.admin.password")
     Optional<String> senhaAdminConfigurada;
@@ -57,8 +77,14 @@ public class BalancoHidricoCompletoController {
         payload.put("pendencias", pendenciasDto(bam, data));
         payload.put("plantoes", BalancoHidricoPlantao.list("bam = ?1 and data = ?2 order by criadoEm desc", bam, data));
         payload.put("eventos", BalancoHidricoAuditoria.list("bam = ?1 and data = ?2 order by criadoEm desc", bam, data));
-        Map<String, Object> saldoAnterior = saldoAnterior(bam, data);
-        Map<String, Object> saldos = saldosDoPeriodo(bam, data, saldoAnterior);
+        Movimento mov = movimento(bam);
+        Map<String, Object> saldoAnterior = mov.saldoAnterior(data);
+        Map<String, Object> saldos = mov.saldos(data);
+        payload.put("entradas", mov.entradasDe(data));
+        payload.put("saidas", mov.saidasDe(data));
+        payload.put("diureseRecente", mov.diureseDesde(data.minusDays(1), data));
+        payload.put("evolucaoDiaria", mov.evolucao(data));
+        payload.put("pesos", pesosRegistrados(bam));
         payload.put("saldoAnteriorTransportado", saldoAnterior);
         payload.put("saldos", saldos);
         payload.put("saldoAnteriorMl", saldos.get("saldoAnteriorMl"));
@@ -70,26 +96,31 @@ public class BalancoHidricoCompletoController {
     @POST
     @Path("/anotacoes-enfermagem")
     @Transactional
-    public Response criarAnotacao(BalancoHidricoAnotacaoEnfermagem dto) {
+    public Response criarAnotacao(BalancoHidricoAnotacaoEnfermagem dto, @Context ContainerRequestContext request) {
         Response erro = validarBase(dto.bam, dto.data);
         if (erro != null) return erro;
-        if (!isBlank(dto.uuid) && BalancoHidricoAnotacaoEnfermagem.findById(dto.uuid) != null) return atualizarAnotacao(dto);
+        if (!isBlank(dto.uuid) && BalancoHidricoAnotacaoEnfermagem.findById(dto.uuid) != null) return atualizarAnotacao(dto, request);
+        regras.exigirAberto(dto.bam, dto.data);
         dto.persist();
+        auditarAnotacao(request, dto, null, null);
         return Response.status(Response.Status.CREATED).entity(dto).build();
     }
 
     @PUT
     @Path("/anotacoes-enfermagem")
     @Transactional
-    public Response atualizarAnotacao(BalancoHidricoAnotacaoEnfermagem dto) {
+    public Response atualizarAnotacao(BalancoHidricoAnotacaoEnfermagem dto, @Context ContainerRequestContext request) {
         Response erro = validarBase(dto.bam, dto.data);
         if (erro != null) return erro;
         BalancoHidricoAnotacaoEnfermagem entity = !isBlank(dto.uuid) ? BalancoHidricoAnotacaoEnfermagem.findById(dto.uuid) : null;
+        regras.exigirAberto(dto.bam, dto.data);
         if (entity == null) entity = anotacaoDoDia(dto.bam, dto.data);
         if (entity == null) {
             dto.persist();
+            auditarAnotacao(request, dto, null, null);
             return Response.status(Response.Status.CREATED).entity(dto).build();
         }
+        auditarAnotacao(request, dto, entity.diurno, entity.noturno);
         entity.diurno = dto.diurno;
         entity.noturno = dto.noturno;
         entity.responsavelDiurno = dto.responsavelDiurno;
@@ -100,22 +131,71 @@ public class BalancoHidricoCompletoController {
         return Response.ok(entity).build();
     }
 
+    /** Peso informado pela tela do balanço: vira um registro de sinais vitais, com autoria da sessão. */
+    @POST
+    @Path("/peso")
+    @Transactional
+    public Response registrarPeso(PesoDto dto, @Context ContainerRequestContext request) {
+        if (dto == null || dto.bam <= 0) return badRequest("BAM é obrigatório.");
+        // Mesma faixa aceita pela calculadora de dose (DeterioracaoNews2Service.pesoDoBam).
+        if (dto.pesoKg == null || !(dto.pesoKg > 0.3 && dto.pesoKg < 350)) return badRequest("Informe um peso entre 0,4 e 349 kg.");
+        if (isBlank(dto.origem) || !ORIGENS_PESO.contains(dto.origem)) return badRequest("Informe como o peso foi obtido.");
+        AuthenticatedUser user = securityPermissionService.resolve(request);
+        if (user == null || isBlank(user.matricula())) {
+            return Response.status(Response.Status.UNAUTHORIZED).entity(erro("Sessão não identificada. Entre novamente.")).build();
+        }
+        if (Bam.findById(dto.bam) == null) return Response.status(Response.Status.NOT_FOUND).entity(erro("BAM não encontrado.")).build();
+
+        LocalDateTime agora = LocalDateTime.now();
+        String hora = agora.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+        PrescricaoContinuacaoDto sinal = new PrescricaoContinuacaoDto();
+        sinal.setUuid(java.util.UUID.randomUUID().toString());
+        sinal.setBam(dto.bam);
+        sinal.setPeso2(dto.pesoKg);
+        sinal.setData(agora.toLocalDate().toString());
+        sinal.setHora(hora);
+        sinal.setLocalsolicitante("INTERNAÇÃO");
+        sinal.setObservacao("Peso: " + dto.origem);
+        sinal.setObservacao2("");
+        sinal.setEnfermeiro(identificacao(user));
+        sinal.setTecnico("");
+        PrescricaoContinuacao salvo = sinaisVitais.salvarEvolucao(sinal, user);
+        regras.auditar(user, String.valueOf(dto.bam), BalancoHidricoDia.competencia(sinal.getData(), hora), "PESO_REGISTRADO",
+            String.valueOf(dto.pesoKg).replace('.', ',') + " kg · " + hora + " · " + dto.origem);
+        return Response.status(Response.Status.CREATED).entity(salvo).build();
+    }
+
+    private static final List<String> ORIGENS_PESO = List.of("Pesado na balança", "Informado pelo paciente ou família", "Estimado pela equipe");
+
+    /** Mesmo formato da tela de sinais vitais (coluna de 95 caracteres). */
+    private String identificacao(AuthenticatedUser user) {
+        String cargo = user.cargo() == null ? "" : user.cargo().trim().toUpperCase();
+        boolean enfermeiro = cargo.startsWith("ENFERMEIR");
+        boolean tecnico = cargo.startsWith("TEC") || cargo.startsWith("TÉC");
+        String registro = (enfermeiro || tecnico) && !isBlank(user.corem()) ? "COREN: " + user.corem() : "mat. " + user.matricula();
+        String sufixo = " - " + registro + " )";
+        String nome = (enfermeiro ? "Enf. " : tecnico ? "Téc. " : "") + user.nome();
+        int max = 95 - 2 - sufixo.length();
+        return "( " + (nome.length() > max ? nome.substring(0, max) : nome) + sufixo;
+    }
+
     @POST
     @Path("/transportes-saldo")
     @Transactional
-    public Response criarTransporteSaldo(BalancoHidricoTransporteSaldo dto) {
+    public Response criarTransporteSaldo(BalancoHidricoTransporteSaldo dto, @Context ContainerRequestContext request) {
         Response erro = validarBase(dto.bam, dto.data);
         if (erro != null) return erro;
         dto.persist();
+        regras.auditar(securityPermissionService.resolve(request), dto.bam, dto.data, "TRANSPORTE_SALDO", "saldo acumulado " + dto.saldoAcumuladoMl + " ml");
         return Response.status(Response.Status.CREATED).entity(dto).build();
     }
 
     @PUT
     @Path("/transportes-saldo")
     @Transactional
-    public Response atualizarTransporteSaldo(BalancoHidricoTransporteSaldo dto) {
+    public Response atualizarTransporteSaldo(BalancoHidricoTransporteSaldo dto, @Context ContainerRequestContext request) {
         BalancoHidricoTransporteSaldo entity = !isBlank(dto.uuid) ? BalancoHidricoTransporteSaldo.findById(dto.uuid) : null;
-        if (entity == null) return criarTransporteSaldo(dto);
+        if (entity == null) return criarTransporteSaldo(dto, request);
         entity.periodo = dto.periodo;
         entity.turno = dto.turno;
         entity.hora = dto.hora;
@@ -129,44 +209,76 @@ public class BalancoHidricoCompletoController {
         entity.responsavel = dto.responsavel;
         entity.matricula = dto.matricula;
         entity.observacao = dto.observacao;
+        regras.auditar(securityPermissionService.resolve(request), entity.bam, entity.data, "TRANSPORTE_SALDO", "saldo acumulado " + entity.saldoAcumuladoMl + " ml");
         return Response.ok(entity).build();
     }
 
     @POST
     @Path("/pendencias")
     @Transactional
-    public Response criarPendencia(PendenciaDto dto) {
+    public Response criarPendencia(PendenciaDto dto, @Context ContainerRequestContext request) {
         Response erro = validarBase(dto.bam, dto.data);
         if (erro != null) return erro;
         BalancoHidricoPendencia entity = toPendenciaEntity(new BalancoHidricoPendencia(), dto);
         entity.persist();
+        regras.auditar(securityPermissionService.resolve(request), entity.bam, entity.data, "PENDENCIA_CRIADA", descreverPendencia(entity));
         return Response.status(Response.Status.CREATED).entity(toPendenciaDto(entity)).build();
     }
 
     @PUT
     @Path("/pendencias")
     @Transactional
-    public Response atualizarPendencia(PendenciaDto dto) {
+    public Response atualizarPendencia(PendenciaDto dto, @Context ContainerRequestContext request) {
         BalancoHidricoPendencia entity = !isBlank(dto.uuid) ? BalancoHidricoPendencia.findById(dto.uuid) : null;
-        if (entity == null) return criarPendencia(dto);
+        if (entity == null) return criarPendencia(dto, request);
+        String antes = descreverPendencia(entity);
         toPendenciaEntity(entity, dto);
+        regras.auditar(securityPermissionService.resolve(request), entity.bam, entity.data, "PENDENCIA_ATUALIZADA", antes + " → " + descreverPendencia(entity));
         return Response.ok(toPendenciaDto(entity)).build();
     }
 
     @POST
     @Path("/plantoes")
     @Transactional
-    public Response criarPlantao(BalancoHidricoPlantao dto) {
+    public Response criarPlantao(BalancoHidricoPlantao dto, @Context ContainerRequestContext request) {
         Response erro = validarBase(dto.bam, dto.data);
         if (erro != null) return erro;
+        if (dto.data.isAfter(LocalDate.now())) return badRequest("Nao e possivel fechar um plantao futuro.");
+        regras.exigirAberto(dto.bam, dto.data);
+
+        // Totais e autoria sempre do servidor: a tela pode estar aberta em outra data.
+        Movimento mov = movimento(dto.bam);
+        Map<String, Object> saldos = mov.saldos(dto.data);
+        dto.totalEntradasMl = mov.totalEntradas(dto.data);
+        dto.totalSaidasMl = mov.totalSaidas(dto.data);
+        dto.saldoHidricoMl = asDouble(saldos.get("saldoDiaMl"));
+        dto.diureseTotalMl = mov.totalDiurese(dto.data);
+        dto.saldoTransportadoMl = asDouble(saldos.get("saldoAcumuladoMl"));
+        dto.inicioPlantao = dto.data.atTime(8, 0);
+        dto.fimPlantao = dto.data.plusDays(1).atTime(8, 0);
+        dto.statusFechamento = "FECHADO";
+        AuthenticatedUser user = securityPermissionService.resolve(request);
+        if (user != null) {
+            dto.profissional = user.nome();
+            dto.matricula = user.matricula();
+        }
         dto.persist();
+        regras.auditar(user, dto.bam, dto.data, "FECHAMENTO_PLANTAO",
+            "entradas " + dto.totalEntradasMl + " ml, saídas " + dto.totalSaidasMl + " ml, saldo " + dto.saldoHidricoMl
+                + " ml, diurese " + dto.diureseTotalMl + " ml, acumulado " + dto.saldoTransportadoMl
+                + " ml · resumo: " + BalancoHidricoRegraService.valor(dto.resumoPlantao));
         return Response.status(Response.Status.CREATED).entity(dto).build();
     }
 
     @POST
     @Path("/plantoes/desbloquear")
     @Transactional
-    public Response desbloquearPlantao(DesbloqueioDto dto) {
+    public Response desbloquearPlantao(DesbloqueioDto dto, @Context ContainerRequestContext request) {
+        AuthenticatedUser user = securityPermissionService.resolve(request);
+        if (user == null || !user.hasPermission("kadm")) {
+            return Response.status(Response.Status.FORBIDDEN).entity(erro("Somente administrador pode desbloquear uma data fechada.")).build();
+        }
+        if (isBlank(dto.justificativa)) return badRequest("A justificativa do desbloqueio e obrigatoria.");
         if (isBlank(dto.bam) || dto.data == null || isBlank(dto.plantaoUuid) || isBlank(dto.senhaAdm)) {
             return badRequest("BAM, data, fechamento e senha administrativa sao obrigatorios.");
         }
@@ -179,18 +291,12 @@ public class BalancoHidricoCompletoController {
         if (plantao == null) return Response.status(Response.Status.NOT_FOUND).entity(erro("Fechamento nao encontrado.")).build();
         plantao.statusFechamento = "DESBLOQUEADO";
         plantao.desbloqueadoEm = LocalDateTime.now();
-        plantao.desbloqueadoPor = dto.profissional;
+        plantao.desbloqueadoPor = user.nome();
         plantao.justificativaDesbloqueio = dto.justificativa;
 
-        BalancoHidricoAuditoria evento = new BalancoHidricoAuditoria();
-        evento.bam = dto.bam;
-        evento.data = dto.data;
-        evento.tipo = "DESBLOQUEIO_PLANTAO";
-        evento.descricao = dto.justificativa;
-        evento.profissional = dto.profissional;
-        evento.matricula = dto.matricula;
-        evento.destino = dto.destino;
-        evento.persist();
+        regras.auditar(user, plantao.bam, plantao.data, "DESBLOQUEIO_PLANTAO",
+            "fechamento de " + plantao.profissional + " em " + plantao.criadoEm
+                + " · justificativa: " + BalancoHidricoRegraService.valor(dto.justificativa));
 
         Map<String, Object> payload = new HashMap<>();
         payload.put("plantoes", BalancoHidricoPlantao.list("bam = ?1 and data = ?2 order by criadoEm desc", dto.bam, dto.data));
@@ -228,20 +334,20 @@ public class BalancoHidricoCompletoController {
             resumo.put(bam, item);
         }
 
-        String hoje = data.toString();
         String ontem = data.minusDays(1).toString();
+        String amanha = data.plusDays(1).toString();
         List<BalancoHidricoEntrada> entradas = BalancoHidricoEntrada.list(
             "bam in ?1 AND cast(dataRegistro as date) >= cast(?2 as date) AND cast(dataRegistro as date) <= cast(?3 as date)",
-            bams, ontem, hoje);
+            bams, ontem, amanha);
         List<BalancoHidricoSaida> saidas = BalancoHidricoSaida.list(
             "bam in ?1 AND cast(dataRegistro as date) >= cast(?2 as date) AND cast(dataRegistro as date) <= cast(?3 as date)",
-            bams, ontem, hoje);
+            bams, ontem, amanha);
 
         for (BalancoHidricoEntrada e : entradas) {
-            acumularLancamento(resumo.get(e.getBam()), "entradasDiaMl", e.getVolumeMl(), e.getDataRegistro(), e.getHora(), hoje);
+            acumularLancamento(resumo.get(e.getBam()), "entradasDiaMl", e.getVolumeMl(), e.getDataRegistro(), e.getHora(), data);
         }
         for (BalancoHidricoSaida s : saidas) {
-            acumularLancamento(resumo.get(s.getBam()), "saidasDiaMl", s.getVolumeMl(), s.getDataRegistro(), s.getHora(), hoje);
+            acumularLancamento(resumo.get(s.getBam()), "saidasDiaMl", s.getVolumeMl(), s.getDataRegistro(), s.getHora(), data);
         }
         resumo.values().forEach(item ->
             item.put("saldoDiaMl", asDouble(item.get("entradasDiaMl")) - asDouble(item.get("saidasDiaMl"))));
@@ -265,12 +371,12 @@ public class BalancoHidricoCompletoController {
         return Response.ok(resumo).build();
     }
 
-    /** Soma o volume se for do dia pedido e guarda o lançamento mais recente (yyyy-MM-ddTHH:mm). */
-    private void acumularLancamento(Map<String, Object> item, String campo, double volume, String dataRegistro, String hora, String hoje) {
+    /** Soma o volume se for da folha pedida (08h às 07h59) e guarda o lançamento mais recente (yyyy-MM-ddTHH:mm). */
+    private void acumularLancamento(Map<String, Object> item, String campo, double volume, String dataRegistro, String hora, LocalDate competencia) {
         if (item == null || isBlank(dataRegistro)) return;
         String dia = dataRegistro.trim().replace('/', '-');
         if (dia.length() >= 10) dia = dia.substring(0, 10);
-        if (dia.equals(hoje)) item.put(campo, asDouble(item.get(campo)) + volume);
+        if (competencia.equals(BalancoHidricoDia.competencia(dataRegistro, hora))) item.put(campo, asDouble(item.get(campo)) + volume);
         String horaOk = !isBlank(hora) && hora.trim().matches("\\d{2}:\\d{2}.*") ? hora.trim().substring(0, 5) : "00:00";
         String momento = dia + "T" + horaOk;
         if (momento.compareTo(String.valueOf(item.get("ultimoRegistro"))) > 0) item.put("ultimoRegistro", momento);
@@ -279,11 +385,30 @@ public class BalancoHidricoCompletoController {
     @POST
     @Path("/auditoria")
     @Transactional
-    public Response registrarAuditoria(BalancoHidricoAuditoria dto) {
+    public Response registrarAuditoria(BalancoHidricoAuditoria dto, @Context ContainerRequestContext request) {
         Response erro = validarBase(dto.bam, dto.data);
         if (erro != null) return erro;
+        // Autoria sempre da sessão, nunca do que a tela mandou.
+        AuthenticatedUser user = securityPermissionService.resolve(request);
+        if (user != null) {
+            dto.profissional = user.nome();
+            dto.matricula = user.matricula();
+            dto.unidade = user.unidade();
+        }
+        dto.criadoEm = null;
         dto.persist();
         return Response.status(Response.Status.CREATED).entity(dto).build();
+    }
+
+    private void auditarAnotacao(ContainerRequestContext request, BalancoHidricoAnotacaoEnfermagem nova, String diurnoAntes, String noturnoAntes) {
+        regras.auditar(securityPermissionService.resolve(request), nova.bam, nova.data, "ANOTACAO_ENFERMAGEM_GRAVADA",
+            "diurno: " + BalancoHidricoRegraService.valor(diurnoAntes) + " → " + BalancoHidricoRegraService.valor(nova.diurno)
+                + " · noturno: " + BalancoHidricoRegraService.valor(noturnoAntes) + " → " + BalancoHidricoRegraService.valor(nova.noturno));
+    }
+
+    private String descreverPendencia(BalancoHidricoPendencia p) {
+        return BalancoHidricoRegraService.valor(p.descricao) + " [" + p.status + ", " + p.prioridade + ", para " + p.destinatario + "]"
+            + (isBlank(p.ultimaResposta) ? "" : " resposta: " + BalancoHidricoRegraService.valor(p.ultimaResposta));
     }
 
     private BalancoHidricoAnotacaoEnfermagem anotacaoDoDia(String bam, LocalDate data) {
@@ -295,24 +420,6 @@ public class BalancoHidricoCompletoController {
         return pendencias.stream().map(this::toPendenciaDto).toList();
     }
 
-    private Map<String, Object> saldoAnterior(String bam, LocalDate data) {
-        BalancoHidricoPlantao plantao = BalancoHidricoPlantao
-            .find("bam = ?1 and data < ?2 and saldoTransportadoMl is not null and (statusFechamento is null or statusFechamento <> 'DESBLOQUEADO') order by data desc, criadoEm desc", bam, data)
-            .firstResult();
-        if (plantao != null) return saldoPayload(plantao.saldoTransportadoMl, plantao.data, plantao.uuid);
-
-        BalancoHidricoTransporteSaldo transporte = BalancoHidricoTransporteSaldo
-            .find("bam = ?1 and data < ?2 and saldoAcumuladoMl is not null order by data desc, criadoEm desc", bam, data)
-            .firstResult();
-        if (transporte != null) return saldoPayload(transporte.saldoAcumuladoMl, transporte.data, transporte.uuid);
-
-        LocalDate dataAnterior = data.minusDays(1);
-        if (temLancamentoNoDia(bam, dataAnterior)) {
-            return saldoPayload(saldoDoDia(bam, dataAnterior), dataAnterior, null);
-        }
-        return saldoPayload(0d, null, null);
-    }
-
     private Map<String, Object> saldoPayload(Double valor, LocalDate dataOrigem, String uuidOrigem) {
         Map<String, Object> payload = new HashMap<>();
         payload.put("valorMl", valor == null ? 0d : valor);
@@ -321,52 +428,116 @@ public class BalancoHidricoCompletoController {
         return payload;
     }
 
-    private Map<String, Object> saldosDoPeriodo(String bam, LocalDate data, Map<String, Object> saldoAnterior) {
-        double anterior = asDouble(saldoAnterior.get("valorMl"));
-        double dia = saldoDoDia(bam, data);
-        Map<String, Object> payload = new HashMap<>();
-        payload.put("saldoAnteriorMl", anterior);
-        payload.put("saldoDiaMl", dia);
-        payload.put("saldoAcumuladoMl", anterior + dia);
-        return payload;
+    private Movimento movimento(String bam) {
+        return new Movimento(
+            BalancoHidricoEntrada.list("bam = ?1 order by dataRegistro, hora", bam),
+            BalancoHidricoSaida.list("bam = ?1 order by dataRegistro, hora", bam));
     }
 
-    private double saldoDoDia(String bam, LocalDate data) {
-        double entradas = somarEntradas(bam, data);
-        double saidas = somarSaidas(bam, data);
-        return entradas - saidas;
+    /** Pesos medidos nesta internação, do mais antigo ao mais recente (repetição do mesmo valor é omitida). */
+    private List<Map<String, Object>> pesosRegistrados(String bam) {
+        int numero;
+        try {
+            numero = Integer.parseInt(bam.trim());
+        } catch (NumberFormatException e) {
+            return Collections.emptyList();
+        }
+        List<PrescricaoContinuacao> registros = PrescricaoContinuacao.list("bam = ?1 and peso2 > 0", numero);
+        List<Map<String, Object>> pesos = new java.util.ArrayList<>();
+        registros.stream()
+            .filter(r -> BalancoHidricoDia.parse(r.getData()) != null)
+            .sorted(java.util.Comparator.comparing(r -> BalancoHidricoDia.parse(r.getData()) + " " + r.getHora()))
+            .forEach(r -> {
+                if (!pesos.isEmpty() && asDouble(pesos.get(pesos.size() - 1).get("pesoKg")) == r.getPeso2()) return;
+                pesos.add(Map.of("data", BalancoHidricoDia.parse(r.getData()).toString(), "pesoKg", r.getPeso2()));
+            });
+        return pesos;
     }
 
-    private boolean temLancamentoNoDia(String bam, LocalDate data) {
-        long entradas = BalancoHidricoEntrada.count(
-            "bam = ?1 AND cast(dataRegistro as date) = cast(?2 as date)",
-            bam,
-            data.toString());
-        long saidas = BalancoHidricoSaida.count(
-            "bam = ?1 AND cast(dataRegistro as date) = cast(?2 as date)",
-            bam,
-            data.toString());
-        return entradas > 0 || saidas > 0;
-    }
+    /** Lançamentos da internação inteira: todo saldo sai daqui, sem depender de fechamento anterior. */
+    private final class Movimento {
+        private final List<BalancoHidricoEntrada> entradas;
+        private final List<BalancoHidricoSaida> saidas;
 
-    private double somarEntradas(String bam, LocalDate data) {
-        return BalancoHidricoEntrada.<BalancoHidricoEntrada>list(
-                "bam = ?1 AND cast(dataRegistro as date) = cast(?2 as date)",
-                bam,
-                data.toString())
-            .stream()
-            .mapToDouble(item -> item.getVolumeMl())
-            .sum();
-    }
+        Movimento(List<BalancoHidricoEntrada> entradas, List<BalancoHidricoSaida> saidas) {
+            this.entradas = entradas;
+            this.saidas = saidas;
+        }
 
-    private double somarSaidas(String bam, LocalDate data) {
-        return BalancoHidricoSaida.<BalancoHidricoSaida>list(
-                "bam = ?1 AND cast(dataRegistro as date) = cast(?2 as date)",
-                bam,
-                data.toString())
-            .stream()
-            .mapToDouble(item -> item.getVolumeMl())
-            .sum();
+        private LocalDate dia(BalancoHidricoEntrada e) {
+            return BalancoHidricoDia.competencia(e.getDataRegistro(), e.getHora());
+        }
+
+        private LocalDate dia(BalancoHidricoSaida s) {
+            return BalancoHidricoDia.competencia(s.getDataRegistro(), s.getHora());
+        }
+
+        List<BalancoHidricoEntrada> entradasDe(LocalDate data) {
+            return entradas.stream().filter(e -> data.equals(dia(e))).toList();
+        }
+
+        List<BalancoHidricoSaida> saidasDe(LocalDate data) {
+            return saidas.stream().filter(s -> data.equals(dia(s))).toList();
+        }
+
+        double totalEntradas(LocalDate data) {
+            return entradasDe(data).stream().mapToDouble(BalancoHidricoEntrada::getVolumeMl).sum();
+        }
+
+        double totalSaidas(LocalDate data) {
+            return saidasDe(data).stream().mapToDouble(BalancoHidricoSaida::getVolumeMl).sum();
+        }
+
+        double totalDiurese(LocalDate data) {
+            return saidasDe(data).stream().filter(s -> BalancoHidricoDia.ehUrina(s.getTipo()))
+                .mapToDouble(BalancoHidricoSaida::getVolumeMl).sum();
+        }
+
+        List<Map<String, Object>> diureseDesde(LocalDate inicio, LocalDate fim) {
+            return saidas.stream()
+                .filter(s -> BalancoHidricoDia.ehUrina(s.getTipo()) && !isBlank(s.getHora()))
+                .filter(s -> dia(s) != null && !dia(s).isBefore(inicio) && !dia(s).isAfter(fim))
+                .map(s -> Map.<String, Object>of(
+                    "momento", BalancoHidricoDia.parse(s.getDataRegistro()) + "T" + s.getHora(),
+                    "volumeMl", s.getVolumeMl()))
+                .toList();
+        }
+
+        /** data -> [entradas, saídas, diurese] */
+        private TreeMap<LocalDate, double[]> porDia() {
+            return BalancoHidricoDia.somarPorDia(
+                entradas.stream().map(e -> new BalancoHidricoDia.Lancamento(e.getDataRegistro(), e.getHora(), e.getTipo(), e.getVolumeMl())).toList(),
+                saidas.stream().map(s -> new BalancoHidricoDia.Lancamento(s.getDataRegistro(), s.getHora(), s.getTipo(), s.getVolumeMl())).toList());
+        }
+
+        List<Map<String, Object>> evolucao(LocalDate ate) {
+            List<Map<String, Object>> linhas = new java.util.ArrayList<>();
+            double acumulado = 0d;
+            for (Map.Entry<LocalDate, double[]> d : porDia().headMap(ate, true).entrySet()) {
+                double[] t = d.getValue();
+                acumulado += t[0] - t[1];
+                linhas.add(Map.of("data", d.getKey().toString(), "entradasMl", t[0], "saidasMl", t[1],
+                    "diureseMl", t[2], "saldoMl", t[0] - t[1], "acumuladoMl", acumulado));
+            }
+            return linhas;
+        }
+
+        Map<String, Object> saldoAnterior(LocalDate data) {
+            List<Map<String, Object>> anteriores = evolucao(data.minusDays(1));
+            if (anteriores.isEmpty()) return saldoPayload(0d, null, null);
+            Map<String, Object> ultimo = anteriores.get(anteriores.size() - 1);
+            return saldoPayload(asDouble(ultimo.get("acumuladoMl")), LocalDate.parse(String.valueOf(ultimo.get("data"))), null);
+        }
+
+        Map<String, Object> saldos(LocalDate data) {
+            double anterior = asDouble(saldoAnterior(data).get("valorMl"));
+            double dia = totalEntradas(data) - totalSaidas(data);
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("saldoAnteriorMl", anterior);
+            payload.put("saldoDiaMl", dia);
+            payload.put("saldoAcumuladoMl", anterior + dia);
+            return payload;
+        }
     }
 
     private double asDouble(Object value) {
@@ -464,6 +635,12 @@ public class BalancoHidricoCompletoController {
         public String respondidoPor;
         public String resolvidoPor;
         public LocalDateTime resolvidoEm;
+    }
+
+    public static class PesoDto {
+        public int bam;
+        public Double pesoKg;
+        public String origem;
     }
 
     public static class ResumoListaDto {

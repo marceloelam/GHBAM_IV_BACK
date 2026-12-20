@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import br.com.iv.service.BalancoHidricoDia;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
@@ -267,7 +268,10 @@ public class HistoricoPacienteController {
             eventos.addAll(listarNir(idbam));
             eventos.addAll(listarResumoAlta(idbam));
             eventos.addAll(listarAnotacoesEnfermagem(idbam));
+            eventos.addAll(listarSaeEnfermagem(idbam));
         }
+
+        eventos.addAll(listarBalancoHidrico(bams.stream().map(b -> ((Number) b.get("idbam")).intValue()).toList()));
 
         // Cirurgia e fila cirurgica sao vinculadas ao paciente, nao ao BAM: entram
         // fora do laco. Sem isto o paciente podia ter sido operado, ou ter tido a
@@ -692,6 +696,111 @@ public class HistoricoPacienteController {
         return eventos(sql, bam, "ANOTACAO_ENFERMAGEM", "Anotacao de enfermagem", "id", "criado_em", "hora", "criado_por", "unidade", "anotacao", "status");
     }
 
+    /** SAE: um evento por dia e tipo, sempre a versao mais recente (a retificacao substitui a anterior). */
+    private List<Map<String, Object>> listarSaeEnfermagem(int bam) {
+        List<Map<String, Object>> eventos = new ArrayList<>();
+        try {
+            List<br.com.iv.entity.SaeEnfermagem> saes = entityManager.createQuery(
+                    "from SaeEnfermagem s where s.idbam = :bam order by s.data desc, s.versao desc, s.id desc",
+                    br.com.iv.entity.SaeEnfermagem.class).setParameter("bam", bam).getResultList();
+            if (saes.isEmpty()) return eventos;
+            List<br.com.iv.cdss.entity.RegistroBeiraLeito> execucoes = entityManager.createQuery(
+                    "from RegistroBeiraLeito r where r.idbam = :bam and r.tipo = 'CUIDADO' order by r.id",
+                    br.com.iv.cdss.entity.RegistroBeiraLeito.class).setParameter("bam", bam).getResultList();
+            java.util.Set<String> vistos = new java.util.HashSet<>();
+            for (br.com.iv.entity.SaeEnfermagem s : saes) {
+                if (!vistos.add(s.getData() + "|" + s.getTipoSae())) continue;
+                Map<String, Object> event = new LinkedHashMap<>();
+                event.put("tipo", "SAE_ENFERMAGEM");
+                event.put("titulo", br.com.iv.service.SaeHistorico.titulo(s));
+                event.put("id", s.getId());
+                event.put("bam", bam);
+                event.put("data", String.valueOf(s.getData()));
+                event.put("hora", s.getCriadoEm() == null ? null
+                        : s.getCriadoEm().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")));
+                event.put("profissional", s.getCriadoPor());
+                event.put("local", s.getUnidade());
+                event.put("conteudo", br.com.iv.service.SaeHistorico.conteudo(s, execucoes));
+                event.put("status", br.com.iv.service.SaeHistorico.status(s));
+                eventos.add(event);
+            }
+            return eventos;
+        } catch (RuntimeException e) {
+            LOG.warn("[HISTORICO_SAE] SAE indisponivel no historico do BAM: " + e.getMessage());
+            return new ArrayList<>();
+        }
+    }
+
+    /**
+     * Balanco hidrico: um evento por folha (08h as 07h59), com totais e acumulado desde o inicio do BAM.
+     * Tres consultas para todos os BAMs do paciente, em vez de uma por BAM.
+     */
+    List<Map<String, Object>> listarBalancoHidrico(List<Integer> bams) {
+        List<Map<String, Object>> eventos = new ArrayList<>();
+        if (bams.isEmpty()) return eventos;
+        try {
+            List<String> chaves = bams.stream().map(String::valueOf).toList();
+            Map<String, List<BalancoHidricoDia.Lancamento>> entradas = lancamentosBalanco("BalancoHidricoEntrada", chaves);
+            Map<String, List<BalancoHidricoDia.Lancamento>> saidas = lancamentosBalanco("BalancoHidricoSaida", chaves);
+            if (entradas.isEmpty() && saidas.isEmpty()) return eventos;
+
+            Map<String, String> fechadas = new LinkedHashMap<>();
+            for (Object[] p : entityManager.createQuery(
+                    "select p.bam, p.data, p.profissional from BalancoHidricoPlantao p where p.bam in :bams"
+                            + " and (p.statusFechamento is null or p.statusFechamento not in ('DESBLOQUEADO', 'CANCELADO'))"
+                            + " order by p.criadoEm", Object[].class)
+                    .setParameter("bams", chaves).getResultList()) {
+                fechadas.put(p[0] + "|" + p[1], p[2] == null ? "" : String.valueOf(p[2]));
+            }
+
+            for (int bam : bams) {
+                String chave = String.valueOf(bam);
+                double acumulado = 0;
+                for (var dia : BalancoHidricoDia.somarPorDia(entradas.getOrDefault(chave, List.of()),
+                        saidas.getOrDefault(chave, List.of())).entrySet()) {
+                    double[] t = dia.getValue();
+                    acumulado += t[0] - t[1];
+                    String fechadaPor = fechadas.get(chave + "|" + dia.getKey());
+                    Map<String, Object> event = new LinkedHashMap<>();
+                    event.put("tipo", "BALANCO_HIDRICO");
+                    event.put("titulo", "Balanço hídrico do dia");
+                    event.put("id", chave + "-" + dia.getKey());
+                    event.put("bam", bam);
+                    event.put("data", dia.getKey().toString());
+                    event.put("hora", null);
+                    event.put("profissional", fechadaPor == null || fechadaPor.isBlank() ? null : fechadaPor);
+                    event.put("local", "Das 08h às 07h do dia seguinte");
+                    event.put("conteudo", "<p><strong>Saldo do dia:</strong> " + ml(t[0] - t[1], true)
+                            + "&nbsp;&nbsp;<strong>Acumulado:</strong> " + ml(acumulado, true) + "</p><p>&bull; Entradas: " + ml(t[0], false)
+                            + "&nbsp;&nbsp;&bull; Saídas: " + ml(t[1], false) + "&nbsp;&nbsp;&bull; Diurese: " + ml(t[2], false) + "</p>");
+                    event.put("status", fechadaPor == null ? "Folha aberta, valores parciais" : "Folha fechada");
+                    eventos.add(event);
+                }
+            }
+            return eventos;
+        } catch (RuntimeException e) {
+            LOG.warn("[HISTORICO_BALANCO] balanco hidrico indisponivel no historico: " + e.getMessage());
+            return new ArrayList<>();
+        }
+    }
+
+    private Map<String, List<BalancoHidricoDia.Lancamento>> lancamentosBalanco(String entidade, List<String> bams) {
+        Map<String, List<BalancoHidricoDia.Lancamento>> porBam = new LinkedHashMap<>();
+        for (Object[] l : entityManager.createQuery(
+                "select l.bam, l.dataRegistro, l.hora, l.tipo, l.volumeMl from " + entidade + " l where l.bam in :bams", Object[].class)
+                .setParameter("bams", bams).getResultList()) {
+            porBam.computeIfAbsent(String.valueOf(l[0]), k -> new ArrayList<>()).add(new BalancoHidricoDia.Lancamento(
+                    (String) l[1], (String) l[2], (String) l[3], l[4] == null ? 0 : ((Number) l[4]).doubleValue()));
+        }
+        return porBam;
+    }
+
+    private static String ml(double valor, boolean sinal) {
+        var formato = java.text.NumberFormat.getInstance(java.util.Locale.forLanguageTag("pt-BR"));
+        formato.setMaximumFractionDigits(1);
+        return (sinal && valor > 0 ? "+" : "") + formato.format(valor) + " mL";
+    }
+
     /**
      * Cirurgias do paciente.
      *
@@ -712,7 +821,7 @@ public class HistoricoPacienteController {
         String sql = "SELECT idevidencia, data_registro, NULL AS hora, responsavel, unidade, modulo, status, tipo, referencia, descricao "
                 + "FROM evidencia_assistencial WHERE idpaciente = :idpaciente AND origemmodulo = 'CENTRO_CIRURGICO' "
                 + "ORDER BY data_registro DESC";
-        return eventosDoPaciente(sql, idpaciente, "APOIO_CIRURGICO", "Apoio cirurgico",
+        return eventosDoPaciente(sql, idpaciente, "APOIO_CIRURGICO", "Apoio cirúrgico",
                 "idevidencia", "data_registro", "hora", "responsavel", "unidade",
                 "modulo", "status", "tipo", "referencia", "descricao");
     }
@@ -728,7 +837,7 @@ public class HistoricoPacienteController {
                 + "procedimento_descricao, procedimento_codigo, especialidade, prioridade, "
                 + "justificativa_prioridade, data_prevista, observacao FROM cirurgia_lista_espera "
                 + "WHERE idpaciente = :idpaciente ORDER BY data_inclusao DESC";
-        return eventosDoPaciente(sql, idpaciente, "LISTA_ESPERA_CIRURGICA", "Lista de espera cirurgica",
+        return eventosDoPaciente(sql, idpaciente, "LISTA_ESPERA_CIRURGICA", "Lista de espera cirúrgica",
                 "idespera", "data_inclusao", "hora", "usuario_criador", "unidade", "status",
                 "procedimento_descricao", "procedimento_codigo", "especialidade", "prioridade",
                 "justificativa_prioridade", "data_prevista", "observacao");
@@ -749,12 +858,17 @@ public class HistoricoPacienteController {
             List<Map<String, Object>> base = rows(query, fields);
             List<Map<String, Object>> result = new ArrayList<>();
             for (Map<String, Object> row : base) {
+                if (!"data_prevista".equals(fields[1]) && row.get("data_prevista") != null) {
+                    String d = String.valueOf(horaLocal(row.get("data_prevista")));
+                    row.put("data_prevista", d.length() < 16 ? d
+                            : d.substring(8, 10) + "/" + d.substring(5, 7) + "/" + d.substring(0, 4) + " " + d.substring(11, 16));
+                }
                 Map<String, Object> event = new LinkedHashMap<>();
                 event.put("tipo", tipo);
                 event.put("titulo", titulo);
                 event.put("id", row.get(fields[0]));
                 event.put("bam", null);
-                event.put("data", row.get(fields[1]));
+                event.put("data", horaLocal(row.get(fields[1])));
                 event.put("hora", row.get(fields[2]));
                 event.put("profissional", row.get(fields[3]));
                 event.put("local", row.get(fields[4]));
@@ -765,6 +879,17 @@ public class HistoricoPacienteController {
             return result;
         } catch (Exception e) {
             return new ArrayList<>();
+        }
+    }
+
+    /** O JPA grava estas datas em UTC (jdbc.timezone); o SQL nativo as devolve cruas, 3 horas adiantadas. */
+    private static Object horaLocal(Object valor) {
+        try {
+            return java.time.LocalDateTime.parse(String.valueOf(valor).replace(' ', 'T'))
+                    .atZone(java.time.ZoneOffset.UTC)
+                    .withZoneSameInstant(java.time.ZoneId.systemDefault()).toLocalDateTime().toString();
+        } catch (Exception e) {
+            return valor;
         }
     }
 
@@ -875,6 +1000,20 @@ public class HistoricoPacienteController {
             case "frequencia" -> "Frequencia";
             case "duracao" -> "Duracao";
             case "status" -> "Status";
+            case "numero" -> "Número";
+            case "especialidade" -> "Especialidade";
+            case "carater" -> "Caráter";
+            case "diagnostico" -> "Diagnóstico";
+            case "observacao" -> "Observação";
+            case "modulo" -> "Setor";
+            case "tipo" -> "Tipo";
+            case "referencia" -> "Cirurgia";
+            case "descricao" -> "Descrição";
+            case "procedimento_descricao" -> "Procedimento";
+            case "procedimento_codigo" -> "Código SIGTAP";
+            case "prioridade" -> "Prioridade";
+            case "data_prevista" -> "Data prevista";
+            case "justificativa_prioridade" -> "Justificativa da prioridade";
             case "motivo_suspensao" -> "Motivo da suspensao";
             case "solicitacao" -> "Solicitacao";
             case "resposta" -> "Resposta do especialista";

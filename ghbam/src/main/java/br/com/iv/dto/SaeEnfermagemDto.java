@@ -33,4 +33,6 @@ public class SaeEnfermagemDto implements Serializable {
     // Enviado pelo frontend: atualizadoEm da versão que estava aberta (trava de edição concorrente).
     private LocalDateTime atualizadoEmLido;
     private boolean gravado;
+    // Execucoes registradas a beira do leito (Plantao ou SAE) para os itens desta prescricao; so leitura.
+    private JsonNode execucoes;
 }

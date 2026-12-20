@@ -9,6 +9,7 @@ import br.com.iv.dto.PacientesDto;
 import br.com.iv.dto.PrescricaoContinuacaoDto;
 import br.com.iv.entity.BalancoHidricoEntrada;
 import br.com.iv.entity.Cid1;
+import br.com.iv.security.SecurityPermissionService;
 import br.com.iv.service.BalancoHidricoEntradaService;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.Consumes;
@@ -19,6 +20,9 @@ import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
@@ -29,6 +33,9 @@ public class BalancoHidricoEntradaController {
 
 	@Inject
 	BalancoHidricoEntradaService balancoHidricoEntradaService;
+
+	@Inject
+	SecurityPermissionService securityPermissionService;
 
 	//------------------------------ Entrada Balanço Hídrico --------------------------------//
 	
@@ -41,10 +48,12 @@ public class BalancoHidricoEntradaController {
 	
 	
 	@POST
-	public Response salvarEntradaBalancoHidrico(BalancoHibricoEntradaDto dto) {
+	public Response salvarEntradaBalancoHidrico(BalancoHibricoEntradaDto dto, @Context ContainerRequestContext request) {
 		try {
-			BalancoHidricoEntrada balancoHidricoEntrada = balancoHidricoEntradaService.salvarBalancoHidricoEntrada(dto);
+			BalancoHidricoEntrada balancoHidricoEntrada = balancoHidricoEntradaService.salvarBalancoHidricoEntrada(dto, securityPermissionService.resolve(request));
 			return Response.ok(balancoHidricoEntrada).status(Response.Status.CREATED).build();
+		} catch (WebApplicationException e) {
+			throw e;
 		} catch (IllegalArgumentException e) {
 			return Response.status(Response.Status.BAD_REQUEST).entity(new ErrorResponse(e.getMessage())).build();
 		} catch (Exception e) {
@@ -55,15 +64,15 @@ public class BalancoHidricoEntradaController {
 
 	@PUT
 	@Path("{id}")
-	public Response atualizarEntradaBalanco(@PathParam("id") String id, BalancoHibricoEntradaDto dto) {
-		BalancoHidricoEntrada balancoHidricoEntrada = balancoHidricoEntradaService.alterarBalancoHidricoEntrada(id, dto);
+	public Response atualizarEntradaBalanco(@PathParam("id") String id, BalancoHibricoEntradaDto dto, @Context ContainerRequestContext request) {
+		BalancoHidricoEntrada balancoHidricoEntrada = balancoHidricoEntradaService.alterarBalancoHidricoEntrada(id, dto, securityPermissionService.resolve(request));
 		return Response.ok(balancoHidricoEntrada).build();
 	}
 
 	@DELETE
 	@Path("{id}")
-	public Response removerEntradaBalanco(@PathParam("id") String id, BalancoHibricoEntradaDto dto) {
-		balancoHidricoEntradaService.deletarBalancoHidricoEntrada(id);
+	public Response removerEntradaBalanco(@PathParam("id") String id, BalancoHibricoEntradaDto dto, @Context ContainerRequestContext request) {
+		balancoHidricoEntradaService.deletarBalancoHidricoEntrada(id, securityPermissionService.resolve(request));
 		return Response.status(204).build();
 	}
 	

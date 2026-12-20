@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -26,6 +27,7 @@ import br.com.iv.cdss.dto.RegistroBeiraLeitoRequest;
 import br.com.iv.cdss.entity.RegistroBeiraLeito;
 import br.com.iv.entity.SaeEnfermagem;
 import br.com.iv.security.AuthenticatedUser;
+import br.com.iv.service.EnfermagemLogService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
@@ -54,6 +56,9 @@ public class RegistroBeiraLeitoService {
 
     @Inject
     ObjectMapper mapper;
+
+    @Inject
+    EnfermagemLogService logEnfermagem;
 
     @Transactional
     public Map<String, Object> registrar(RegistroBeiraLeitoRequest request, AuthenticatedUser usuario) {
@@ -88,6 +93,7 @@ public class RegistroBeiraLeitoService {
         r.setRegistradoPor(usuario.nome());
         r.setRegistradoPorMatricula(usuario.matricula());
         r.persist();
+        logEnfermagem.registrar(usuario, "Beira do leito", r.getIdbam(), "", textoLog(tipo, etapa, dados));
         return mapa(r);
     }
 
@@ -125,15 +131,15 @@ public class RegistroBeiraLeitoService {
         for (RegistroBeiraLeito r : RegistroBeiraLeito.<RegistroBeiraLeito>list("idbam in ?1 order by id", bams)) {
             registros.computeIfAbsent(r.getIdbam(), k -> new ArrayList<>()).add(r);
         }
-        Map<Integer, SaeEnfermagem> saes = ultimasSaes(bams, unidade);
+        Map<Integer, List<SaeEnfermagem>> saes = saesVigentes(bams, unidade);
         for (Integer bam : bams) {
             List<RegistroBeiraLeito> doLeito = registros.getOrDefault(bam, List.of());
             Map<String, Object> m = new LinkedHashMap<>();
-            SaeEnfermagem sae = saes.get(bam);
-            boolean vencida = sae != null && sae.getCriadoEm() != null
-                    && sae.getCriadoEm().plusHours(HORAS_VALIDADE_PRESCRICAO).isBefore(agora);
+            List<SaeEnfermagem> vigentes = saes.getOrDefault(bam, List.of());
+            boolean vencida = vigentes.stream().anyMatch(sae -> sae.getCriadoEm() != null
+                    && sae.getCriadoEm().plusHours(HORAS_VALIDADE_PRESCRICAO).isBefore(agora));
             m.put("prescricaoVencida", vencida);
-            m.put("cuidados", sae == null ? List.of() : cuidados(sae, doLeito, agora));
+            m.put("cuidados", vigentes.stream().flatMap(sae -> cuidados(sae, doLeito, agora).stream()).toList());
             m.put("transfusoes", abertas(doLeito, "TRANSFUSAO").stream().map(g -> resumoTransfusao(g, agora)).toList());
             m.put("contencoes", abertas(doLeito, "CONTENCAO").stream().map(g -> resumoContencao(g, agora)).toList());
             porBam.put(bam, m);
@@ -182,8 +188,8 @@ public class RegistroBeiraLeitoService {
         if ("NAO_REALIZADO".equals(etapa)) {
             exigir(dados, "justificativa", "Informe por que o cuidado nao foi realizado.");
         }
-        SaeEnfermagem sae = ultimasSaes(List.of(idbam), usuario.unidade()).get(idbam);
-        JsonNode item = sae == null ? null : itemDaSae(sae, grupo);
+        JsonNode item = saesVigentes(List.of(idbam), usuario.unidade()).getOrDefault(idbam, List.of()).stream()
+                .map(sae -> itemDaSae(sae, grupo)).filter(Objects::nonNull).findFirst().orElse(null);
         if (item == null) {
             throw new IllegalArgumentException("Cuidado nao encontrado na prescricao de enfermagem vigente.");
         }
@@ -274,7 +280,7 @@ public class RegistroBeiraLeitoService {
     private static void exigirNaoTecnico(AuthenticatedUser usuario, String mensagem) {
         String cargo = Normalizer.normalize(usuario.cargo() == null ? "" : usuario.cargo(), Normalizer.Form.NFD)
                 .replaceAll("\\p{M}", "").trim().toUpperCase(Locale.ROOT);
-        if ("TEC".equals(cargo) || cargo.contains("TECNICO")) {
+        if ("TEC".equals(cargo) || cargo.contains("TECNICO") || cargo.contains("AUXILIAR")) {
             throw new IllegalArgumentException(mensagem);
         }
     }
@@ -321,15 +327,48 @@ public class RegistroBeiraLeitoService {
 
     // ---- cuidados e pendencias ----
 
-    private Map<Integer, SaeEnfermagem> ultimasSaes(List<Integer> bams, String unidade) {
-        Map<Integer, SaeEnfermagem> ultimas = new HashMap<>();
-        em.createQuery("from SaeEnfermagem s where s.idbam in :bams and s.unidade = :unidade order by s.id desc",
+    private Map<Integer, List<SaeEnfermagem>> saesVigentes(List<Integer> bams, String unidade) {
+        Map<Integer, List<SaeEnfermagem>> porBam = new HashMap<>();
+        em.createQuery("from SaeEnfermagem s where s.idbam in :bams and s.unidade = :unidade"
+                        + " order by s.data desc, s.versao desc, s.id desc",
                         SaeEnfermagem.class)
                 .setParameter("bams", bams)
                 .setParameter("unidade", unidade.trim())
                 .getResultList()
-                .forEach(s -> ultimas.putIfAbsent(s.getIdbam(), s));
-        return ultimas;
+                .forEach(s -> porBam.computeIfAbsent(s.getIdbam(), k -> new ArrayList<>()).add(s));
+        porBam.replaceAll((bam, saes) -> vigentes(saes));
+        return porBam;
+    }
+
+    /**
+     * Prescricao que vale agora, a partir das SAEs da mais nova para a mais antiga: as do dia mais
+     * recente que tenha prescricao, uma por tipo (geral, pediatrica, CTI). Um rascunho ainda sem
+     * prescricao nao apaga do plantao os cuidados da SAE anterior.
+     */
+    static List<SaeEnfermagem> vigentes(List<SaeEnfermagem> maisNovasPrimeiro) {
+        Map<String, SaeEnfermagem> porTipo = new LinkedHashMap<>();
+        LocalDate dia = null;
+        for (SaeEnfermagem s : maisNovasPrimeiro) {
+            String prescricoes = s.getPrescricoesJson() == null ? "" : s.getPrescricoesJson().trim();
+            if (prescricoes.isEmpty() || "[]".equals(prescricoes)) continue;
+            if (dia == null) dia = s.getData();
+            if (!Objects.equals(dia, s.getData())) break;
+            porTipo.putIfAbsent(s.getTipoSae(), s);
+        }
+        return List.copyOf(porTipo.values());
+    }
+
+    static String textoLog(String tipo, String etapa, Map<String, String> dados) {
+        if ("CUIDADO".equals(tipo)) {
+            String cuidado = "\"" + dados.getOrDefault("descricao", "") + "\"";
+            return "FEITO".equals(etapa) ? "registrou como realizado o cuidado " + cuidado
+                    : "registrou como NÃO REALIZADO o cuidado " + cuidado + ", justificativa: \""
+                            + dados.getOrDefault("justificativa", "") + "\"";
+        }
+        List<String> detalhes = new ArrayList<>();
+        dados.forEach((campo, valor) -> detalhes.add(campo + " " + valor));
+        return ("TRANSFUSAO".equals(tipo) ? "registrou hemotransfusão" : "registrou contenção mecânica")
+                + ", etapa " + etapa + (detalhes.isEmpty() ? "" : ": " + String.join("; ", detalhes));
     }
 
     private JsonNode itensDaSae(SaeEnfermagem sae) {
@@ -355,9 +394,16 @@ public class RegistroBeiraLeitoService {
             Integer horas = intervaloHoras(item.path("frequencia").asText(""));
             String uuid = item.path("uuid").asText("");
             if (horas == null || uuid.isEmpty()) continue;
-            LocalDateTime ultima = checagemDaSae(item);
+            // Item trazido da SAE anterior: o horario continua contando da ultima execucao dela.
+            String origem = item.path("origemUuid").asText("");
+            LocalDateTime ultima = horario(item, "checadoEm");
+            LocalDateTime herdada = horario(item, "ultimaExecucaoEm");
+            if (herdada != null && !herdada.isAfter(agora) && (ultima == null || herdada.isAfter(ultima))) {
+                ultima = herdada;
+            }
             for (RegistroBeiraLeito r : doLeito) {
-                if ("CUIDADO".equals(r.getTipo()) && uuid.equals(r.getGrupo())
+                if ("CUIDADO".equals(r.getTipo())
+                        && (uuid.equals(r.getGrupo()) || (!origem.isEmpty() && origem.equals(r.getGrupo())))
                         && (ultima == null || r.getRegistradoEm().isAfter(ultima))) {
                     ultima = r.getRegistradoEm();
                 }
@@ -377,8 +423,8 @@ public class RegistroBeiraLeitoService {
         return lista;
     }
 
-    private static LocalDateTime checagemDaSae(JsonNode item) {
-        String em = item.path("checadoEm").asText("");
+    private static LocalDateTime horario(JsonNode item, String campo) {
+        String em = item.path(campo).asText("");
         if (em.isBlank()) return null;
         try {
             return LocalDateTime.ofInstant(Instant.parse(em), ZoneId.systemDefault());

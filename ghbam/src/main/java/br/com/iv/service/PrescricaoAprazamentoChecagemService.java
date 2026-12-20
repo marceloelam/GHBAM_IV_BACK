@@ -11,6 +11,7 @@ import br.com.iv.entity.Prescricao;
 import br.com.iv.entity.PrescricaoAprazamentoChecagem;
 import br.com.iv.repository.PrescricaoAprazamentoChecagemRepository;
 import br.com.iv.repository.PrescricaoRepository;
+import br.com.iv.security.AuthenticatedUser;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
@@ -24,6 +25,9 @@ public class PrescricaoAprazamentoChecagemService implements Serializable {
 
     @Inject
     PrescricaoRepository prescricaoRepository;
+
+    @Inject
+    BalancoHidricoMedicacaoService balancoMedicacao;
 
     public List<PrescricaoAprazamentoChecagem> listarPorPrescricao(int idprescricao) {
         return repository.listarPorPrescricao(idprescricao);
@@ -75,7 +79,7 @@ public class PrescricaoAprazamentoChecagemService implements Serializable {
     }
 
     @Transactional
-    public PrescricaoAprazamentoChecagem checarHorario(int idprescricao, int indiceHorario, PrescricaoAprazamentoChecagemDto dto) {
+    public PrescricaoAprazamentoChecagem checarHorario(int idprescricao, int indiceHorario, PrescricaoAprazamentoChecagemDto dto, AuthenticatedUser usuario) {
         if (indiceHorario < 1 || indiceHorario > 8) {
             throw new IllegalArgumentException("Horario invalido.");
         }
@@ -89,16 +93,29 @@ public class PrescricaoAprazamentoChecagemService implements Serializable {
         registro.setChecadoPor(dto != null ? dto.getChecadoPor() : null);
         registro.setChecadoPorMatricula(dto != null ? dto.getChecadoPorMatricula() : null);
         registro.setObservacaoChecagem(dto != null ? dto.getObservacaoChecagem() : null);
+        if (usuario != null && !vazio(usuario.matricula())) {
+            // Sessao manda: quem checou nao pode ser escolhido pelo navegador.
+            registro.setChecadoPor(usuario.nome());
+            registro.setChecadoPorMatricula(usuario.matricula());
+        }
+        if (dto != null && dto.getVolumeMl() != null) {
+            BalancoHidricoMedicacaoService.Resultado balanco = balancoMedicacao.lancar(chaveBalanco(registro),
+                    registro.getIdbam() == null ? 0 : registro.getIdbam(), dto.getVolumeMl(), registro.getChecadoEm(),
+                    "prescrição " + idprescricao + ", horário " + registro.getHorarioAprazado(), registro.getChecadoPor(), usuario);
+            registro.setObservacaoChecagem(BalancoHidricoMedicacaoService.anotar(registro.getObservacaoChecagem(), balanco));
+            registro.setBalanco(balanco);
+        }
 
         return registro;
     }
 
     @Transactional
-    public PrescricaoAprazamentoChecagem desfazerChecagem(int idprescricao, int indiceHorario) {
+    public PrescricaoAprazamentoChecagem desfazerChecagem(int idprescricao, int indiceHorario, AuthenticatedUser usuario) {
         PrescricaoAprazamentoChecagem registro = repository
                 .buscarHorario(idprescricao, indiceHorario)
                 .orElseThrow(() -> new IllegalArgumentException("Horario de aprazamento nao localizado."));
 
+        balancoMedicacao.estornar(chaveBalanco(registro), usuario);
         registro.setChecado(false);
         registro.setChecadoEm(null);
         registro.setChecadoPor(null);
@@ -106,6 +123,10 @@ public class PrescricaoAprazamentoChecagemService implements Serializable {
         registro.setObservacaoChecagem(null);
 
         return registro;
+    }
+
+    private String chaveBalanco(PrescricaoAprazamentoChecagem registro) {
+        return "APRAZAMENTO:" + registro.getIdaprazamentochecagem();
     }
 
     private boolean vazio(String valor) {

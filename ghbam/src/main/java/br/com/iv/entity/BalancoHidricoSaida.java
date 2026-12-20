@@ -42,7 +42,7 @@ public class BalancoHidricoSaida   extends PanacheEntityBase  implements Seriali
 		// Lifecycle callbacks
 		@PrePersist
 		protected void onCreate() {
-			dataRegistro = converteData();
+			if (dataRegistro == null || dataRegistro.isBlank()) dataRegistro = converteData();
 			dataAtualizacao = converteTime();
 		}
 

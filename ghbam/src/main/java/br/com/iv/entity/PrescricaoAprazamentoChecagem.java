@@ -3,6 +3,7 @@ package br.com.iv.entity;
 import java.io.Serializable;
 import java.time.LocalDateTime;
 
+import br.com.iv.service.BalancoHidricoMedicacaoService;
 import io.quarkus.hibernate.orm.panache.PanacheEntityBase;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -12,6 +13,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import jakarta.persistence.UniqueConstraint;
 import lombok.Data;
 
@@ -75,6 +77,10 @@ public class PrescricaoAprazamentoChecagem extends PanacheEntityBase implements 
 
     @Column(name = "atualizado_em")
     private LocalDateTime atualizadoEm;
+
+    /** Resultado do volume no balanço hídrico. Só na resposta da checagem, não é gravado aqui. */
+    @Transient
+    private BalancoHidricoMedicacaoService.Resultado balanco;
 
     @PrePersist
     public void prePersist() {

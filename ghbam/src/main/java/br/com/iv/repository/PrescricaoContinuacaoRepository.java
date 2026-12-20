@@ -42,6 +42,15 @@ public class PrescricaoContinuacaoRepository implements PanacheRepository<Prescr
 	}
 
 
+	/** Última aferição de verdade: ignora registro só com peso, que não tem pressão, FC etc. */
+	public PrescricaoContinuacao ultimaComMedida(int bam) {
+		return find("bam = ?1 and (fr > 0 or spo > 0 or pasist > 0 or fc > 0 or tax > 0 or peso > 0) order by idprescricaocontinuacao desc", bam).firstResult();
+	}
+
+	public PrescricaoContinuacao ultimaComPeso(int bam) {
+		return find("bam = ?1 and peso2 > 0 order by idprescricaocontinuacao desc", bam).firstResult();
+	}
+
 	public PrescricaoContinuacao filtarUltimaPoBam(int bam) {
 		return find("bam = ?1  order by idprescricaocontinuacao desc", bam).firstResult();
 	}
