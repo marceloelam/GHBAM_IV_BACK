@@ -133,6 +133,9 @@ public class LocalCensoService implements Serializable {
 	@Inject
 	EntityManager entityManager;
 
+	@Inject
+	LeitoReservaService reservas;
+
 	// Reserva ativa do NIR: bloquear ou excluir deixaria a reserva apontando para um leito indisponível.
 	private void recusarSeReservado(int idleito) {
 		List<?> bams = entityManager.createNativeQuery(
@@ -150,6 +153,7 @@ public class LocalCensoService implements Serializable {
 	/** Leitos da unidade com paciente internado ou reserva ativa, para a lista da tela. */
 	public Map<String, Object> situacaoDosLeitos(String unidade) {
 		return Map.of(
+				"temUti", !reservas.faixasUtiCadastradas(unidade).isEmpty(),
 				"ocupados", idsDeLeito("SELECT DISTINCT n.local_idsetorlocalcenso FROM novointernado n "
 						+ "JOIN localcenso c ON c.idsetorlocalcenso = n.local_idsetorlocalcenso "
 						+ "WHERE n.alta = false AND c.unidade = :unidade", unidade),

@@ -10,6 +10,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.regex.Pattern;
 
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -50,6 +52,36 @@ public class LeitoReservaService {
 
     static boolean setorDeUti(String setor) {
         return setor != null && SETOR_UTI.matcher(setor).find();
+    }
+
+    private static final Pattern SETOR_NEONATAL = Pattern.compile("NEO|UTIN|UCIN", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SETOR_PEDIATRICO = Pattern.compile("PED|UTIP|UCIP|INFANTIL", Pattern.CASE_INSENSITIVE);
+
+    /** NEONATAL, PEDIATRICA ou null (setor sem faixa de idade no nome), pelo nome do setor. */
+    static String faixaDoSetor(String setor) {
+        String nome = setor == null ? "" : setor;
+        if (SETOR_NEONATAL.matcher(nome).find()) {
+            return "NEONATAL";
+        }
+        return SETOR_PEDIATRICO.matcher(nome).find() ? "PEDIATRICA" : null;
+    }
+
+    /** Até 28 dias é neonatal; até 17 anos, pediátrica. Sem data de nascimento legível, trata como adulto. */
+    static String faixaDoPaciente(String nascimento, LocalDate hoje) {
+        LocalDate data = LeitoOcupacaoGuard.lerData(nascimento);
+        if (data == null) {
+            return "ADULTO";
+        }
+        if (!data.isBefore(hoje.minusDays(28))) {
+            return "NEONATAL";
+        }
+        return data.isAfter(hoje.minusYears(18)) ? "PEDIATRICA" : "ADULTO";
+    }
+
+    /** Leito neonatal ou pediátrico só serve à própria faixa; os demais servem a qualquer paciente. */
+    static boolean leitoServe(String setor, String faixaPaciente) {
+        String faixa = faixaDoSetor(setor);
+        return faixa == null || faixa.equals(faixaPaciente);
     }
 
     private static final String LEITOS_UTI_SQL = "SELECT c.idsetorlocalcenso FROM localcenso c "
@@ -182,6 +214,17 @@ public class LeitoReservaService {
         }
     }
 
+    /** Faixas (ADULTO, PEDIATRICA, NEONATAL) com leito de UTI cadastrado na unidade, livre ou não. */
+    public Set<String> faixasUtiCadastradas(String unidade) {
+        List<?> setores = entityManager.createNativeQuery(
+                "SELECT DISTINCT s.setor FROM localcenso c JOIN setorcenso s ON s.idsetorcenso = c.setorcenso_idsetorcenso "
+                        + "WHERE c.unidade = :unidade AND c.excluido = false AND s.excluido = false AND " + SETOR_UTI_SQL)
+                .setParameter("unidade", unidade)
+                .getResultList();
+        return setores.stream().map(s -> faixaDoSetor((String) s)).map(f -> f == null ? "ADULTO" : f)
+                .collect(Collectors.toSet());
+    }
+
     /** Cirurgias da unidade que precisam de UTI (de ontem aos próximos 7 dias) e os leitos de UTI livres. */
     public Map<String, Object> pedidosUti(String unidade) {
         @SuppressWarnings("unchecked")
@@ -198,7 +241,8 @@ public class LeitoReservaService {
                         + "  JOIN localcenso c ON c.idsetorlocalcenso = n.local_idsetorlocalcenso "
                         + "  JOIN setorcenso s ON s.idsetorcenso = c.setorcenso_idsetorcenso "
                         + "  WHERE n.nbam = a.bam_atual AND n.alta = false AND " + SETOR_UTI_SQL + "), "
-                        + "CAST(a.data_prevista AS date) < CURRENT_DATE "
+                        + "CAST(a.data_prevista AS date) < CURRENT_DATE, "
+                        + "(SELECT cast(p.nascimento as text) FROM pacientes p WHERE p.idpaciente = a.idpaciente) "
                         + "FROM (SELECT x.*, COALESCE(NULLIF(x.idbam, 0), " + BAM_ABERTO_SQL + ") AS bam_atual "
                         + "  FROM cirurgia_agendamento x) a WHERE a.unidade = :unidade AND a.necessita_uti = true "
                         + "AND a.status NOT IN ('SUSPENSA', 'CANCELADA') "
@@ -211,6 +255,7 @@ public class LeitoReservaService {
                 .setParameter("unidade", unidade)
                 .getResultList();
         List<Map<String, Object>> pedidos = new ArrayList<>();
+        Set<String> cadastradas = faixasUtiCadastradas(unidade);
         for (Object[] linha : linhas) {
             if ("ENCERRADA".equals(linha[5]) && linha[9] != null) {
                 continue;
@@ -227,6 +272,8 @@ public class LeitoReservaService {
             pedido.put("leitoReservado", linha[8]);
             pedido.put("leitoAtualUti", linha[9]);
             pedido.put("operadoAntesDeHoje", "ENCERRADA".equals(linha[5]) && Boolean.TRUE.equals(linha[10]));
+            pedido.put("faixa", faixaDoPaciente((String) linha[11], LocalDate.now()));
+            pedido.put("temLeitoCadastrado", cadastradas.contains((String) pedido.get("faixa")));
             pedido.put("semVaga", linha[7] == null ? semVagaUti(((Number) linha[0]).intValue()) : null);
             pedidos.add(pedido);
         }
@@ -245,7 +292,11 @@ public class LeitoReservaService {
                 .getResultList();
         List<Map<String, Object>> leitos = new ArrayList<>();
         for (Object[] linha : livres) {
-            leitos.add(Map.of("idleito", ((Number) linha[0]).intValue(), "leito", linha[1] + " - " + linha[2]));
+            Map<String, Object> leito = new HashMap<>();
+            leito.put("idleito", ((Number) linha[0]).intValue());
+            leito.put("leito", linha[1] + " - " + linha[2]);
+            leito.put("faixa", faixaDoSetor((String) linha[2]));
+            leitos.add(leito);
         }
         return Map.of("pedidos", pedidos, "leitos", leitos);
     }
@@ -260,6 +311,19 @@ public class LeitoReservaService {
         }
         if (contar("SELECT count(*) FROM (" + LEITOS_UTI_SQL + " AND c.idsetorlocalcenso = :id) u", idleito) == 0) {
             throw conflito("O leito escolhido não é de UTI.");
+        }
+        List<?> setor = entityManager.createNativeQuery(
+                "SELECT s.setor FROM localcenso c JOIN setorcenso s ON s.idsetorcenso = c.setorcenso_idsetorcenso "
+                        + "WHERE c.idsetorlocalcenso = :leito")
+                .setParameter("leito", idleito)
+                .getResultList();
+        List<?> nascimento = entityManager.createNativeQuery(
+                "SELECT cast(nascimento as text) FROM pacientes WHERE idpaciente = :id")
+                .setParameter("id", c.getIdpaciente())
+                .getResultList();
+        String faixa = faixaDoPaciente(nascimento.isEmpty() ? null : (String) nascimento.get(0), LocalDate.now());
+        if (!setor.isEmpty() && !leitoServe((String) setor.get(0), faixa)) {
+            throw conflito("O leito " + setor.get(0) + " não atende a faixa de idade do paciente.");
         }
         LocalDateTime agora = LocalDateTime.now();
         LocalDateTime base = c.getDataPrevista().isAfter(agora) ? c.getDataPrevista() : agora;

@@ -186,7 +186,7 @@ public class LeitoOcupacaoGuard {
         return nome == null ? "" : nome.trim().replaceAll("\\s+", " ").toUpperCase(Locale.ROOT);
     }
 
-    private static LocalDate lerData(String valor) {
+    static LocalDate lerData(String valor) {
         if (valor == null) {
             return null;
         }
