@@ -38,15 +38,42 @@ public class LogController {
 	@Inject
 	br.com.iv.security.SecurityPermissionService securityPermissionService;
 
+	/**
+	 * Cada unidade so ve o log dela: a unidade vem da sessao (claim do JWT, a unidade em que a pessoa esta
+	 * logada agora), nunca do endereco da requisicao. Quem trabalha em mais de uma unidade ve, em cada
+	 * sessao, so o que aconteceu naquela unidade. Sem token, cai na unidade do cadastro.
+	 */
+	private String unidadeDoLeitor(ContainerRequestContext requestContext) {
+		String unidade = securityPermissionService.unidadeDaSessao(requestContext);
+		if (unidade == null || unidade.isBlank()) {
+			Object valor = requestContext.getProperty("ghbam.user");
+			AuthenticatedUser user = valor instanceof AuthenticatedUser a ? a : securityPermissionService.resolve(requestContext);
+			unidade = user == null || user.unidade() == null ? "" : user.unidade();
+		}
+		int separador = unidade.indexOf(':');
+		return (separador >= 0 ? unidade.substring(0, separador) : unidade).trim();
+	}
+
+	private static Response semUnidade() {
+		return Response.status(Response.Status.FORBIDDEN)
+				.entity(java.util.Map.of("erro", "Unidade da sessão não identificada para consultar os logs."))
+				.build();
+	}
+
 	@GET
-	public Response listarLog() {
-		List<Log> cbo = logService.listarTodosLogs();
-		return Response.ok(cbo).build();
+	public Response listarLog(@Context ContainerRequestContext requestContext) {
+		String unidade = unidadeDoLeitor(requestContext);
+		if (unidade.isBlank()) return semUnidade();
+		// Antes devolvia o log de todas as unidades; agora so os 400 mais recentes da unidade da sessao.
+		return Response.ok(logService.filtarPorLog("nda.", unidade)).build();
 	}
 	
 	@GET
 	@Path("/data/{data}/unidade/{unidade}")
-	public Response xlistarlogData(@PathParam("data") String data, @PathParam("unidade") String unidade) {
+	public Response xlistarlogData(@PathParam("data") String data, @PathParam("unidade") String unidadeInformada,
+			@Context ContainerRequestContext requestContext) {
+		String unidade = unidadeDoLeitor(requestContext);
+		if (unidade.isBlank()) return semUnidade();
 		try {
 			LocalDate dataFiltro = LocalDate.parse(data);
 			List<Log> cbo = logService.filtarPorLogData(dataFiltro, unidade);
@@ -109,7 +136,10 @@ public class LogController {
 
 	@GET
 	@Path("/pesquisa/{pesquisa}/unidade/{unidade}")
-	public Response xlistarLog(@PathParam("pesquisa") String pesquisa, @PathParam("unidade") String unidade) {
+	public Response xlistarLog(@PathParam("pesquisa") String pesquisa, @PathParam("unidade") String unidadeInformada,
+			@Context ContainerRequestContext requestContext) {
+		String unidade = unidadeDoLeitor(requestContext);
+		if (unidade.isBlank()) return semUnidade();
 		List<Log> cbo =  logService.filtarPorLog(pesquisa, unidade);
 		return Response.ok(cbo).build();
 	}

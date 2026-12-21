@@ -15,6 +15,7 @@ import br.com.iv.dto.LogDto;
 import br.com.iv.dto.ServidorDto;
 import br.gov.secure.AppSecrets;
 import br.com.iv.entity.SessaoAtiva;
+import br.com.iv.repository.ConfiguracaoUnidadeRepository;
 import br.com.iv.repository.ServidorUnidadeRepository;
 import br.com.iv.security.AuthenticatedUser;
 import br.com.iv.security.LoginRateLimitService;
@@ -67,6 +68,9 @@ public class GerarToken {
 
     @Inject
     ServidorUnidadeRepository servidorUnidadeRepository;
+
+    @Inject
+    ConfiguracaoUnidadeRepository configuracaoUnidadeRepository;
 
     @Inject
     MeterRegistry meterRegistry;
@@ -298,8 +302,11 @@ public class GerarToken {
         }
 
         int idservidor = Integer.parseInt(atual.idServidor());
+        // Superusuario entra em qualquer unidade existente deste municipio. Sem isto a tela trocava para a
+        // unidade escolhida mas o token seguia na do cadastro, e o log/escopo gravavam a unidade errada.
         boolean vinculada = unidadeDestino.equalsIgnoreCase(atual.unidade())
-                || servidorUnidadeRepository.pertenceAUnidade(idservidor, unidadeDestino);
+                || servidorUnidadeRepository.pertenceAUnidade(idservidor, unidadeDestino)
+                || (ehSuperusuario(atual) && unidadeExiste(unidadeDestino));
         if (!vinculada) {
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("erro", "UNIDADE_NAO_VINCULADA");
@@ -438,6 +445,11 @@ public class GerarToken {
             return Response.ok(body).build();
         }
         return null;
+    }
+
+    private boolean unidadeExiste(String sigla) {
+        return configuracaoUnidadeRepository.listAll().stream()
+                .anyMatch(c -> c.getSigla() != null && c.getSigla().trim().equalsIgnoreCase(sigla));
     }
 
     private static boolean ehSuperusuario(AuthenticatedUser u) {
