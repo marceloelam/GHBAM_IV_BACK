@@ -39,6 +39,16 @@ public class LocalCensoController {
 	}
 
 	@GET
+	@Path("/situacao")
+	public Response situacaoDosLeitos() {
+		AuthenticatedUser user = (AuthenticatedUser) requestContext.getProperty("ghbam.user");
+		if (user == null) {
+			return Response.status(Response.Status.UNAUTHORIZED).build();
+		}
+		return Response.ok(localCensoService.situacaoDosLeitos(user.unidade())).build();
+	}
+
+	@GET
 	@Path("/titulo/{nome}/unidade/{unidade}")
 	public Response xlistarLocal(@PathParam("nome") String nome, @PathParam("unidade") String unidade) {
 		List<LocalCenso> setor = localCensoService.filtarPorLocalCenso(nome, unidade);

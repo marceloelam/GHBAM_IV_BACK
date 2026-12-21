@@ -3,7 +3,9 @@ package br.com.iv.service;
 import java.time.Duration;
 import java.time.LocalDate;
 import br.com.iv.security.AuthenticatedUser;
+import br.com.iv.entity.CirurgiaEvento;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -37,6 +39,9 @@ public class LeitoReservaService {
 
     @Inject
     CirurgiaPreparoService preparo;
+
+    @Inject
+    CirurgiaRastroService rastro;
 
     /** Setor de terapia intensiva, pelo nome (tabela setorcenso com o apelido s). */
     static final String SETOR_UTI_SQL = "upper(s.setor) ~ '\\m(UTI|CTI|UCI)|INTENSIV'";
@@ -192,11 +197,16 @@ public class LeitoReservaService {
                         + "(SELECT max(c.local || ' - ' || s.setor) FROM novointernado n "
                         + "  JOIN localcenso c ON c.idsetorlocalcenso = n.local_idsetorlocalcenso "
                         + "  JOIN setorcenso s ON s.idsetorcenso = c.setorcenso_idsetorcenso "
-                        + "  WHERE n.nbam = a.bam_atual AND n.alta = false AND " + SETOR_UTI_SQL + ") "
+                        + "  WHERE n.nbam = a.bam_atual AND n.alta = false AND " + SETOR_UTI_SQL + "), "
+                        + "CAST(a.data_prevista AS date) < CURRENT_DATE "
                         + "FROM (SELECT x.*, COALESCE(NULLIF(x.idbam, 0), " + BAM_ABERTO_SQL + ") AS bam_atual "
                         + "  FROM cirurgia_agendamento x) a WHERE a.unidade = :unidade AND a.necessita_uti = true "
                         + "AND a.status NOT IN ('SUSPENSA', 'CANCELADA') "
-                        + "AND a.data_prevista >= CURRENT_DATE - 1 AND a.data_prevista < CURRENT_DATE + 8 "
+                        // Operado sem leito de UTI continua 7 dias, ate entrar na UTI ou ter alta.
+                        + "AND a.data_prevista >= CURRENT_DATE - (CASE WHEN a.status = 'ENCERRADA' THEN 7 ELSE 1 END) "
+                        + "AND a.data_prevista < CURRENT_DATE + 8 "
+                        + "AND NOT (a.status = 'ENCERRADA' AND (EXISTS (SELECT 1 FROM bam b WHERE b.idbam = a.bam_atual AND b.daralta = true) "
+                        + "  OR EXISTS (SELECT 1 FROM cirurgia_evento e WHERE e.idcirurgia = a.idcirurgia AND e.acao = '" + LeitoOcupacaoGuard.UTI_ATENDIDA + "'))) "
                         + "ORDER BY a.data_prevista")
                 .setParameter("unidade", unidade)
                 .getResultList();
@@ -216,6 +226,8 @@ public class LeitoReservaService {
             pedido.put("idreserva", linha[7]);
             pedido.put("leitoReservado", linha[8]);
             pedido.put("leitoAtualUti", linha[9]);
+            pedido.put("operadoAntesDeHoje", "ENCERRADA".equals(linha[5]) && Boolean.TRUE.equals(linha[10]));
+            pedido.put("semVaga", linha[7] == null ? semVagaUti(((Number) linha[0]).intValue()) : null);
             pedidos.add(pedido);
         }
 
@@ -241,16 +253,7 @@ public class LeitoReservaService {
     /** No dia da cirurgia: separa um leito de UTI, mesmo com o paciente ainda internado em outro leito. */
     @Transactional
     public Map<String, Object> reservarUti(int idcirurgia, int idleito, String unidade, AuthenticatedUser user) {
-        CirurgiaAgendamento c = CirurgiaAgendamento.findById(idcirurgia);
-        if (c == null || !unidade.equals(c.getUnidade())) {
-            throw new ForbiddenException("A cirurgia não pertence à unidade da sessão.");
-        }
-        if (!c.isNecessitaUti() || List.of("SUSPENSA", "CANCELADA").contains(c.getStatus())) {
-            throw conflito("Esta cirurgia não está pedindo leito de UTI.");
-        }
-        if (c.getDataPrevista().toLocalDate().isAfter(LocalDate.now())) {
-            throw conflito("O leito de UTI é separado no dia da cirurgia.");
-        }
+        CirurgiaAgendamento c = cirurgiaPedindoUti(idcirurgia, unidade);
         preparo.vincularAtendimento(c, user);
         if (c.getIdbam() == null || c.getIdbam() <= 0) {
             throw conflito("Paciente sem atendimento aberto: solicitar a abertura do BAM à recepção.");
@@ -261,7 +264,47 @@ public class LeitoReservaService {
         LocalDateTime agora = LocalDateTime.now();
         LocalDateTime base = c.getDataPrevista().isAfter(agora) ? c.getDataPrevista() : agora;
         int horas = (int) Duration.between(agora, base).toHours() + HORAS_APOS_CIRURGIA;
-        return reservar(idleito, c.getIdbam(), unidade, user.matricula(), true, horas);
+        Map<String, Object> reserva = reservar(idleito, c.getIdbam(), unidade, user.matricula(), true, horas);
+        // Encerra um "sem vaga" informado mais cedo no mesmo dia.
+        rastro.registrar(c, UTI_SEPARADA, reserva.get("leito") + " - " + reserva.get("setor"), null, user);
+        return reserva;
+    }
+
+    private static final String UTI_SEM_VAGA = "UTI SEM VAGA";
+    private static final String UTI_SEPARADA = "UTI SEPARADA";
+
+    /** O NIR avisa o centro cirúrgico de que não há leito de UTI para a cirurgia do dia. */
+    @Transactional
+    public void informarSemVagaUti(int idcirurgia, String motivo, String unidade, AuthenticatedUser user) {
+        CirurgiaAgendamento c = cirurgiaPedindoUti(idcirurgia, unidade);
+        if (motivo == null || motivo.trim().length() < 5) {
+            throw new BadRequestException("Informe o motivo (mínimo de 5 caracteres).");
+        }
+        rastro.registrar(c, UTI_SEM_VAGA, motivo.trim(), null, user);
+    }
+
+    /** Aviso de "sem vaga" de hoje ainda em vigor, ou null. A situação de leitos muda a cada dia. */
+    public String semVagaUti(int idcirurgia) {
+        CirurgiaEvento e = CirurgiaEvento.find("idcirurgia = ?1 and acao in (?2, ?3) and registradoEm >= ?4 order by idevento desc",
+                idcirurgia, UTI_SEM_VAGA, UTI_SEPARADA, LocalDate.now().atStartOfDay()).firstResult();
+        if (e == null || !UTI_SEM_VAGA.equals(e.acao)) {
+            return null;
+        }
+        return e.registradoEm.format(DateTimeFormatter.ofPattern("dd/MM HH:mm")) + " por " + e.profissional + ": " + e.detalhes;
+    }
+
+    private CirurgiaAgendamento cirurgiaPedindoUti(int idcirurgia, String unidade) {
+        CirurgiaAgendamento c = CirurgiaAgendamento.findById(idcirurgia);
+        if (c == null || !unidade.equals(c.getUnidade())) {
+            throw new ForbiddenException("A cirurgia não pertence à unidade da sessão.");
+        }
+        if (!c.isNecessitaUti() || List.of("SUSPENSA", "CANCELADA").contains(c.getStatus())) {
+            throw conflito("Esta cirurgia não está pedindo leito de UTI.");
+        }
+        if (c.getDataPrevista().toLocalDate().isAfter(LocalDate.now())) {
+            throw conflito("O leito de UTI é separado no dia da cirurgia.");
+        }
+        return c;
     }
 
     /** Cirurgia suspensa, cancelada, remarcada ou sem UTI: o leito volta a ficar livre. */

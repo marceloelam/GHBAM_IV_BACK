@@ -1,6 +1,10 @@
 package br.com.iv.service;
 
 import java.io.Serializable;
+import jakarta.persistence.EntityManager;
+import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.core.Response;
+import java.util.Map;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -113,6 +117,9 @@ public class LocalCensoService implements Serializable {
 
 	@Transactional
 	public void alterarSeto(int id, boolean excluido, String quem) {
+		if (excluido) {
+			recusarSeReservado(id);
+		}
 		localCensoRepository.alterarExclusao(id, excluido);
 		if (excluido) {
 			darAltaNoLeito(id, "LEITO EXCLUIDO", quem);
@@ -121,6 +128,38 @@ public class LocalCensoService implements Serializable {
 
 	public long contarInternadosAtivos(int idleito) {
 		return novoInternadoRepository.contarAtivosPorLeito(idleito);
+	}
+
+	@Inject
+	EntityManager entityManager;
+
+	// Reserva ativa do NIR: bloquear ou excluir deixaria a reserva apontando para um leito indisponível.
+	private void recusarSeReservado(int idleito) {
+		List<?> bams = entityManager.createNativeQuery(
+				"SELECT bam FROM leito_reserva WHERE idleito = :leito AND status = 'ATIVA' AND expira_em > LOCALTIMESTAMP")
+				.setParameter("leito", idleito)
+				.getResultList();
+		if (!bams.isEmpty()) {
+			throw new WebApplicationException(Response.status(Response.Status.CONFLICT)
+					.entity(Map.of("erro", "Leito reservado para o BAM n. " + bams.get(0)
+							+ ". Peça ao NIR para cancelar a reserva antes de bloquear ou excluir."))
+					.build());
+		}
+	}
+
+	/** Leitos da unidade com paciente internado ou reserva ativa, para a lista da tela. */
+	public Map<String, Object> situacaoDosLeitos(String unidade) {
+		return Map.of(
+				"ocupados", idsDeLeito("SELECT DISTINCT n.local_idsetorlocalcenso FROM novointernado n "
+						+ "JOIN localcenso c ON c.idsetorlocalcenso = n.local_idsetorlocalcenso "
+						+ "WHERE n.alta = false AND c.unidade = :unidade", unidade),
+				"reservados", idsDeLeito("SELECT r.idleito FROM leito_reserva r WHERE r.status = 'ATIVA' "
+						+ "AND r.expira_em > LOCALTIMESTAMP AND r.unidade = :unidade", unidade));
+	}
+
+	private List<Integer> idsDeLeito(String sql, String unidade) {
+		List<?> linhas = entityManager.createNativeQuery(sql).setParameter("unidade", unidade).getResultList();
+		return linhas.stream().map(id -> ((Number) id).intValue()).toList();
 	}
 
 	// Leito bloqueado/excluído não pode manter paciente internado: todos recebem alta.
@@ -169,6 +208,10 @@ public class LocalCensoService implements Serializable {
 		Optional<LocalCenso> localCensoOp = LocalCenso.findByIdOptional(id);
 		LocalCenso localCenso = localCensoOp
 				.orElseThrow(() -> new NullPointerException("LocalCenso não foi encontrado..."));
+
+		if (dto.isExcluido() || !dto.isDisponivel()) {
+			recusarSeReservado(id);
+		}
 
 		localCenso.setCodigo(dto.getCodigo());
 		localCenso.setLocal(dto.getLocal());

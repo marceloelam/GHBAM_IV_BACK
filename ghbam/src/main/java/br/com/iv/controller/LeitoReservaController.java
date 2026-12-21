@@ -38,6 +38,9 @@ public class LeitoReservaController {
     public record UtiRequest(int idcirurgia, int idleito) {
     }
 
+    public record SemVagaRequest(int idcirurgia, String motivo) {
+    }
+
     @Context
     ContainerRequestContext context;
 
@@ -67,6 +70,14 @@ public class LeitoReservaController {
         AuthenticatedUser user = operador();
         Map<String, Object> reserva = service.reservarUti(request.idcirurgia(), request.idleito(), unidade(), user);
         return Response.status(Response.Status.CREATED).entity(reserva).build();
+    }
+
+    @POST
+    @Path("/uti/semvaga")
+    public Response semVagaUti(SemVagaRequest request) {
+        AuthenticatedUser user = operador();
+        service.informarSemVagaUti(request.idcirurgia(), request.motivo(), unidade(), user);
+        return Response.noContent().build();
     }
 
     @POST

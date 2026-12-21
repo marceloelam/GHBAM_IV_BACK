@@ -363,6 +363,7 @@ public class CirurgiaPreparoService {
         m.put("pendentes", r.stream().filter(i -> "PENDENTE".equals(i.estado())).count());
         m.put("alergias", alergias);
         m.put("reservaNir", reservaNir);
+        m.put("semVagaUti", c.isNecessitaUti() && reservaNir == null ? reservas.semVagaUti(c.getIdcirurgia()) : null);
         m.put("proximoPasso", proximoPasso(c, t, r));
         return m;
     }

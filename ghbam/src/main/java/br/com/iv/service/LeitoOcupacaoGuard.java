@@ -33,6 +33,9 @@ public class LeitoOcupacaoGuard {
             DateTimeFormatter.ofPattern("dd-MM-yyyy"),
             DateTimeFormatter.ofPattern("dd/MM/yyyy"));
 
+    /** Marca no historico da cirurgia: a transferencia de leito sobrescreve o registro e nao guarda a passagem pela UTI. */
+    static final String UTI_ATENDIDA = "UTI ATENDIDA";
+
     @Inject
     EntityManager entityManager;
 
@@ -103,6 +106,7 @@ public class LeitoOcupacaoGuard {
 
     /** Encerra a reserva do BAM: consumida se usou o leito reservado; cancelada se foi para outro. */
     public void encerrarReservaDoBam(int bam, int idleito, String quem) {
+        registrarUtiAtendida(bam, idleito, quem);
         entityManager.createNativeQuery(
                 "UPDATE leito_reserva SET status = CASE WHEN idleito = :leito THEN 'CONSUMIDA' ELSE 'CANCELADA' END, "
                         + "motivo_encerramento = CASE WHEN idleito = :leito THEN 'Paciente alocado no leito reservado' "
@@ -117,6 +121,23 @@ public class LeitoOcupacaoGuard {
                         + "  ON s.idsetorcenso = c.setorcenso_idsetorcenso WHERE " + LeitoReservaService.SETOR_UTI_SQL + "))")
                 .setParameter("leito", idleito)
                 .setParameter("quem", limitar(quem, 80))
+                .setParameter("bam", bam)
+                .executeUpdate();
+    }
+
+    /** Paciente entrou em leito de UTI: o pedido das cirurgias dele sai do quadro do NIR depois de encerradas. */
+    private void registrarUtiAtendida(int bam, int idleito, String quem) {
+        entityManager.createNativeQuery(
+                "INSERT INTO cirurgia_evento (idcirurgia, idpaciente, nomepaciente, unidade, acao, detalhes, profissional) "
+                        + "SELECT a.idcirurgia, a.idpaciente, a.nomepaciente, a.unidade, '" + UTI_ATENDIDA + "', "
+                        + "'Paciente alocado em leito de UTI', :quem FROM cirurgia_agendamento a "
+                        + "WHERE a.idbam = :bam AND a.necessita_uti = true AND a.status NOT IN ('SUSPENSA', 'CANCELADA') "
+                        + "AND EXISTS (SELECT 1 FROM localcenso c JOIN setorcenso s ON s.idsetorcenso = c.setorcenso_idsetorcenso "
+                        + "  WHERE c.idsetorlocalcenso = :leito AND " + LeitoReservaService.SETOR_UTI_SQL + ") "
+                        + "AND NOT EXISTS (SELECT 1 FROM cirurgia_evento e WHERE e.idcirurgia = a.idcirurgia "
+                        + "  AND e.acao = '" + UTI_ATENDIDA + "')")
+                .setParameter("leito", idleito)
+                .setParameter("quem", limitar(quem, 160))
                 .setParameter("bam", bam)
                 .executeUpdate();
     }
