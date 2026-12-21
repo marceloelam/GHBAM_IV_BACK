@@ -2,6 +2,7 @@ package br.com.iv.service;
 
 import java.time.Duration;
 import java.time.LocalDate;
+import br.com.iv.security.AuthenticatedUser;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -34,6 +35,9 @@ public class LeitoReservaService {
     @Inject
     EntityManager entityManager;
 
+    @Inject
+    CirurgiaPreparoService preparo;
+
     /** Setor de terapia intensiva, pelo nome (tabela setorcenso com o apelido s). */
     static final String SETOR_UTI_SQL = "upper(s.setor) ~ '\\m(UTI|CTI|UCI)|INTENSIV'";
 
@@ -45,6 +49,10 @@ public class LeitoReservaService {
 
     private static final String LEITOS_UTI_SQL = "SELECT c.idsetorlocalcenso FROM localcenso c "
             + "JOIN setorcenso s ON s.idsetorcenso = c.setorcenso_idsetorcenso WHERE " + SETOR_UTI_SQL;
+
+    /** BAM aberto do paciente na unidade: a mesma regra de CirurgiaPreparoService.vincularAtendimento. */
+    private static final String BAM_ABERTO_SQL = "(SELECT max(b.idbam) FROM bam b WHERE b.paciente_idpaciente = x.idpaciente "
+            + "AND upper(b.unidade) = upper(x.unidade) AND b.daralta = false AND b.data >= CURRENT_DATE - 90)";
 
     /** Quanto o leito de UTI da cirurgia segue separado depois do horário previsto, se ninguém o liberar. */
     private static final int HORAS_APOS_CIRURGIA = 72;
@@ -173,19 +181,20 @@ public class LeitoReservaService {
     public Map<String, Object> pedidosUti(String unidade) {
         @SuppressWarnings("unchecked")
         List<Object[]> linhas = entityManager.createNativeQuery(
-                "SELECT a.idcirurgia, a.numero, a.nomepaciente, a.idbam, to_char(a.data_prevista, 'DD/MM HH24:MI'), a.status, "
+                "SELECT a.idcirurgia, a.numero, a.nomepaciente, a.bam_atual, to_char(a.data_prevista, 'DD/MM HH24:MI'), a.status, "
                         + "CAST(a.data_prevista AS date) <= CURRENT_DATE, "
-                        + "(SELECT r.id FROM leito_reserva r WHERE r.bam = a.idbam AND r.status = 'ATIVA' "
+                        + "(SELECT r.id FROM leito_reserva r WHERE r.bam = a.bam_atual AND r.status = 'ATIVA' "
                         + "  AND r.expira_em > LOCALTIMESTAMP AND r.idleito IN (" + LEITOS_UTI_SQL + ")), "
                         + "(SELECT c.local || ' - ' || s.setor FROM leito_reserva r "
                         + "  JOIN localcenso c ON c.idsetorlocalcenso = r.idleito "
                         + "  JOIN setorcenso s ON s.idsetorcenso = c.setorcenso_idsetorcenso "
-                        + "  WHERE r.bam = a.idbam AND r.status = 'ATIVA' AND r.expira_em > LOCALTIMESTAMP AND " + SETOR_UTI_SQL + "), "
+                        + "  WHERE r.bam = a.bam_atual AND r.status = 'ATIVA' AND r.expira_em > LOCALTIMESTAMP AND " + SETOR_UTI_SQL + "), "
                         + "(SELECT max(c.local || ' - ' || s.setor) FROM novointernado n "
                         + "  JOIN localcenso c ON c.idsetorlocalcenso = n.local_idsetorlocalcenso "
                         + "  JOIN setorcenso s ON s.idsetorcenso = c.setorcenso_idsetorcenso "
-                        + "  WHERE n.nbam = a.idbam AND n.alta = false AND " + SETOR_UTI_SQL + ") "
-                        + "FROM cirurgia_agendamento a WHERE a.unidade = :unidade AND a.necessita_uti = true "
+                        + "  WHERE n.nbam = a.bam_atual AND n.alta = false AND " + SETOR_UTI_SQL + ") "
+                        + "FROM (SELECT x.*, COALESCE(NULLIF(x.idbam, 0), " + BAM_ABERTO_SQL + ") AS bam_atual "
+                        + "  FROM cirurgia_agendamento x) a WHERE a.unidade = :unidade AND a.necessita_uti = true "
                         + "AND a.status NOT IN ('SUSPENSA', 'CANCELADA') "
                         + "AND a.data_prevista >= CURRENT_DATE - 1 AND a.data_prevista < CURRENT_DATE + 8 "
                         + "ORDER BY a.data_prevista")
@@ -231,7 +240,7 @@ public class LeitoReservaService {
 
     /** No dia da cirurgia: separa um leito de UTI, mesmo com o paciente ainda internado em outro leito. */
     @Transactional
-    public Map<String, Object> reservarUti(int idcirurgia, int idleito, String unidade, String quem) {
+    public Map<String, Object> reservarUti(int idcirurgia, int idleito, String unidade, AuthenticatedUser user) {
         CirurgiaAgendamento c = CirurgiaAgendamento.findById(idcirurgia);
         if (c == null || !unidade.equals(c.getUnidade())) {
             throw new ForbiddenException("A cirurgia não pertence à unidade da sessão.");
@@ -242,8 +251,9 @@ public class LeitoReservaService {
         if (c.getDataPrevista().toLocalDate().isAfter(LocalDate.now())) {
             throw conflito("O leito de UTI é separado no dia da cirurgia.");
         }
+        preparo.vincularAtendimento(c, user);
         if (c.getIdbam() == null || c.getIdbam() <= 0) {
-            throw conflito("A cirurgia ainda não tem BAM. Peça ao centro cirúrgico para vincular o atendimento.");
+            throw conflito("Paciente sem atendimento aberto: solicitar a abertura do BAM à recepção.");
         }
         if (contar("SELECT count(*) FROM (" + LEITOS_UTI_SQL + " AND c.idsetorlocalcenso = :id) u", idleito) == 0) {
             throw conflito("O leito escolhido não é de UTI.");
@@ -251,7 +261,7 @@ public class LeitoReservaService {
         LocalDateTime agora = LocalDateTime.now();
         LocalDateTime base = c.getDataPrevista().isAfter(agora) ? c.getDataPrevista() : agora;
         int horas = (int) Duration.between(agora, base).toHours() + HORAS_APOS_CIRURGIA;
-        return reservar(idleito, c.getIdbam(), unidade, quem, true, horas);
+        return reservar(idleito, c.getIdbam(), unidade, user.matricula(), true, horas);
     }
 
     /** Cirurgia suspensa, cancelada, remarcada ou sem UTI: o leito volta a ficar livre. */

@@ -205,8 +205,10 @@ public class ProcedimentosSusRepository implements PanacheRepository<Procediment
 	 */
 	@SuppressWarnings("unchecked")
 	public List<ProcedimentosSus> procediment2(String texto) {
-		String sql = "select distinct on (pa_id) pa_id as pa_id_unico, s_proced.* from s_proced "
-				+ "where UPPER(pa_dc) like :texto order by pa_id, pa_cmp desc limit 200";
+		// Grupo 04 (cirurgico) primeiro, para o limite de 200 nao o cortar.
+		String sql = "select * from (select distinct on (pa_id) pa_id as pa_id_unico, s_proced.* from s_proced "
+				+ "where UPPER(pa_dc) like :texto order by pa_id, pa_cmp desc) p "
+				+ "order by case when p.pa_id like '04%' then 0 else 1 end, p.pa_id limit 200";
 
 		return getEntityManager().createNativeQuery(sql, ProcedimentosSus.class)
 				.setParameter("texto", "%" + (texto == null ? "" : texto.toUpperCase()) + "%")

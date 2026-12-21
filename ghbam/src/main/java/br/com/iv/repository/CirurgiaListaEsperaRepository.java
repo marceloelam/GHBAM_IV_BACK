@@ -31,7 +31,7 @@ public class CirurgiaListaEsperaRepository implements PanacheRepository<Cirurgia
             params.add(status);
         }
         if (especialidade != null && !especialidade.isBlank()) {
-            jpql.append(" and especialidade = ?").append(params.size() + 1);
+            jpql.append(" and upper(especialidade) = upper(?").append(params.size() + 1).append(")");
             params.add(especialidade);
         }
         List<CirurgiaListaEspera> itens = new ArrayList<>(list(jpql.toString(), params.toArray()));

@@ -65,7 +65,7 @@ public class LeitoReservaController {
     @Path("/uti")
     public Response reservarUti(UtiRequest request) {
         AuthenticatedUser user = operador();
-        Map<String, Object> reserva = service.reservarUti(request.idcirurgia(), request.idleito(), unidade(), user.matricula());
+        Map<String, Object> reserva = service.reservarUti(request.idcirurgia(), request.idleito(), unidade(), user);
         return Response.status(Response.Status.CREATED).entity(reserva).build();
     }
 
