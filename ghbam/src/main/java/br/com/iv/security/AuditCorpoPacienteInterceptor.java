@@ -10,10 +10,7 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-
 import jakarta.annotation.Priority;
-import jakarta.inject.Inject;
 import jakarta.ws.rs.Priorities;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.MediaType;
@@ -25,8 +22,7 @@ import jakarta.ws.rs.ext.ReaderInterceptorContext;
  * Para o log dizer "para quem": muitos "salvar" mandam o paciente no corpo (idbam, idpaciente...) e nao no
  * path. Ao ler o corpo JSON para o recurso, este interceptor procura so esses campos numericos e deixa a
  * referencia na propriedade {@link #PROPRIEDADE}, que o AuditRequestFilter usa quando o path nao traz o
- * paciente. O corpo segue intacto para o recurso. O resumo do que foi enviado (com os sigilos de
- * {@link AuditAlteracoes}) so vai para o log quando o Hibernate nao capturou a alteracao.
+ * paciente. O corpo segue intacto para o recurso; nada do corpo vai para o log alem do numero.
  *
  * ReaderInterceptor (e nao ContainerRequestFilter) porque no RESTEasy Reactive o corpo so pode ser lido
  * com seguranca quando o proprio recurso o le.
@@ -58,9 +54,6 @@ public class AuditCorpoPacienteInterceptor implements ReaderInterceptor {
             "\"(idbam|nbam|numerobam|bamid|bamnumero|bam|idpaciente|iddopaciente|pacienteid|prontuario)\"\\s*:\\s*\"?(\\d{1,12})\"?",
             Pattern.CASE_INSENSITIVE);
 
-    @Inject
-    ObjectMapper objectMapper;
-
     @Override
     public Object aroundReadFrom(ReaderInterceptorContext context) throws IOException, WebApplicationException {
         MediaType tipo = context.getMediaType();
@@ -86,7 +79,6 @@ public class AuditCorpoPacienteInterceptor implements ReaderInterceptor {
         try {
             String[] referencia = extrair(new String(corpo, StandardCharsets.UTF_8));
             if (referencia != null) context.setProperty(PROPRIEDADE, referencia);
-            context.setProperty(AuditAlteracoes.PROPRIEDADE_CORPO, AuditAlteracoes.resumirCorpo(objectMapper, corpo));
         } catch (RuntimeException ignorado) {
             // Auditoria nunca pode atrapalhar a requisicao.
         }

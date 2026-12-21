@@ -216,8 +216,7 @@ public class AuditRequestFilter implements ContainerRequestFilter, ContainerResp
         dto.setHora(LocalTime.now().format(HORA_FORMAT));
         dto.setEvento(buildEvent(action, method, path, status, user, clientIp(requestContext),
                 status >= 400 ? motivoDaResposta(responseContext.getEntity()) : "",
-                telaDoCabecalho(requestContext.getHeaderString(CABECALHO_TELA)),
-                status < 400 && (mutating || legacyGetWrite) ? oQueFoiFeito(requestContext, path) : ""));
+                telaDoCabecalho(requestContext.getHeaderString(CABECALHO_TELA))));
         // Unidade da sessao (claim do JWT, muda na troca de unidade). user.unidade() e a do
         // cadastro: quem trabalha em mais de uma unidade caia no log da unidade errada.
         String unidadeSessao = securityPermissionService.unidadeDaSessao(requestContext);
@@ -440,7 +439,7 @@ public class AuditRequestFilter implements ContainerRequestFilter, ContainerResp
     }
 
     private String buildEvent(String action, String method, String path, int status, AuditUserContext user, String ip,
-            String motivo, String tela, String feito) {
+            String motivo, String tela) {
         StringBuilder sb = new StringBuilder();
         sb.append(user.nome()).append(" (matricula ").append(user.matricula()).append(") ");
         sb.append(action).append(": ").append(method).append(" /").append(path);
@@ -450,9 +449,6 @@ public class AuditRequestFilter implements ContainerRequestFilter, ContainerResp
         }
         if (motivo != null && !motivo.isBlank()) {
             sb.append(" | motivo=").append(trimTo(motivo.replaceAll("\\s+", " "), 300));
-        }
-        if (!feito.isBlank()) {
-            sb.append(" | ").append(feito);
         }
         if (!user.cargo().isBlank()) {
             sb.append(" | cargo=").append(user.cargo());
@@ -466,19 +462,7 @@ public class AuditRequestFilter implements ContainerRequestFilter, ContainerResp
         if (!user.userAgent().isBlank()) {
             sb.append(" | agent=").append(trimTo(user.userAgent(), 180));
         }
-        return trimTo(sb.toString(), 3600);
-    }
-
-    // "alteracoes=" e o antes/depois capturado pelo Hibernate; sem isso (SQL direto) vale o que a tela enviou.
-    private static String oQueFoiFeito(ContainerRequestContext requestContext, String path) {
-        if (requestContext.getProperty(AuditAlteracoes.PROPRIEDADE) instanceof java.util.List<?> registros
-                && !registros.isEmpty()) {
-            return "alteracoes=" + AuditAlteracoes.juntar(registros);
-        }
-        // Conversa e pergunta a IA sao conteudo livre do usuario: nao vao para o log.
-        if (path.contains("chat") || path.contains("rag") || path.startsWith("ia")) return "";
-        return requestContext.getProperty(AuditAlteracoes.PROPRIEDADE_CORPO) instanceof String enviado
-                && !enviado.isBlank() ? "enviado=" + enviado : "";
+        return trimTo(sb.toString(), 2400);
     }
 
     private String clientIp(ContainerRequestContext requestContext) {
