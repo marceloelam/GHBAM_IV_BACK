@@ -35,6 +35,9 @@ public class LeitoReservaController {
     public record CancelamentoRequest(String motivo) {
     }
 
+    public record UtiRequest(int idcirurgia, int idleito) {
+    }
+
     @Context
     ContainerRequestContext context;
 
@@ -49,6 +52,21 @@ public class LeitoReservaController {
     public Response listarAtivas() {
         operador();
         return Response.ok(service.listarAtivas(unidade())).build();
+    }
+
+    @GET
+    @Path("/uti")
+    public Response pedidosUti() {
+        operador();
+        return Response.ok(service.pedidosUti(unidade())).build();
+    }
+
+    @POST
+    @Path("/uti")
+    public Response reservarUti(UtiRequest request) {
+        AuthenticatedUser user = operador();
+        Map<String, Object> reserva = service.reservarUti(request.idcirurgia(), request.idleito(), unidade(), user.matricula());
+        return Response.status(Response.Status.CREATED).entity(reserva).build();
     }
 
     @POST

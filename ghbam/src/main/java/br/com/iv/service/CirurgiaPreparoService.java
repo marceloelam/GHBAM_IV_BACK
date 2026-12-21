@@ -32,7 +32,6 @@ import br.com.iv.entity.CirurgiaProcedimento;
 import br.com.iv.entity.CirurgiaSrpa;
 import br.com.iv.entity.CirurgiaTempo;
 import br.com.iv.entity.EvidenciaAssistencial;
-import br.com.iv.entity.LeitoReserva;
 import br.com.iv.entity.Pacientes;
 import br.com.iv.entity.ProntuarioClinicoItem;
 import br.com.iv.security.AuthenticatedUser;
@@ -72,6 +71,9 @@ public class CirurgiaPreparoService {
 
     @Inject
     CmeService cmeService;
+
+    @Inject
+    LeitoReservaService reservas;
 
     CirurgiaAgendamento cirurgia(int id) {
         CirurgiaAgendamento c = CirurgiaAgendamento.findById((long) id);
@@ -339,12 +341,13 @@ public class CirurgiaPreparoService {
             r.add(new Item("HEMOTERAPIA", "Reserva de sangue", ok ? "OK" : "PENDENTE",
                     ok ? "" : "Aguardando a liberação da agência transfusional.", "PREPARO"));
         }
+        String reservaNir = null;
         if (c.isNecessitaUti()) {
+            reservaNir = reservaDoNir(c);
             boolean informado = p != null && !vazio(p.leitoUti);
-            boolean ok = informado || (c.getIdbam() != null && c.getIdbam() > 0
-                    && LeitoReserva.count("bam = ?1 and status = 'ATIVA'", c.getIdbam()) > 0);
+            boolean ok = informado || reservaNir != null;
             r.add(new Item("UTI", "Leito de UTI", ok ? "OK" : "PENDENTE",
-                    ok ? (informado ? p.leitoUti : "Reservado pelo NIR.")
+                    ok ? (reservaNir != null ? "Reservado pelo NIR: " + reservaNir : p.leitoUti)
                             : "Reserve com o NIR e informe o leito na aba Preparo.",
                     "PREPARO"));
         }
@@ -359,8 +362,21 @@ public class CirurgiaPreparoService {
         m.put("itens", r);
         m.put("pendentes", r.stream().filter(i -> "PENDENTE".equals(i.estado())).count());
         m.put("alergias", alergias);
+        m.put("reservaNir", reservaNir);
         m.put("proximoPasso", proximoPasso(c, t, r));
         return m;
+    }
+
+    /** Leito reservado pelo NIR para o BAM da cirurgia e ainda dentro da validade. */
+    private String reservaDoNir(CirurgiaAgendamento c) {
+        if (c.getIdbam() == null || c.getIdbam() <= 0) {
+            return null;
+        }
+        return reservas.listarAtivas(c.getUnidade()).stream()
+                .filter(r -> c.getIdbam().equals(r.get("bam")) && LeitoReservaService.setorDeUti((String) r.get("setor")))
+                .map(r -> r.get("leito") + " - " + r.get("setor"))
+                .findFirst()
+                .orElse(null);
     }
 
     private String lado(CirurgiaAgendamento c) {

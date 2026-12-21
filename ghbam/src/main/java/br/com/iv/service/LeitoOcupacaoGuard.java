@@ -107,7 +107,14 @@ public class LeitoOcupacaoGuard {
                 "UPDATE leito_reserva SET status = CASE WHEN idleito = :leito THEN 'CONSUMIDA' ELSE 'CANCELADA' END, "
                         + "motivo_encerramento = CASE WHEN idleito = :leito THEN 'Paciente alocado no leito reservado' "
                         + "ELSE 'Paciente alocado em outro leito' END, "
-                        + "encerrada_em = LOCALTIMESTAMP, encerrada_por = :quem WHERE bam = :bam AND status = 'ATIVA'")
+                        + "encerrada_em = LOCALTIMESTAMP, encerrada_por = :quem WHERE bam = :bam AND status = 'ATIVA' "
+                        + "AND NOT (idleito <> :leito "
+                        + "AND EXISTS (SELECT 1 FROM cirurgia_agendamento a WHERE a.idbam = leito_reserva.bam "
+                        + "  AND a.necessita_uti = true AND a.status NOT IN ('SUSPENSA', 'CANCELADA')) "
+                        + "AND idleito IN (SELECT c.idsetorlocalcenso FROM localcenso c JOIN setorcenso s "
+                        + "  ON s.idsetorcenso = c.setorcenso_idsetorcenso WHERE " + LeitoReservaService.SETOR_UTI_SQL + ") "
+                        + "AND :leito NOT IN (SELECT c.idsetorlocalcenso FROM localcenso c JOIN setorcenso s "
+                        + "  ON s.idsetorcenso = c.setorcenso_idsetorcenso WHERE " + LeitoReservaService.SETOR_UTI_SQL + "))")
                 .setParameter("leito", idleito)
                 .setParameter("quem", limitar(quem, 80))
                 .setParameter("bam", bam)

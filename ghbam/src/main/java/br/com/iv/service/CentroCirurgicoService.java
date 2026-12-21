@@ -60,6 +60,9 @@ public class CentroCirurgicoService {
     CirurgiaPreparoService preparoService;
 
     @Inject
+    LeitoReservaService leitoReservas;
+
+    @Inject
     CirurgiaSrpaService srpaService;
 
     @Inject
@@ -348,6 +351,7 @@ public class CentroCirurgicoService {
         Map<String, Object> antes = retrato(c);
         boolean suspensa = CirurgiaStatus.SUSPENSA.name().equals(c.getStatus());
         LocalDateTime dataAnterior = c.getDataPrevista();
+        boolean pediaUti = c.isNecessitaUti();
         Integer salaAnterior = c.getIdsala();
         LocalDateTime nova = parseData(dto.getDataPrevista());
         boolean mudouData = nova != null && !nova.equals(dataAnterior.withSecond(0).withNano(0));
@@ -436,6 +440,10 @@ public class CentroCirurgicoService {
                 CirurgiaSuspensao.update("remarcada = true where idcirurgia = ?1", idcirurgia);
             }
             CirurgiaListaEspera.update("dataPrevista = ?1 where idcirurgia = ?2", c.getDataPrevista(), idcirurgia);
+        }
+        boolean mudouDia = mudouData && !c.getDataPrevista().toLocalDate().equals(dataAnterior.toLocalDate());
+        if (pediaUti && (mudouDia || !c.isNecessitaUti())) {
+            leitoReservas.liberarUti(c, "Cirurgia remarcada ou sem necessidade de UTI", user == null ? null : user.matricula());
         }
         agendamentoRepository.flush();
         String mudou = CirurgiaRegras.diferencas(antes, retrato(c));
@@ -624,6 +632,9 @@ public class CentroCirurgicoService {
         c.setAtualizadoEm(LocalDateTime.now());
         c.setUsuarioAtualizacao(user == null ? null : user.matricula());
         fluxoCirurgicoAssistencial.cancelarDemandasAbertas(c, "Cirurgia suspensa: " + texto(dto.getMotivo()), user);
+        if (c.isNecessitaUti()) {
+            leitoReservas.liberarUti(c, "Cirurgia suspensa", user == null ? null : user.matricula());
+        }
 
         if (Boolean.TRUE.equals(dto.getDevolverParaListaEspera())) {
             CirurgiaListaEspera espera = CirurgiaListaEspera.find("idcirurgia", idcirurgia).firstResult();
@@ -657,6 +668,9 @@ public class CentroCirurgicoService {
         c.setAtualizadoEm(LocalDateTime.now());
         c.setUsuarioAtualizacao(user == null ? null : user.matricula());
         fluxoCirurgicoAssistencial.cancelarDemandasAbertas(c, "Cirurgia cancelada: " + texto(motivo), user);
+        if (c.isNecessitaUti()) {
+            leitoReservas.liberarUti(c, "Cirurgia cancelada", user == null ? null : user.matricula());
+        }
         // O paciente continua precisando da cirurgia: volta a aguardar em vez de ficar preso em AGENDADA.
         CirurgiaListaEspera espera = CirurgiaListaEspera.find("idcirurgia", idcirurgia).firstResult();
         if (espera != null && "AGENDADA".equals(espera.getStatus())) {
@@ -697,6 +711,9 @@ public class CentroCirurgicoService {
             throw new IllegalArgumentException(
                     "A cirurgia " + texto(c.getNumero()) + " já está em execucao ou encerrada (" + status
                             + ") e não pode ser excluída. Suspenda ou cancele a cirurgia.");
+        }
+        if (c.isNecessitaUti()) {
+            leitoReservas.liberarUti(c, "Cirurgia excluída do mapa", user == null ? null : user.matricula());
         }
         CirurgiaProcedimento.delete("idcirurgia", idcirurgia);
         CirurgiaEquipe.delete("idcirurgia", idcirurgia);
