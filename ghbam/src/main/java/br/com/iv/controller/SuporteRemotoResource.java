@@ -75,6 +75,17 @@ public class SuporteRemotoResource {
 		public String descricao;
 		public String rustdeskId;
 		public String observacao;
+		/** Só no "meu ID": nome e IP do computador, informados pelo agente (endereço para preparar o acesso). */
+		public String computador;
+		public String ip;
+	}
+
+	private static final Pattern NOME_COMPUTADOR = Pattern.compile("^[A-Za-z0-9._-]{1,63}$");
+	private static final Pattern IPV4 = Pattern.compile("^\\d{1,3}(\\.\\d{1,3}){3}$");
+
+	private static String ouNulo(String v, Pattern p) {
+		String t = texto(v);
+		return p.matcher(t).matches() ? t : null;
 	}
 
 	public static class SolicitacaoDto {
@@ -493,9 +504,10 @@ public class SuporteRemotoResource {
 		Sessao s = sessaoBase();
 		if (s == null) return erro(Response.Status.UNAUTHORIZED, "Sessão não identificada.");
 		@SuppressWarnings("unchecked")
-		List<Object> rs = em.createNativeQuery("SELECT rustdesk_id FROM suporte_remoto_id_usuario WHERE matricula = :m AND unidade = :u")
+		List<Object[]> rs = em.createNativeQuery("SELECT rustdesk_id, computador, ip FROM suporte_remoto_id_usuario WHERE matricula = :m AND unidade = :u")
 				.setParameter("m", s.matricula().toUpperCase()).setParameter("u", s.unidade()).getResultList();
-		return Response.ok(Map.of("rustdeskId", rs.isEmpty() ? "" : texto(rs.get(0)))).build();
+		Object[] r = rs.isEmpty() ? new Object[3] : rs.get(0);
+		return Response.ok(Map.of("rustdeskId", texto(r[0]), "computador", texto(r[1]), "ip", texto(r[2]))).build();
 	}
 
 	/** O próprio usuário informa (ou limpa, com valor vazio) o ID GhbamDesk do computador que usa nesta unidade. */
@@ -514,9 +526,11 @@ public class SuporteRemotoResource {
 			return Response.noContent().build();
 		}
 		if (!ID_RUSTDESK.matcher(id).matches()) return erro(Response.Status.BAD_REQUEST, "O ID GhbamDesk deve ter de 6 a 16 letras ou números.");
-		em.createNativeQuery("INSERT INTO suporte_remoto_id_usuario (matricula, unidade, rustdesk_id) VALUES (:m, :u, :r)"
-				+ " ON CONFLICT (matricula, unidade) DO UPDATE SET rustdesk_id = EXCLUDED.rustdesk_id, atualizado_em = now()")
-				.setParameter("m", mat).setParameter("u", corta(s.unidade(), 20)).setParameter("r", id).executeUpdate();
+		em.createNativeQuery("INSERT INTO suporte_remoto_id_usuario (matricula, unidade, rustdesk_id, computador, ip) VALUES (:m, :u, :r, :c, :ip)"
+				+ " ON CONFLICT (matricula, unidade) DO UPDATE SET rustdesk_id = EXCLUDED.rustdesk_id, computador = EXCLUDED.computador,"
+				+ " ip = EXCLUDED.ip, atualizado_em = now()")
+				.setParameter("m", mat).setParameter("u", corta(s.unidade(), 20)).setParameter("r", id)
+				.setParameter("c", ouNulo(d.computador, NOME_COMPUTADOR)).setParameter("ip", ouNulo(d.ip, IPV4)).executeUpdate();
 		registrar(s, "INFORMAR o próprio ID GhbamDesk " + id);
 		return Response.noContent().build();
 	}

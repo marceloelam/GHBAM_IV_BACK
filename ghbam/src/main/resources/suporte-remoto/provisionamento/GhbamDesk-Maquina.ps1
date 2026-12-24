@@ -77,7 +77,47 @@ function Ler-Id {
     return ''
 }
 
+# GhbamDesk do computador todo (GhbamDesk-maquina.msi, copiado junto pelo agente do administrador).
+# Roda como SYSTEM: e a TI instalando, permitido pela politica que barra o usuario comum.
+function Instalar-GhbamDesk {
+    $msi = Join-Path $dir 'GhbamDesk-maquina.msi'
+    if (-not (Test-Path -LiteralPath $msi)) { return }
+    $log = Join-Path $dir 'msi.log'
+    $p = Start-Process -FilePath msiexec.exe -ArgumentList @('/i', ('"' + $msi + '"'), '/qn', '/norestart', '/l*', ('"' + $log + '"')) -Wait -PassThru
+    # Politica do dominio pode barrar .msi ate como SYSTEM: segue so com a senha (o principal), sem travar.
+    if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { Passo ('ghbamdesk-recusado-' + $p.ExitCode); return }
+    Passo 'ghbamdesk'
+    $pasta = Join-Path $env:ProgramFiles 'GhbamDesk'
+
+    # Sem RustDesk de servico: instala o que vem no pacote (como SYSTEM ele vira servico).
+    if (-not (Test-Path -LiteralPath $Exe) -or -not (Get-Service -Name RustDesk -ErrorAction SilentlyContinue)) {
+        $inst = Get-ChildItem -LiteralPath $pasta -Filter 'rustdesk-host=*.exe' | Select-Object -First 1
+        if ($inst) {
+            Start-Process -FilePath $inst.FullName -ArgumentList '--silent-install' -Wait
+            $limite = (Get-Date).AddSeconds(90)
+            while (-not ((Test-Path -LiteralPath $Exe) -and (Get-Service -Name RustDesk -ErrorAction SilentlyContinue)) -and (Get-Date) -lt $limite) { Start-Sleep -Seconds 2 }
+            Start-Sleep -Seconds 5
+            Passo 'rustdesk'
+        }
+    }
+
+    # Agente ja na sessao de quem esta logado (senao so no proximo login): tarefa do grupo Usuarios.
+    try {
+        $usuarios = (New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-545').Translate([Security.Principal.NTAccount]).Value
+        $acao = New-ScheduledTaskAction -Execute (Join-Path $pasta 'jre\bin\javaw.exe') -Argument ('-jar "' + (Join-Path $pasta 'agente.jar') + '"')
+        $quem = New-ScheduledTaskPrincipal -GroupId $usuarios -RunLevel Limited
+        $cfg = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+        Register-ScheduledTask -TaskName 'GhbamDeskAgente' -Action $acao -Principal $quem -Settings $cfg -Force | Out-Null
+        # Fica registrada (sem gatilho): apagar a tarefa poderia encerrar o agente que ela acabou de abrir.
+        Start-ScheduledTask -TaskName 'GhbamDeskAgente'
+        Passo 'agente'
+    } catch {
+        Passo 'agente-no-proximo-login'
+    }
+}
+
 try {
+    if ($Modo -eq 'aplicar') { Instalar-GhbamDesk }
     $pw = ''
     if (Test-Path -LiteralPath $pwFile) {
         $pw = ([IO.File]::ReadAllText($pwFile)).Trim()
