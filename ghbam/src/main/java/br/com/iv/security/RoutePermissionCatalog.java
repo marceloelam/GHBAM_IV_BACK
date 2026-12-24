@@ -38,6 +38,8 @@ public class RoutePermissionCatalog {
             // Aviso geral (modal com "Entendido"): enviar é da administração e do coordenador (só a própria
             // equipe, conferido no AvisoGeralResource). Receber ("aviso-geral/meus") é de qualquer autenticado.
             entry("aviso-geral", "kadm", "pcoordenadorsetor"),
+            // Suporte remoto (RustDesk): kadm + psuporteremoto (conferido no SuporteRemotoResource).
+            entry("suporte-remoto", "psuporteremoto"),
             entry("salas", "pcadsalas", "kadm"),
             entry("setores", "pcadsetores", "kadm"),
             entry("unidades", "pcadunidades", "kadm"),

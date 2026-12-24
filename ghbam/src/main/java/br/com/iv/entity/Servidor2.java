@@ -129,6 +129,9 @@ public class Servidor2 extends PanacheEntityBase implements Serializable {
 	private Boolean pprotocoloaprovacao;
 	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
 	private Boolean pfluxopacientes;
+	// V300: suporte remoto (RustDesk) — exigido junto com kadm.
+	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+	private Boolean psuporteremoto;
 	// Itens do menu Recepção que passaram a ter acesso próprio (V254).
 	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
 	private Boolean pdrives;
@@ -514,6 +517,7 @@ public class Servidor2 extends PanacheEntityBase implements Serializable {
 		prhponto = false;
 		pprotocoloaprovacao = false;
 		pfluxopacientes = false;
+		psuporteremoto = false;
 		pdrives = false;
 		plistaagendamentos = false;
 		plocalizaratendimento = false;

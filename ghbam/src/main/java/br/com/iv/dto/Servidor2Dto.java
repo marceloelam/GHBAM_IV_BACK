@@ -107,6 +107,7 @@ public class Servidor2Dto implements Serializable {
 	private Boolean prhponto;
 	private Boolean pprotocoloaprovacao;
 	private Boolean pfluxopacientes;
+	private Boolean psuporteremoto;
 	private Boolean pdrives;
 	private Boolean plistaagendamentos;
 	private Boolean plocalizaratendimento;

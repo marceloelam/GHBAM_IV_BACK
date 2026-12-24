@@ -1,0 +1,4 @@
+# Um computador por linha (nome ou IP). Linhas com # são ignoradas.
+# Exemplos:
+# PC-RECEPCAO1
+# 10.0.0.15

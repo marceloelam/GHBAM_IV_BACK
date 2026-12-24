@@ -54,7 +54,10 @@ public class RbacRequestFilter implements ContainerRequestFilter {
             "rh/ponto/meu",
             // Avisos gerais do proprio usuario (listar e dar "Entendido"); o recurso filtra pela unidade
             // e pela matricula do token.
-            "aviso-geral/meus");
+            "aviso-geral/meus",
+            // Suporte remoto: o usuario ve e responde (Permitir/Negar) so os pedidos de acesso dirigidos a ele; o recurso filtra pela matricula do token.
+            "suporte-remoto/minhas",
+            "suporte-remoto/meu-id");
 
     // Criar uma ocorrencia de sistema (POST na raiz) e' liberado a qualquer
     // usuario autenticado: e' o mesmo endpoint usado tanto por um registro

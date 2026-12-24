@@ -1,0 +1,45 @@
+Kit de provisionamento do GhbamDesk (somente para a TI / administrativo com "Suporte remoto")
+==========================================================================================
+
+Primeiro, no SEU computador (de onde você vai controlar os outros)
+  Na pasta acima desta, clique duas vezes em instalar.bat. Ele instala o GhbamDesk e o agente do
+  GHBAM, que abre a conexão direto pelo botão "Abrir GhbamDesk", sem o aviso do navegador.
+
+Para que serve o kit (esta pasta)
+  Deixa cada computador pronto para o suporte remoto entrar SEM DIGITAR SENHA e SEM o painel
+  "Conectado" aparecer na tela do usuário. O acesso continua passando pelo GHBAM: autorização do
+  usuário (Permitir/Negar) ou emergência com justificativa, e tudo vai para o log da unidade.
+
+O que precisa antes
+  1. Em cada computador: o GhbamDesk instalado como SERVIÇO (C:\Program Files\RustDesk).
+     Instalação só de usuário não serve; o script avisa "RustDesk de serviço não instalado".
+  2. Uma conta de administrador do domínio (acesso a \\computador\c$ e ao Agendador de Tarefas).
+  3. A matrícula de um administrativo com a permissão "Suporte remoto (GhbamDesk)", na unidade
+     dos computadores.
+  4. Produção: a variável GHBAM_SUPORTE_REMOTO_KEY definida no servidor do GHBAM. Se ela for
+     trocada, as senhas guardadas deixam de abrir: rode o script de novo.
+
+Como usar (PowerShell, na pasta do kit)
+  1. Edite computadores.txt (um nome ou IP por linha).
+  2. Confira primeiro, sem mudar nada:
+       powershell -ExecutionPolicy Bypass -File .\Provisionar-GhbamDesk.ps1 -Lista .\computadores.txt -SoVerificar
+  3. Aplique:
+       powershell -ExecutionPolicy Bypass -File .\Provisionar-GhbamDesk.ps1 -Lista .\computadores.txt -Ghbam https://ENDERECO-DA-API -Matricula SUA_MATRICULA
+     O script pergunta a senha do domínio e a do GHBAM. Se a matrícula já estiver logada em outro
+     lugar, o GHBAM recusa: saia da outra sessão ou acrescente -Forcar (encerra a outra sessão).
+
+O que acontece em cada computador
+  - Gera uma senha aleatória de 24 caracteres, que existe só na memória do script.
+  - Copia o GhbamDesk-Maquina.ps1 e a senha para C:\Windows\Temp\GhbamDeskProv (pasta acessível
+    só para SYSTEM e Administradores) e roda como SYSTEM por uma tarefa agendada temporária.
+  - Define a senha no RustDesk, esconde o painel, religa o serviço e lê o ID.
+  - Apaga a senha, a pasta e a tarefa, e cadastra a senha criptografada no GHBAM.
+  - Backup da configuração original: RustDesk2.toml.antes-ghbam, na pasta de config do serviço.
+
+Resultado
+  ghbamdesk-provisionamento-AAAAMMDD-HHMMSS.csv, ao lado da lista (não contém senhas).
+  OK               = pronto.
+  NÃO na coluna CadastradaNaUnidade = cadastre o ID na tela Suporte remoto para poder conectar.
+  FALHOU           = leia a mensagem. Se diz que a senha pode ter mudado, rode de novo nesse computador.
+
+Pode rodar quantas vezes quiser: cada execução troca a senha e recadastra.

@@ -552,6 +552,9 @@
       "Médico",
       "Nir"
     ],
+    "psuporteremoto": [
+      "Administrativo"
+    ],
     "ptiss": [
       "Faturamento"
     ],
@@ -2330,6 +2333,11 @@
       ],
       "Nir": [
         "/base2/enfermagem/sumario-obito"
+      ]
+    },
+    "psuporteremoto": {
+      "Administrativo": [
+        "/base2/admin/suporte-remoto"
       ]
     },
     "ptiss": {

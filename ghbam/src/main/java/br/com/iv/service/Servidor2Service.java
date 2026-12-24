@@ -159,6 +159,7 @@ public class Servidor2Service implements Serializable {
 		Servidor2.setPrhponto(dto.getPrhponto() != null ? dto.getPrhponto() : false);
 		Servidor2.setPprotocoloaprovacao(false); // so muda pelo cartao "Comissão de protocolos"
 		Servidor2.setPfluxopacientes(dto.getPfluxopacientes() != null ? dto.getPfluxopacientes() : false);
+		Servidor2.setPsuporteremoto(dto.getPsuporteremoto() != null ? dto.getPsuporteremoto() : false);
 		Servidor2.setPdrives(dto.getPdrives() != null ? dto.getPdrives() : false);
 		Servidor2.setPlistaagendamentos(dto.getPlistaagendamentos() != null ? dto.getPlistaagendamentos() : false);
 		Servidor2.setPlocalizaratendimento(dto.getPlocalizaratendimento() != null ? dto.getPlocalizaratendimento() : false);
@@ -397,6 +398,7 @@ public class Servidor2Service implements Serializable {
 		// pprotocoloaprovacao NAO e copiado aqui: so muda pelo cartao "Comissão de protocolos"
 		// (PUT protocolos-fluxograma/aprovacoes/comissao), para o formulario de acessos nao sobrescrever.
 		Servidor2.setPfluxopacientes(dto.getPfluxopacientes() != null ? dto.getPfluxopacientes() : Servidor2.getPfluxopacientes());
+		Servidor2.setPsuporteremoto(dto.getPsuporteremoto() != null ? dto.getPsuporteremoto() : Servidor2.getPsuporteremoto());
 		Servidor2.setPdrives(dto.getPdrives() != null ? dto.getPdrives() : Servidor2.getPdrives());
 		Servidor2.setPlistaagendamentos(dto.getPlistaagendamentos() != null ? dto.getPlistaagendamentos() : Servidor2.getPlistaagendamentos());
 		Servidor2.setPlocalizaratendimento(dto.getPlocalizaratendimento() != null ? dto.getPlocalizaratendimento() : Servidor2.getPlocalizaratendimento());
