@@ -507,7 +507,43 @@ public class SuporteRemotoResource {
 		List<Object[]> rs = em.createNativeQuery("SELECT rustdesk_id, computador, ip FROM suporte_remoto_id_usuario WHERE matricula = :m AND unidade = :u")
 				.setParameter("m", s.matricula().toUpperCase()).setParameter("u", s.unidade()).getResultList();
 		Object[] r = rs.isEmpty() ? new Object[3] : rs.get(0);
-		return Response.ok(Map.of("rustdeskId", texto(r[0]), "computador", texto(r[1]), "ip", texto(r[2]))).build();
+		boolean temSenha = !texto(r[0]).isEmpty() && !em.createNativeQuery("SELECT 1 FROM suporte_remoto_senha WHERE rustdesk_id = :r")
+				.setParameter("r", texto(r[0])).getResultList().isEmpty();
+		return Response.ok(Map.of("rustdeskId", texto(r[0]), "computador", texto(r[1]), "ip", texto(r[2]), "temSenha", temSenha)).build();
+	}
+
+	private static final String AUTO = "AUTO ";
+
+	/**
+	 * Instalação do usuário (sem administrador): o agente local sorteia a senha do GhbamDesk deste computador e a
+	 * tela a registra aqui, cifrada. Só para o ID que a própria pessoa informou nesta unidade; nunca substitui a
+	 * senha posta pelo kit da TI. A senha não vai para o log nem volta na resposta.
+	 */
+	@PUT
+	@Path("/minha-senha")
+	@Transactional
+	public Response salvarMinhaSenha(SenhaDto d) {
+		Sessao s = sessaoBase();
+		if (s == null) return erro(Response.Status.UNAUTHORIZED, "Sessão não identificada.");
+		String id = limpaId(d == null ? null : d.rustdeskId);
+		String senha = d == null ? "" : texto(d.senha);
+		if (!ID_RUSTDESK.matcher(id).matches()) return erro(Response.Status.BAD_REQUEST, "O ID GhbamDesk deve ter de 6 a 16 letras ou números.");
+		if (!SENHA_RUSTDESK.matcher(senha).matches()) return erro(Response.Status.BAD_REQUEST, "A senha deve ter de 12 a 64 letras ou números.");
+		String mat = corta(s.matricula().toUpperCase(), 30);
+		boolean meu = !em.createNativeQuery("SELECT 1 FROM suporte_remoto_id_usuario WHERE matricula = :m AND unidade = :u AND rustdesk_id = :r")
+				.setParameter("m", mat).setParameter("u", s.unidade()).setParameter("r", id).getResultList().isEmpty();
+		if (!meu) return erro(Response.Status.FORBIDDEN, "Este ID GhbamDesk não é o do seu computador nesta unidade.");
+		List<?> dono = em.createNativeQuery("SELECT definido_por FROM suporte_remoto_senha WHERE rustdesk_id = :r")
+				.setParameter("r", id).getResultList();
+		if (!dono.isEmpty() && !texto(dono.get(0)).startsWith(AUTO)) {
+			return erro(Response.Status.CONFLICT, "Este computador já tem a senha posta pela TI.");
+		}
+		if (!cofre.isConfigured()) return erro(Response.Status.SERVICE_UNAVAILABLE, "Cofre de senhas não configurado no servidor.");
+		em.createNativeQuery("INSERT INTO suporte_remoto_senha (rustdesk_id, senha_cripto, definido_por) VALUES (:r, :c, :m)"
+				+ " ON CONFLICT (rustdesk_id) DO UPDATE SET senha_cripto = EXCLUDED.senha_cripto, definido_por = EXCLUDED.definido_por, atualizado_em = now()")
+				.setParameter("r", id).setParameter("c", cofre.encrypt(senha)).setParameter("m", corta(AUTO + mat, 30)).executeUpdate();
+		registrar(s, "REGISTRAR a senha automática do próprio GhbamDesk " + id);
+		return Response.noContent().build();
 	}
 
 	/** O próprio usuário informa (ou limpa, com valor vazio) o ID GhbamDesk do computador que usa nesta unidade. */
