@@ -34,6 +34,13 @@ public class PendenciaCadastroResource {
 	@Inject
 	InatividadeAcessoService inatividade;
 
+	/** Reativar e afastar exigem kadm + pafastamentosacesso (V298); o super usuário passa por hasPermission. */
+	private static void exigirPermissao(AuthenticatedUser u) {
+		if (u == null || !u.hasPermission("kadm") || !u.hasPermission("pafastamentosacesso")) {
+			throw new IllegalStateException("Somente o administrativo com a permissão \"Afastamentos de profissionais\" pode fazer isso.");
+		}
+	}
+
 	public static class AfastamentoDto {
 		public String ate;
 		public String motivo;
@@ -51,15 +58,35 @@ public class PendenciaCadastroResource {
 		}
 		Map<String, Object> corpo = new LinkedHashMap<>();
 		corpo.put("minha", service.minha(logado));
-		corpo.put("equipe", service.equipe(logado));
-		corpo.put("inativos", inatividade.inativos(logado));
+		boolean verEquipe = logado.hasPermission("kadm") && logado.hasPermission("pafastamentosacesso"); // equipe e inativos: kadm + pafastamentosacesso (V298) ou super; "minha" todos veem
+		corpo.put("equipe", verEquipe ? service.equipe(logado) : java.util.List.of());
+		corpo.put("inativos", verEquipe ? inatividade.inativos(logado) : java.util.List.of());
 		return Response.ok(corpo).build();
+	}
+
+	/** Afastamentos por inatividade registrados (somente leitura; escopo filtrado no serviço). */
+	@GET
+	@Path("/afastamentos")
+	public Response afastamentos(@Context ContainerRequestContext requestContext) {
+		AuthenticatedUser logado = logado(requestContext);
+		if (logado == null) {
+			return Response.status(Response.Status.UNAUTHORIZED).build();
+		}
+		// Relatório administrativo: administrativo da unidade COM a permissão própria (V298)
+		// (o super usuário passa por AuthenticatedUser.hasPermission). Coordenador não vê esta lista.
+		if (!logado.hasPermission("kadm") || !logado.hasPermission("pafastamentosacesso")) {
+			return Response.status(Response.Status.FORBIDDEN)
+					.entity(Map.of("erro", "Somente o administrativo com a permissão \"Afastamentos de profissionais\" pode ver esta lista."))
+					.build();
+		}
+		return Response.ok(inatividade.afastamentos(logado)).build();
 	}
 
 	@POST
 	@Path("/reativar/{idservidor}")
 	public Response reativar(@PathParam("idservidor") int idservidor, @Context ContainerRequestContext requestContext) {
 		try {
+			exigirPermissao(logado(requestContext));
 			inatividade.reativar(logado(requestContext), idservidor);
 			return Response.noContent().build();
 		} catch (IllegalStateException e) {
@@ -73,6 +100,7 @@ public class PendenciaCadastroResource {
 	public Response afastar(@PathParam("idservidor") int idservidor, AfastamentoDto dto,
 			@Context ContainerRequestContext requestContext) {
 		try {
+			exigirPermissao(logado(requestContext));
 			LocalDate ate = dto == null || dto.ate == null || dto.ate.isBlank() ? null : LocalDate.parse(dto.ate.trim());
 			inatividade.afastar(logado(requestContext), idservidor, ate, dto == null ? null : dto.motivo);
 			return Response.noContent().build();

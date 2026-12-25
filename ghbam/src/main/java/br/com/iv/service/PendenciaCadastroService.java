@@ -218,8 +218,8 @@ public class PendenciaCadastroService {
 	}
 
 	/**
-	 * Pendências que o líder acompanha: super usuário vê todas; administrativo, as da sua
-	 * unidade; coordenador, as da equipe dos setores que coordena. Demais usuários: lista vazia.
+	 * Pendências que o líder acompanha: super usuário e administrativo, as da unidade
+	 * da sessão; coordenador, as da equipe dos setores que coordena. Demais usuários: lista vazia.
 	 */
 	@SuppressWarnings("unchecked")
 	public List<Map<String, Object>> equipe(AuthenticatedUser u) {
@@ -228,9 +228,7 @@ public class PendenciaCadastroService {
 			return lista;
 		}
 		List<Object[]> r;
-		if (u.hasPermission("ksuperusuario")) {
-			r = em.createNativeQuery(SELECT_ABERTAS + "ORDER BY p.prazo").getResultList();
-		} else if (u.hasPermission("kadm")) {
+		if (u.hasPermission("ksuperusuario") || u.hasPermission("kadm")) {
 			r = em.createNativeQuery(SELECT_ABERTAS + "AND p.unidade = :u ORDER BY p.prazo")
 				.setParameter("u", u.unidade())
 				.getResultList();

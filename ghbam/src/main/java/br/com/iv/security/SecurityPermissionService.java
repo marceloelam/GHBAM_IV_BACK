@@ -577,6 +577,7 @@ public class SecurityPermissionService {
         put(p, "prhponto", s2 != null && Boolean.TRUE.equals(s2.getPrhponto()));
         put(p, "pprotocoloaprovacao", s2 != null && Boolean.TRUE.equals(s2.getPprotocoloaprovacao()));
         put(p, "pfluxopacientes", s2 != null && Boolean.TRUE.equals(s2.getPfluxopacientes()));
+        put(p, "pafastamentosacesso", s2 != null && Boolean.TRUE.equals(s2.getPafastamentosacesso()));
         put(p, "psuporteremoto", s2 != null && Boolean.TRUE.equals(s2.getPsuporteremoto()));
         put(p, "pdrives", s2 != null && Boolean.TRUE.equals(s2.getPdrives()));
         put(p, "plistaagendamentos", s2 != null && Boolean.TRUE.equals(s2.getPlistaagendamentos()));

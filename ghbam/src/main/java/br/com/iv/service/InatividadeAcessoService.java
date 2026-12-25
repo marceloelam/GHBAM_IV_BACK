@@ -104,12 +104,9 @@ public class InatividadeAcessoService {
 		}
 	}
 
-	/** Mesmo escopo dos alertas de cadastro: super todas, adm a unidade, coordenador os setores que coordena. */
+	/** Mesmo escopo dos alertas de cadastro: super e adm a unidade da sessão, coordenador os setores que coordena. */
 	private Query escopo(String sql, AuthenticatedUser u) {
-		if (u.hasPermission("ksuperusuario")) {
-			return em.createNativeQuery(sql);
-		}
-		if (u.hasPermission("kadm")) {
+		if (u.hasPermission("ksuperusuario") || u.hasPermission("kadm")) {
 			return em.createNativeQuery(sql + " AND b.unidade = :u").setParameter("u", u.unidade());
 		}
 		return em.createNativeQuery(sql + " AND b.matricula IN (SELECT eq.matricula FROM setor_coordenacao eq "
@@ -146,6 +143,36 @@ public class InatividadeAcessoService {
 		lista.sort((a, b) -> Long.compare(
 				b.get("diasSemAcesso") == null ? 0 : ((Number) b.get("diasSemAcesso")).longValue(),
 				a.get("diasSemAcesso") == null ? 0 : ((Number) a.get("diasSemAcesso")).longValue()));
+		return lista;
+	}
+
+	/** Afastamentos registrados (vigentes e encerrados) no mesmo escopo dos alertas, para consulta e impressão. */
+	@SuppressWarnings("unchecked")
+	public List<Map<String, Object>> afastamentos(AuthenticatedUser u) {
+		List<Map<String, Object>> lista = new ArrayList<>();
+		if (u == null || !tabelaPronta()) {
+			return lista;
+		}
+		String sql = "SELECT b.idservidor, b.matricula, b.nome, b.unidade, b.afastado_ate, b.afastado_motivo, "
+				+ "(SELECT p.nome FROM public.servidor p WHERE p.matricula = b.afastado_por LIMIT 1), b.afastado_por, b.suspenso_em FROM ("
+				+ BASE.replace("c.afastado_ate,", "c.afastado_ate, c.afastado_motivo, c.afastado_por,")
+				+ ") b WHERE b.afastado_ate IS NOT NULL";
+		List<Object[]> r = escopo(sql, u).getResultList();
+		for (Object[] l : r) {
+			LocalDate ate = paraData(l[4]);
+			Map<String, Object> m = new LinkedHashMap<>();
+			m.put("idservidor", l[0]);
+			m.put("matricula", l[1] == null ? "" : l[1].toString());
+			m.put("nome", l[2] == null ? "" : l[2].toString().trim());
+			m.put("unidade", l[3] == null ? "" : l[3].toString());
+			m.put("afastadoAte", ate == null ? null : ate.toString());
+			m.put("vigente", ate != null && !ate.isBefore(LocalDate.now()));
+			m.put("motivo", l[5] == null ? "" : l[5].toString().trim());
+			m.put("registradoPor", l[6] != null ? l[6].toString().trim() : (l[7] == null ? "" : l[7].toString()));
+			m.put("suspensa", l[8] != null);
+			lista.add(m);
+		}
+		lista.sort((a, b) -> String.valueOf(b.get("afastadoAte")).compareTo(String.valueOf(a.get("afastadoAte"))));
 		return lista;
 	}
 
