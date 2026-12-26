@@ -246,6 +246,17 @@ public class AuditRequestFilter implements ContainerRequestFilter, ContainerResp
                 referenciaPaciente = new String[] { AuditPacienteResolver.TIPO_REGISTRO, AuditRegistroPaciente.emTexto(alvo) };
             }
         }
+        // A tela de atendimento carrega o historico de todos os BAMs antigos ao abrir: ali so o ultimo BAM
+        // vira linha. Em qualquer outra tela (ex.: historico do paciente), ler um BAM antigo e acao de
+        // proposito e e sempre registrado ("fulano leu o BAM N do dia X"). Sem consulta possivel, registra.
+        if (clinicalRead && "/base2/atmedico".equals(telaDoCabecalho(requestContext.getHeaderString(CABECALHO_TELA)))
+                && referenciaPaciente != null
+                && AuditPacienteResolver.TIPO_BAM.equals(referenciaPaciente[0])
+                && referenciaPaciente[1] != null && referenciaPaciente[1].matches("\\d{1,9}")
+                && BlockingOperationControl.isBlockingAllowed()
+                && !auditPacienteResolver.ehUltimoBam(referenciaPaciente[1])) {
+            return;
+        }
         if (referenciaPaciente != null) {
             dto.setPacienteTipo(referenciaPaciente[0]);
             dto.setPacienteValor(referenciaPaciente[1]);

@@ -53,6 +53,35 @@ public class AuditPacienteResolver {
         }
     }
 
+    private static final long VALIDADE_ULTIMO_BAM_MS = 60_000;
+    private final java.util.concurrent.ConcurrentHashMap<String, long[]> cacheUltimoBam = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * true se o BAM e o mais recente do paciente (ou se nao der para saber: na duvida, registra).
+     * A tela de atendimento le o historico de todos os BAMs antigos ao abrir; so a leitura do ultimo BAM
+     * vira linha no log. Resultado em cache por 1 minuto, porque o ultimo BAM so muda quando nasce um novo.
+     */
+    @Transactional
+    public boolean ehUltimoBam(String valor) {
+        long agora = System.currentTimeMillis();
+        long[] guardado = cacheUltimoBam.get(valor);
+        if (guardado != null && agora - guardado[0] < VALIDADE_ULTIMO_BAM_MS) return guardado[1] == 1;
+        boolean ultimo;
+        try {
+            @SuppressWarnings("unchecked")
+            List<Object> linhas = em.createNativeQuery(
+                    "SELECT CASE WHEN b.idbam = (SELECT MAX(b2.idbam) FROM bam b2 WHERE b2.paciente_idpaciente = b.paciente_idpaciente) "
+                            + "THEN 1 ELSE 0 END FROM bam b WHERE b.idbam = :v")
+                    .setParameter("v", Integer.valueOf(valor)).setMaxResults(1).getResultList();
+            ultimo = linhas.isEmpty() || ((Number) linhas.get(0)).intValue() == 1;
+        } catch (RuntimeException e) {
+            return true;
+        }
+        if (cacheUltimoBam.size() > 5000) cacheUltimoBam.clear();
+        cacheUltimoBam.put(valor, new long[] { agora, ultimo ? 1 : 0 });
+        return ultimo;
+    }
+
     @Transactional
     public String descrever(String tipo, String valor) {
         if (TIPO_REGISTRO.equals(tipo)) {
@@ -68,14 +97,20 @@ public class AuditPacienteResolver {
         }
         String nome = linha[0] == null ? "" : String.valueOf(linha[0]).trim();
         String prontuario = linha[1] == null ? "" : String.valueOf(linha[1]).trim();
-        return " | paciente=" + nome + " (prontuario " + prontuario + ", " + rotulo + ")";
+        // Data do BAM (dd/MM/yyyy): o log diz "leu o BAM N do dia X" sem ninguem precisar abrir o BAM.
+        String dataBam = "";
+        if (TIPO_BAM.equals(tipo) && linha.length > 2 && linha[2] != null) {
+            String d = String.valueOf(linha[2]);
+            if (d.matches("\\d{4}-\\d{2}-\\d{2}.*")) dataBam = " | bamdata=" + d.substring(8, 10) + "/" + d.substring(5, 7) + "/" + d.substring(0, 4);
+        }
+        return " | paciente=" + nome + " (prontuario " + prontuario + ", " + rotulo + ")" + dataBam;
     }
 
     private Object[] buscar(String tipo, String valor) {
         String sql;
         Object parametro;
         if (TIPO_BAM.equals(tipo)) {
-            sql = "SELECT p.nome, p.prontuario FROM bam b JOIN pacientes p ON p.idpaciente = b.paciente_idpaciente WHERE b.idbam = :v";
+            sql = "SELECT p.nome, p.prontuario, b.data FROM bam b JOIN pacientes p ON p.idpaciente = b.paciente_idpaciente WHERE b.idbam = :v";
             parametro = Integer.valueOf(valor);
         } else if (TIPO_ID_PACIENTE.equals(tipo)) {
             sql = "SELECT p.nome, p.prontuario FROM pacientes p WHERE p.idpaciente = :v";
