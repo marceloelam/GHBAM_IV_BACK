@@ -459,12 +459,13 @@ public class HistoricoPacienteController {
     private Map<String, Object> buscarPaciente(int idpaciente) {
         String sql = """
                 SELECT idpaciente, nome, idade, prontuario, mae, pai, nascimento, cns, cpf, telefone,
-                       endereco, numero, bairro, municipio, estado, pacienteespecial
+                       endereco, numero, bairro, municipio, estado, pacienteespecial, sexo
                 FROM pacientes WHERE idpaciente = :idpaciente
                 """;
+        // sexo: usado pelos escores de risco do Prontuario Completo (Framingham/CKD-EPI dependem dele).
         List<Map<String, Object>> pacientes = rows(entityManager.createNativeQuery(sql).setParameter("idpaciente", idpaciente),
                 "idpaciente", "nome", "idade", "prontuario", "mae", "pai", "nascimento", "cns", "cpf", "telefone",
-                "endereco", "numero", "bairro", "municipio", "estado", "pacienteespecial");
+                "endereco", "numero", "bairro", "municipio", "estado", "pacienteespecial", "sexo");
         return pacientes.isEmpty() ? new LinkedHashMap<>() : pacientes.get(0);
     }
 
