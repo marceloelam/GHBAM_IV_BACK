@@ -57,10 +57,10 @@ public class TutorialLogService {
     public List<Map<String, Object>> listar(String unidade, LocalDate de, LocalDate ate) {
         List<Object[]> linhas = em.createNativeQuery(
                 "SELECT id, matricula, nome, unidade, tutorial, tela, visto_em FROM tutorial_visualizacao "
-                        + "WHERE unidade = :u AND visto_em >= :de AND visto_em < :ate ORDER BY visto_em DESC")
+                        + "WHERE unidade = :u AND visto_em >= CAST(:de AS date) AND visto_em < CAST(:ate AS date) ORDER BY visto_em DESC")
                 .setParameter("u", unidade)
-                .setParameter("de", Timestamp.valueOf(de.atStartOfDay()))
-                .setParameter("ate", Timestamp.valueOf(ate.plusDays(1).atStartOfDay()))
+                .setParameter("de", de.toString())
+                .setParameter("ate", ate.plusDays(1).toString())
                 .setMaxResults(LIMITE_LISTAGEM)
                 .getResultList();
         List<Map<String, Object>> resultado = new ArrayList<>(linhas.size());
@@ -73,7 +73,7 @@ public class TutorialLogService {
             item.put("tutorial", l[4]);
             item.put("tela", l[5]);
             Object visto = l[6];
-            item.put("vistoEm", visto instanceof Timestamp ts ? ts.toLocalDateTime().toString() : visto == null ? null : visto.toString());
+            item.put("vistoEm", br.com.iv.util.HoraGravada.iso(visto));
             resultado.add(item);
         }
         return resultado;

@@ -90,7 +90,7 @@ public class PedidoMedicoRastreioService {
             m.put("pedidoData", l[6]);
             m.put("pedidoHora", l[7]);
             m.put("efetuado", Boolean.TRUE.equals(l[8]));
-            m.put("executadoEm", l[9] instanceof Timestamp t ? t.toLocalDateTime().toString() : null);
+            m.put("executadoEm", br.com.iv.util.HoraGravada.iso(l[9]));
             m.put("executadoPor", l[10]);
             m.put("executadoPorMatricula", l[11]);
             // obs = o que o medico digitou (medicamentos); pedido = procedimento SIGTAP do faturamento.

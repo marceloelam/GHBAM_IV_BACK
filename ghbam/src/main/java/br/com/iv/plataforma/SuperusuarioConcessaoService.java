@@ -226,7 +226,7 @@ public class SuperusuarioConcessaoService {
             item.put("matricula", l[0]);
             item.put("nome", l[1]);
             item.put("designadoPor", l[2]);
-            item.put("criadoEm", l[3] == null ? null : l[3].toString());
+            item.put("criadoEm", br.com.iv.util.HoraGravada.iso(l[3])); // criado_em = DEFAULT do banco
             item.put("podeDesignar", Boolean.TRUE.equals(l[4]));
             lista.add(item);
         }

@@ -281,10 +281,8 @@ public class FluxoPacientesService {
             }
             a.put("total", (Long) a.get("total") + ((Number) row[2]).longValue());
             a.put("feitos", (Long) a.get("feitos") + ((Number) row[3]).longValue());
-            LocalDateTime feitoEm = row[4] instanceof java.sql.Timestamp ts ? ts.toLocalDateTime()
-                    : row[4] instanceof java.time.OffsetDateTime o ? o.atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime()
-                    : row[4] instanceof java.time.Instant i ? LocalDateTime.ofInstant(i, ZoneId.systemDefault())
-                    : row[4] instanceof LocalDateTime ldt ? ldt : null;
+            // executado_em e gravado por now() do banco (hora local): ler como gravado, sem o desvio do jdbc.timezone=UTC.
+            LocalDateTime feitoEm = br.com.iv.util.HoraGravada.de(row[4]);
             Object antes = a.get("feitoEm");
             if (feitoEm != null && (antes == null || feitoEm.toString().compareTo((String) antes) > 0)) a.put("feitoEm", feitoEm.toString());
         }

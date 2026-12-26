@@ -60,7 +60,7 @@ public class CondutaValidacaoService {
             m.put("hash", l[1]);
             m.put("nome", l[2]);
             m.put("crm", l[3]);
-            m.put("validadoEm", l[4] == null ? null : l[4].toString());
+            m.put("validadoEm", br.com.iv.util.HoraGravada.iso(l[4])); // validado_em = DEFAULT do banco
             saida.add(m);
         }
         return saida;

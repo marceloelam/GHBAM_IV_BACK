@@ -60,7 +60,7 @@ public class ProtocoloRevisaoService {
         m.put("nome", l[6]);
         m.put("registro", l[7]);
         m.put("unidade", l[8]);
-        m.put("criadoEm", l[9] instanceof Timestamp t ? t.toLocalDateTime().toString() : l[9]);
+        m.put("criadoEm", br.com.iv.util.HoraGravada.iso(l[9]));
         return m;
     }
 

@@ -87,7 +87,7 @@ public class TriagemExposicaoResource {
     public Response historico(@PathParam("bam") int bam) {
         @SuppressWarnings("unchecked") List<Object[]> linhas = em.createNativeQuery("""
                 SELECT viagem, viagem_local, contato_caso, contato_caso_doenca, exposicao_animal, exposicao_animal_qual,
-                       profissional, criado_em
+                       profissional, CAST(criado_em AS text)
                 FROM triagem_exposicao WHERE idbam = :bam ORDER BY id DESC LIMIT 1""")
                 .setParameter("bam", bam).getResultList();
         if (linhas.isEmpty()) return Response.noContent().build();
@@ -100,9 +100,13 @@ public class TriagemExposicaoResource {
         return Response.ok(out).build();
     }
 
-    private static String dataHora(Object valor) {
-        java.time.LocalDateTime dt = valor instanceof java.sql.Timestamp t ? t.toLocalDateTime()
-                : valor instanceof java.time.LocalDateTime l ? l : null;
-        return dt == null ? "" : dt.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"));
+    /**
+     * criado_em e TIMESTAMP sem fuso com a hora local do banco. Lido como texto ("aaaa-MM-dd HH:mm:ss...")
+     * para nao passar pelo jdbc.timezone=UTC do Hibernate, que deslocava a hora em 3h.
+     */
+    static String dataHora(Object valor) {
+        String s = valor == null ? "" : String.valueOf(valor).trim();
+        if (s.length() < 16 || s.charAt(4) != '-' || s.charAt(7) != '-') return "";
+        return s.substring(8, 10) + "/" + s.substring(5, 7) + "/" + s.substring(0, 4) + " " + s.substring(11, 16);
     }
 }

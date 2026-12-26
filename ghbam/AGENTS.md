@@ -16,6 +16,16 @@
 - Não exponha credenciais, tokens, connection strings ou dados clínicos sensíveis.
 - Evite builds completos repetidos durante pequenas alterações; prefira validações específicas e faça o build final quando proporcional ao risco.
 
+## Hora e fuso (obrigatório em toda data/hora nova)
+
+- O backend roda com `quarkus.hibernate-orm.jdbc.timezone=UTC` e a JVM em `America/Sao_Paulo`; as colunas são `TIMESTAMP` sem fuso.
+- Entidade JPA (`LocalDateTime.now()`, `@PrePersist`) grava em UTC e lê de volta certo. Coluna preenchida pelo banco (`DEFAULT now()`, `LOCALTIMESTAMP`, `set x = now()`) guarda a hora local.
+- SQL nativo do Hibernate que lê coluna preenchida pelo banco recebe a hora **3 h atrasada** (e o dia anterior de madrugada), venha como `LocalDateTime` ou `Timestamp`. Leia com `br.com.iv.util.HoraGravada.iso(valor)` ou, no SQL, `CAST(coluna AS text)`/`to_char(...)`. Nunca devolva o valor cru nem use `toLocalDateTime()` nesses casos.
+- Filtro de período contra coluna preenchida pelo banco: passe a data como texto e use `CAST(:de AS date)`; `LocalDateTime`/`Timestamp` como parâmetro desloca a janela em 3 h.
+- Comparações feitas só dentro do SQL (`criado_em > now() - interval ...`) e o `ApsDb` (JDBC puro) não têm o desvio.
+- Não mude `jdbc.timezone` sem migração planejada: o histórico gravado pelas entidades está em UTC.
+- Em `to_char`, não use `:MI` nem `?` no SQL nativo (o Hibernate trata como parâmetro).
+
 ## Visão geral do projeto
 
 Este repositório contém o **GHBAM IV**, sistema hospitalar e de gestão em saúde utilizado para atendimento, prontuário, internação, enfermagem, prescrições, farmácia, faturamento, relatórios, painéis e demais fluxos assistenciais.

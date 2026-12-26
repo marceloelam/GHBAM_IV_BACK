@@ -92,7 +92,7 @@ public class ProtocoloAprovacaoService {
         m.put("decisao", l[3]);
         m.put("comentario", l[4]);
         m.put("nome", l[5]);
-        m.put("decididoEm", l[6] instanceof Timestamp t ? t.toLocalDateTime().toString() : l[6]);
+        m.put("decididoEm", br.com.iv.util.HoraGravada.iso(l[6]));
         m.put("matricula", l[7]);
         m.put("unidade", l[8]);
         m.put("registro", l[9]);
