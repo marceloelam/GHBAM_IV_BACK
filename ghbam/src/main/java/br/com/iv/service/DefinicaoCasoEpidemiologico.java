@@ -232,6 +232,28 @@ public final class DefinicaoCasoEpidemiologico {
         return new ArrayList<>(todos);
     }
 
+    /** Grupos obrigatorios que sao vinculo epidemiologico (nao sintoma): citar so o vinculo ja vale conferir. */
+    private static final List<List<String>> VINCULOS = List.of(VINCULO_MERS);
+
+    /**
+     * Termos que poem na conferencia ("fora da definicao") um atendimento que NAO cumpre a definicao:
+     * nome do agravo, hipotese, teste rapido, vinculo epidemiologico e termos especificos da regra.
+     * Sintoma generico sozinho (febre, tosse) nao basta, senao toda tosse da unidade cai na lista do MERS.
+     * Regra feita so de sintomas (sem termo especifico) continua conferindo pelos sintomas, como antes.
+     * A retirada de mencao negada continua usando termosCitados (todos os termos).
+     */
+    public static List<String> termosConferencia(String nomeRegra, String termosRegra) {
+        Set<String> out = new LinkedHashSet<>();
+        normalizar(termosRegra).stream().filter(t -> !SINTOMAS_INESPECIFICOS.contains(t)).forEach(out::add);
+        for (Definicao d : definicoesDa(nomeRegra, termosRegra)) {
+            out.addAll(d.chaves());
+            out.addAll(d.hipotese());
+            out.addAll(testesRapidos(d));
+            d.obrigatorios().stream().filter(g -> VINCULOS.stream().anyMatch(v -> v == g)).forEach(out::addAll);
+        }
+        return out.isEmpty() ? termosCitados(nomeRegra, termosRegra) : new ArrayList<>(out);
+    }
+
     /** G-PEC: problema estruturado (CID/CIAP/descricao) registrado pelo profissional; sintoma avulso nao conta. */
     public static List<String> termosEstruturados(String nomeRegra, String termosRegra) {
         Set<String> out = new LinkedHashSet<>();

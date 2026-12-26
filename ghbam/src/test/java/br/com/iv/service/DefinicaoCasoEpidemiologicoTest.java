@@ -147,4 +147,35 @@ class DefinicaoCasoEpidemiologicoTest {
         assertFalse(sql.contains(";"), sql);
         assertEquals("FALSE", DefinicaoCasoEpidemiologico.predicadoSql("x", "Regra", " , "));
     }
+
+    private static final String MERS_NOME = "MERS-CoV (Síndrome Respiratória do Oriente Médio)";
+    private static final String MERS_TERMOS = "mers, coronavirus do oriente medio, arabia saudita, camelo";
+
+    private static boolean confere(String texto, String nome, String termos) {
+        String t = " " + texto + " ";
+        return DefinicaoCasoEpidemiologico.termosConferencia(nome, termos).stream().anyMatch(x -> t.contains(" " + x + " "));
+    }
+
+    /** Toda tosse da unidade caia na lista do MERS como "fora da definicao": so termo especifico ou vinculo poe na conferencia. */
+    @Test
+    void conferenciaDoMersExigeVinculoOuNomeNaoSintomaGenerico() {
+        assertFalse(confere("febre e tosse ha 3 dias", MERS_NOME, MERS_TERMOS));
+        assertFalse(confere("insuficiencia respiratoria pneumonia", MERS_NOME, MERS_TERMOS));
+        assertTrue(confere("tosse apos viagem a dubai", MERS_NOME, MERS_TERMOS));
+        assertTrue(confere("contato com camelo", MERS_NOME, MERS_TERMOS));
+        assertTrue(confere("descartado mers", MERS_NOME, MERS_TERMOS));
+        assertTrue(conta("febre tosse viagem arabia saudita", MERS_NOME, MERS_TERMOS));
+    }
+
+    @Test
+    void conferenciaDaDengueExigeAHipoteseEscrita() {
+        assertFalse(confere("febre mialgia", "Dengue", DENGUE));
+        assertTrue(confere("suspeita de dengue", "Dengue", DENGUE));
+    }
+
+    /** Regra feita so de sintomas nao tem termo especifico: continua conferindo pelos sintomas, como antes. */
+    @Test
+    void regraSoDeSintomasContinuaConferindoPelosSintomas() {
+        assertTrue(confere("febre", "Grupo de teste", "febre, tosse"));
+    }
 }

@@ -545,21 +545,24 @@ public class VigilanciaEpidemiologicaController {
     }
 
     /** Criterio de uma ou mais regras: condicao SQL sobre y.limpo, termos citados, regex de negacao e padroes do G-PEC. */
-    record CriterioCaso(String predicado, String padroesCitados, String negacao, String padroesGpec) {}
+    /** padroesConferencia: termos especificos que poem na lista quem nao cumpre a definicao (ver termosConferencia). */
+    record CriterioCaso(String predicado, String padroesCitados, String negacao, String padroesGpec, String padroesConferencia) {}
 
     CriterioCaso criterioCaso(List<Map<String, Object>> regras) {
         List<String> predicados = new ArrayList<>();
         java.util.Set<String> citados = new java.util.LinkedHashSet<>();
         java.util.Set<String> estruturados = new java.util.LinkedHashSet<>();
+        java.util.Set<String> conferencia = new java.util.LinkedHashSet<>();
         for (Map<String, Object> regra : regras) {
             String nome = texto(regra.get("nome"));
             String termos = texto(regra.get("termos"));
             predicados.add(DefinicaoCasoEpidemiologico.predicadoSql("y.limpo", nome, termos));
             citados.addAll(DefinicaoCasoEpidemiologico.termosCitados(nome, termos));
             estruturados.addAll(DefinicaoCasoEpidemiologico.termosEstruturados(nome, termos));
+            conferencia.addAll(DefinicaoCasoEpidemiologico.termosConferencia(nome, termos));
         }
         return new CriterioCaso(predicados.isEmpty() ? "FALSE" : "(" + String.join(" OR ", predicados) + ")",
-                padroesDe(citados), regexMencaoNegada(String.join(",", citados)), padroesDe(estruturados));
+                padroesDe(citados), regexMencaoNegada(String.join(",", citados)), padroesDe(estruturados), padroesDe(conferencia));
     }
 
     private static String padroesDe(java.util.Collection<String> termos) {
@@ -1032,6 +1035,7 @@ public class VigilanciaEpidemiologicaController {
                 item.put("ficha", "SEM_FICHA");
                 porBam.putIfAbsent(texto(linha[2]), item);
             }
+            acrescentarSuspeitosPorDefinicao(porBam, unidade, fim.minusDays(diasAtras), fim);
             if (!porBam.isEmpty()) {
                 String bams = porBam.keySet().stream().collect(java.util.stream.Collectors.joining(",", "{", "}"));
                 @SuppressWarnings("unchecked") List<Object[]> fichas = em.createNativeQuery(
@@ -1054,7 +1058,7 @@ public class VigilanciaEpidemiologicaController {
             List<Map<String, Object>> itens = new ArrayList<>(porBam.values());
             itens.sort(java.util.Comparator.comparing((Map<String, Object> i) -> !Boolean.TRUE.equals(i.get("imediata"))));
             resposta.put("itens", itens);
-            resposta.put("aviso", "Texto do atendimento cita agravo de notificação compulsória. Não é diagnóstico: confira o caso; imediatos em até 24 h, os demais na semana.");
+            resposta.put("aviso", "Texto do atendimento cita agravo de notificação compulsória ou cumpre a definição de caso suspeito de agravo imediato monitorado. Não é diagnóstico: confira o caso; imediatos em até 24 h, os demais na semana.");
             NOTIFICACAO_IMEDIATA_CACHE.put(chave, new Object[] { System.currentTimeMillis(), resposta });
             LOG.infof("VIGILANCIA notificacao-imediata unidade=%s itens=%d", unidade, porBam.size());
             return Response.ok(resposta).build();
@@ -1062,6 +1066,53 @@ public class VigilanciaEpidemiologicaController {
             LOG.error("Falha na lista de notificacao imediata", e);
             return Response.status(Response.Status.SERVICE_UNAVAILABLE)
                     .entity(Map.of("erro", "Não foi possível montar a lista de notificação imediata.")).build();
+        }
+    }
+
+    /**
+     * Agravo de notificacao IMEDIATA da Lista Nacional que a regra ativa monitora (pelo nome e termos da regra), ou null.
+     * So os imediatos: suspeito de MERS, meningite, sarampo etc. precisa de ficha em 24 h mesmo sem o nome escrito.
+     * Agravo semanal (ex.: dengue) segue so pelo nome citado, senao toda sindrome febril viraria notificacao de dengue.
+     */
+    static NotificacaoImediataCatalogo.Agravo agravoImediatoDaRegra(String nome, String termos) {
+        String texto = " " + String.join(" ", DefinicaoCasoEpidemiologico.normalizar(nome + "," + termos)) + " ";
+        return NotificacaoImediataCatalogo.agravosCitados(texto).stream()
+                .filter(NotificacaoImediataCatalogo.Agravo::imediata).findFirst().orElse(null);
+    }
+
+    /** Atendimentos que cumprem a definicao de caso de regra ativa de agravo imediato entram na lista, mesmo sem citar o nome. */
+    private void acrescentarSuspeitosPorDefinicao(Map<String, Map<String, Object>> porBam, String unidade, LocalDate inicio, LocalDate fim) {
+        List<Map<String, Object>> regras = new ArrayList<>();
+        List<NotificacaoImediataCatalogo.Agravo> agravos = new ArrayList<>();
+        for (Map<String, Object> regra : regras(unidade)) {
+            if (!Boolean.TRUE.equals(regra.get("ativo")) || texto(regra.get("termos")).isBlank()) continue;
+            NotificacaoImediataCatalogo.Agravo agravo = agravoImediatoDaRegra(texto(regra.get("nome")), texto(regra.get("termos")));
+            if (agravo == null) continue;
+            regras.add(regra);
+            agravos.add(agravo);
+        }
+        if (regras.isEmpty()) return;
+        for (Object[] linha : varrer(regras, inicio, fim, unidade, "GHBAM")) {
+            if (!"GHBAM".equals(texto(linha[0]))) continue;
+            String casos = texto(linha[13]);
+            if (casos.isBlank() || porBam.containsKey(texto(linha[2]))) continue;
+            int indice = Integer.parseInt(casos.split(",")[0].trim());
+            NotificacaoImediataCatalogo.Agravo agravo = agravos.get(indice);
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("bam", texto(linha[2]));
+            item.put("idpaciente", texto(linha[1]));
+            item.put("paciente", texto(linha[3]));
+            item.put("dataAtendimento", linha[4] == null ? null : String.valueOf(linha[4]));
+            item.put("setor", texto(linha[10]));
+            item.put("diagnostico", texto(linha[12]));
+            item.put("agravos", List.of(agravo.nome()));
+            item.put("imediata", true);
+            item.put("agravoPrincipal", agravo.nome());
+            item.put("tipoFicha", agravo.tipoFicha());
+            item.put("trecho", "cumpre a definição de caso suspeito da regra \"" + texto(regras.get(indice).get("nome")) + "\"");
+            item.put("porDefinicao", true);
+            item.put("ficha", "SEM_FICHA");
+            porBam.put(texto(linha[2]), item);
         }
     }
 
@@ -1681,7 +1732,7 @@ public class VigilanciaEpidemiologicaController {
             String nome = texto(regra.get("nome"));
             String termos = texto(regra.get("termos"));
             definicoes.add(DefinicaoCasoEpidemiologico.compilar(nome, termos));
-            citados.add(comEspacos(DefinicaoCasoEpidemiologico.termosCitados(nome, termos)));
+            citados.add(comEspacos(DefinicaoCasoEpidemiologico.termosConferencia(nome, termos)));
             estruturados.add(comEspacos(DefinicaoCasoEpidemiologico.termosEstruturados(nome, termos)));
         }
         java.util.regex.Pattern negacao = java.util.regex.Pattern.compile(criterio.negacao());
@@ -1705,9 +1756,12 @@ public class VigilanciaEpidemiologicaController {
                     }
                     continue;
                 }
-                if (definicoes.get(i).test(limpo)) casos.add(indice);
-                if (definicoes.get(i).test(txt)) cumprem.add(indice);
-                if (contemAlgum(txt, citados.get(i))) citam.add(indice);
+                boolean caso = definicoes.get(i).test(limpo);
+                boolean cumpre = definicoes.get(i).test(txt);
+                if (caso) casos.add(indice);
+                if (cumpre) cumprem.add(indice);
+                // Quem cumpre (antes ou depois da negacao) sempre entra; fora da definicao so com termo especifico.
+                if (caso || cumpre || contemAlgum(txt, citados.get(i))) citam.add(indice);
             }
             if (citam.isEmpty()) continue;
             Object[] linha = java.util.Arrays.copyOf(bruta, 16);
@@ -2545,6 +2599,8 @@ public class VigilanciaEpidemiologicaController {
                 WHERE CAST(b.data AS date) BETWEEN :inicio AND :fim
                   AND (:unidade='' OR b.unidade=:unidade)
                   AND x.txt ILIKE ANY(CAST(string_to_array(:padroes,'|') AS text[]))
+                  AND (""" + noTextoOriginal + """
+                       OR x.txt ILIKE ANY(CAST(string_to_array(:conferencia,'|') AS text[])))
                 ORDER BY b.idbam, b.data DESC
                 LIMIT 500
                 """;
@@ -2556,6 +2612,7 @@ public class VigilanciaEpidemiologicaController {
                 .setParameter("semAcentos", SEM_ACENTOS)
                 .setParameter("padroes", criterio.padroesCitados())
                 .setParameter("negacao", criterio.negacao())
+                .setParameter("conferencia", criterio.padroesConferencia())
                 .getResultList();
         List<Map<String,Object>> out = new ArrayList<>();
         for (Object[] x : rows) {
