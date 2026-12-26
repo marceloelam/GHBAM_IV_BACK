@@ -46,6 +46,9 @@ public final class NotificacaoImediataCatalogo {
 			new Agravo("Antraz", List.of("antraz"), true, INDIVIDUAL),
 			new Agravo("Febre hemorrágica viral / Ebola", List.of("ebola", "febre hemorragica"), true, INDIVIDUAL),
 			new Agravo("Influenza por novo subtipo", List.of("influenza aviaria", "gripe aviaria", "h5n1"), true, INDIVIDUAL),
+			// SRAG associada a coronavirus MERS-CoV (Lista Nacional, imediata). "sars cov" fica de fora: casaria com "sars cov 2" (COVID).
+			new Agravo("SRAG por coronavírus MERS-CoV", List.of("mers", "mers cov", "coronavirus do oriente medio",
+					"sindrome respiratoria do oriente medio"), true, INDIVIDUAL),
 			// Imediata ao municipio (Lista Nacional): acidente por animal potencialmente transmissor da raiva,
 			// coqueluche, febre tifoide, leptospirose e violencia autoprovocada (tentativa de suicidio).
 			new Agravo("Violência autoprovocada (tentativa de suicídio)", List.of("tentativa de suicidio", "tentativa de autoexterminio",
