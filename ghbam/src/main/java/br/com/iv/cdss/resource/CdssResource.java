@@ -84,6 +84,16 @@ public class CdssResource {
     @Inject
     br.com.iv.cdss.service.AchadosClinicosService achadosService;
 
+    @Inject
+    br.com.iv.cdss.service.LaboratorioEscoresRisco laboratorioEscores;
+
+    /** Ultimo colesterol, HDL, creatinina e albuminuria do paciente para os escores de risco. So leitura. */
+    @GET
+    @Path("laboratorio-escores/paciente/{idpaciente}")
+    public Response laboratorioParaEscores(@PathParam("idpaciente") int idpaciente) {
+        return Response.ok(laboratorioEscores.doPaciente(idpaciente)).build();
+    }
+
     /** "O que o sistema percebeu" no BAM: cruzamentos fixos com a origem de cada achado. So leitura. */
     @GET
     @Path("achados/bam/{idbam}")
