@@ -43,6 +43,9 @@ public class ApsCdsService {
     @Inject
     ApsDomicilioService domicilios;
 
+    @Inject
+    ApsRelatorioService relatorios;
+
     /**
      * body: { data?, idCidadao?, idDomicilio?, idLotacaoCompartilhada?, dados:{modelo LEDI sem uuid/header} }
      * Com idCidadao, a identificacao do cidadao e preenchida a partir do cadastro (CPF tem prioridade sobre CNS).
@@ -358,7 +361,7 @@ public class ApsCdsService {
                     FROM aps_domicilio d WHERE d.ativo AND d.id_equipe = :eq AND d.microarea = :micro
                     ORDER BY d.logradouro, d.numero
                     """, pr));
-            cids.addAll(db.list("""
+            List<Map<String, Object>> daMicro = db.list("""
                     SELECT c.id, c.nome, c.nome_social, c.cpf, c.cns, c.data_nascimento, c.sexo, c.raca_cor, c.nome_mae, c.telefone,
                            c.id_familia, c.responsavel_familiar, c.microarea, c.id_equipe, c.dados, c.atualizado_em,
                            (SELECT MAX(fi.data_atendimento) FROM aps_ficha fi WHERE fi.id_cidadao = c.id AND fi.tipo = 8
@@ -366,7 +369,19 @@ public class ApsCdsService {
                            EXISTS (SELECT 1 FROM aps_gestacao g WHERE g.id_cidadao = c.id AND g.status = 'ATIVA') AS gestante
                     FROM aps_cidadao c WHERE c.ativo AND c.id_equipe = :eq AND c.microarea = :micro
                     ORDER BY c.nome
-                    """, pr));
+                    """, pr);
+            // Busca ativa offline: boas praticas pendentes de cada cidadao. Falha aqui nao pode impedir o ACS de baixar o territorio.
+            Map<Long, List<Map<String, Object>>> pend = Map.of();
+            try {
+                pend = relatorios.pendenciasMicroarea(String.valueOf(m.get("unidade")), ((Number) m.get("id_equipe")).longValue(),
+                        String.valueOf(m.get("codigo")));
+            } catch (RuntimeException e) {
+                org.jboss.logging.Logger.getLogger(ApsCdsService.class).warn("Busca ativa do pacote do ACS indisponivel: " + e.getMessage());
+            }
+            for (Map<String, Object> c : daMicro) {
+                c.put("busca_ativa", pend.getOrDefault(((Number) c.get("id")).longValue(), List.of()));
+            }
+            cids.addAll(daMicro);
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("geradoEm", java.time.LocalDateTime.now().withNano(0).toString());

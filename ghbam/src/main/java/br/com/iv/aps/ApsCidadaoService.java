@@ -490,6 +490,64 @@ public class ApsCidadaoService {
     /** Unificacao de cadastros duplicados (manual 9.2): o historico do removido passa ao mantido. */
     @Transactional
     public Map<String, Object> unificar(Long idManter, Long idRemover, String matricula) {
+        return unificar(idManter, idRemover, matricula, null);
+    }
+
+    /**
+     * Possiveis duplicados da unidade (reclamacao do e-SUS Territorio: cidadao duplicado na sincronizacao).
+     * Mesmo nome + nascimento, ou mesma mae + nascimento + primeiro nome. Nunca sugere pares com CPFs
+     * diferentes (sao pessoas diferentes) nem os ja marcados como "nao e' a mesma pessoa".
+     */
+    public List<Map<String, Object>> possiveisDuplicados(String unidade) {
+        String norm = "regexp_replace(UPPER(translate(COALESCE(%s, ''), 'áàâãäéèêëíìîïóòôõöúùûüçÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇ',"
+                + " 'aaaaaeeeeiiiiooooouuuucAAAAAEEEEIIIIOOOOOUUUUC')), '\\s+', ' ', 'g')";
+        return db.list("""
+                WITH c AS (
+                  SELECT id, nome, nome_social, cpf, cns, data_nascimento, nome_mae, microarea, telefone, atualizado_em, dados,
+                         TRIM(%s) AS n, TRIM(%s) AS nm, split_part(TRIM(%s), ' ', 1) AS pn,
+                         (SELECT COUNT(*) FROM aps_atendimento a WHERE a.id_cidadao = aps_cidadao.id) AS atendimentos
+                  FROM aps_cidadao
+                  WHERE ativo AND UPPER(unidade) = UPPER(:u) AND data_nascimento IS NOT NULL
+                )
+                SELECT CASE WHEN a.n = b.n THEN 'NOME_NASCIMENTO' ELSE 'MAE_NASCIMENTO' END AS motivo,
+                       a.id AS a_id, a.nome AS a_nome, a.cpf AS a_cpf, a.cns AS a_cns, a.data_nascimento AS a_nascimento,
+                       a.nome_mae AS a_mae, a.microarea AS a_microarea, a.telefone AS a_telefone, a.atendimentos AS a_atendimentos,
+                       a.atualizado_em AS a_atualizado,
+                       b.id AS b_id, b.nome AS b_nome, b.cpf AS b_cpf, b.cns AS b_cns, b.data_nascimento AS b_nascimento,
+                       b.nome_mae AS b_mae, b.microarea AS b_microarea, b.telefone AS b_telefone, b.atendimentos AS b_atendimentos,
+                       b.atualizado_em AS b_atualizado
+                FROM c a JOIN c b ON a.id < b.id AND a.data_nascimento = b.data_nascimento
+                     AND (a.n = b.n OR (a.nm <> '' AND a.nm = b.nm AND a.pn = b.pn))
+                WHERE NOT (COALESCE(a.cpf, '') <> '' AND COALESCE(b.cpf, '') <> '' AND a.cpf <> b.cpf)
+                  AND NOT COALESCE(a.dados -> 'naoDuplicadoDe' @> to_jsonb(b.id), FALSE)
+                  AND NOT COALESCE(b.dados -> 'naoDuplicadoDe' @> to_jsonb(a.id), FALSE)
+                ORDER BY a.nome
+                LIMIT 500
+                """.formatted(norm.formatted("nome"), norm.formatted("nome_mae"), norm.formatted("nome")), p("u", unidade));
+    }
+
+    /** "Nao e' a mesma pessoa": guarda nos dois cadastros para o par nao voltar a ser sugerido. */
+    @Transactional
+    public void marcarNaoDuplicado(Long idA, Long idB, String unidade, String matricula) {
+        if (idA == null || idB == null || idA.equals(idB)) {
+            throw new IllegalArgumentException("Selecione dois cadastros diferentes.");
+        }
+        for (Long[] par : new Long[][] { { idA, idB }, { idB, idA } }) {
+            int n = db.exec("""
+                    UPDATE aps_cidadao SET dados = jsonb_set(dados, '{naoDuplicadoDe}',
+                            COALESCE(dados -> 'naoDuplicadoDe', CAST('[]' AS jsonb)) || to_jsonb(CAST(:outro AS bigint)), true),
+                        atualizado_em = CURRENT_TIMESTAMP, atualizado_por = :mat
+                    WHERE id = :id AND UPPER(unidade) = UPPER(:u)
+                      AND NOT COALESCE(dados -> 'naoDuplicadoDe' @> to_jsonb(CAST(:outro AS bigint)), FALSE)
+                    """, p("outro", par[1], "mat", matricula, "id", par[0], "u", unidade));
+            if (n == 0 && db.one("SELECT 1 AS x FROM aps_cidadao WHERE id = :id AND UPPER(unidade) = UPPER(:u)", p("id", par[0], "u", unidade)) == null) {
+                throw new IllegalArgumentException("Cadastro não encontrado nesta unidade.");
+            }
+        }
+    }
+
+    @Transactional
+    public Map<String, Object> unificar(Long idManter, Long idRemover, String matricula, String unidade) {
         if (idManter == null || idRemover == null || idManter.equals(idRemover)) {
             throw new IllegalArgumentException("Selecione dois cadastros diferentes.");
         }
@@ -498,11 +556,26 @@ public class ApsCidadaoService {
         if (manter == null || remover == null) {
             throw new IllegalArgumentException("Cadastro nao encontrado.");
         }
+        if (!Boolean.TRUE.equals(manter.get("ativo")) || !Boolean.TRUE.equals(remover.get("ativo"))) {
+            throw new IllegalArgumentException("Um dos cadastros já está inativo ou foi unificado.");
+        }
+        if (unidade != null && (!unidade.equalsIgnoreCase(String.valueOf(manter.get("unidade")))
+                || !unidade.equalsIgnoreCase(String.valueOf(remover.get("unidade"))))) {
+            throw new IllegalArgumentException("Só é possível unificar cadastros da unidade em que você está.");
+        }
+        // Seguranca assistencial: CPFs validos diferentes sao pessoas diferentes; unificar misturaria dois prontuarios.
+        String cpfM = manter.get("cpf") == null ? "" : String.valueOf(manter.get("cpf"));
+        String cpfR = remover.get("cpf") == null ? "" : String.valueOf(remover.get("cpf"));
+        if (!cpfM.isBlank() && !cpfR.isBlank() && !cpfM.equals(cpfR)) {
+            throw new IllegalArgumentException("Os cadastros têm CPFs diferentes: são pessoas diferentes e não podem ser unificados.");
+        }
         for (String tabela : List.of("aps_lista_atendimento", "aps_atendimento", "aps_problema", "aps_medicao",
                 "aps_gestacao", "aps_vacinacao", "aps_garantia_acesso", "aps_cuidado_compartilhado", "aps_ficha",
                 "aps_agendamento")) {
             db.exec("UPDATE " + tabela + " SET id_cidadao = :m WHERE id_cidadao = :r", p("m", idManter, "r", idRemover));
         }
+        // A familia apontava para o cadastro removido como responsavel.
+        db.exec("UPDATE aps_familia SET id_cidadao_responsavel = :m WHERE id_cidadao_responsavel = :r", p("m", idManter, "r", idRemover));
         db.exec("""
                 UPDATE aps_cidadao SET id_paciente = COALESCE(id_paciente, :idp), cpf = COALESCE(cpf, :cpf),
                     cns = COALESCE(cns, :cns), atualizado_em = CURRENT_TIMESTAMP, atualizado_por = :mat

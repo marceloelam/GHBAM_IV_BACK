@@ -52,6 +52,8 @@ public class ApsTerritorioController {
     ApsDomicilioService domicilios;
     @Inject
     ApsCdsService cds;
+    @Inject
+    br.com.iv.service.AuditoriaAcaoServidor auditoria;
 
     @Context
     ContainerRequestContext ctx;
@@ -145,6 +147,19 @@ public class ApsTerritorioController {
         return executar(() -> cidadaos.folhaDeRosto(id));
     }
 
+    @Inject
+    br.com.iv.cdss.service.LaboratorioEscoresRisco laboratorioEscores;
+
+    /** Ultimo colesterol, HDL e creatinina do cidadao (G-PEC + laboratorio do hospital) para os escores de risco. */
+    @GET
+    @Path("/cidadaos/{id}/escores-exames")
+    public Response escoresExames(@PathParam("id") Long id) {
+        if (!pode(u(), APS, VACINA, GESTAO)) {
+            return proibido("Prontuario");
+        }
+        return executar(() -> laboratorioEscores.doCidadao(id));
+    }
+
     @GET
     @Path("/cidadaos/{id}/historico")
     public Response historico(@PathParam("id") Long id) {
@@ -161,8 +176,48 @@ public class ApsTerritorioController {
         if (!pode(user, GESTAO)) {
             return proibido("Gestao de cadastros");
         }
-        return executar(() -> cidadaos.unificar(ApsConfiguracaoService.num(body.get("idManter")),
-                ApsConfiguracaoService.num(body.get("idRemover")), user.matricula()));
+        Long idManter = ApsConfiguracaoService.num(body.get("idManter"));
+        Long idRemover = ApsConfiguracaoService.num(body.get("idRemover"));
+        String und = unidade(null);
+        return executar(() -> {
+            Map<String, Object> r = cidadaos.unificar(idManter, idRemover, user.matricula(), und);
+            auditoria.registrar("UNIFICOU_CIDADAOS", "APS", "cidadaos/unificar", 0, idManter,
+                    "mantido=" + idManter + " removido=" + idRemover + " (historico do removido passou ao mantido)", und);
+            return r;
+        });
+    }
+
+    /** Possiveis cadastros duplicados da unidade (gestao). */
+    @GET
+    @Path("/cidadaos/duplicados")
+    public Response duplicados() {
+        if (!pode(u(), GESTAO)) {
+            return proibido("Gestao de cadastros");
+        }
+        String und = unidade(null);
+        return executar(() -> {
+            List<Map<String, Object>> r = cidadaos.possiveisDuplicados(und);
+            auditoria.registrar("CONSULTOU_DUPLICADOS", "APS", "cidadaos/duplicados", 0, null, "pares=" + r.size(), und);
+            return r;
+        });
+    }
+
+    /** "Nao e' a mesma pessoa": o par deixa de ser sugerido. body: { idA, idB } */
+    @POST
+    @Path("/cidadaos/nao-duplicado")
+    public Response naoDuplicado(Map<String, Object> body) {
+        AuthenticatedUser user = u();
+        if (!pode(user, GESTAO)) {
+            return proibido("Gestao de cadastros");
+        }
+        Long idA = ApsConfiguracaoService.num(body.get("idA"));
+        Long idB = ApsConfiguracaoService.num(body.get("idB"));
+        String und = unidade(null);
+        return executar(() -> {
+            cidadaos.marcarNaoDuplicado(idA, idB, und, user.matricula());
+            auditoria.registrar("MARCOU_NAO_DUPLICADO", "APS", "cidadaos/nao-duplicado", 0, idA, "cidadaos=" + idA + "," + idB, und);
+            return Map.of("ok", true);
+        });
     }
 
     @POST
@@ -245,7 +300,17 @@ public class ApsTerritorioController {
             return proibido("App do ACS");
         }
         Long eq = pode(user, GESTAO) ? idEquipe : null;
-        return executar(() -> cds.pacoteAcs(user.matricula(), unidade(null), eq, microarea));
+        String und = unidade(null);
+        return executar(() -> {
+            Map<String, Object> pacote = cds.pacoteAcs(user.matricula(), und, eq, microarea);
+            // LGPD: o territorio (cidadaos + busca ativa) vai para o aparelho; registra quem baixou e o volume.
+            List<?> cids = pacote.get("cidadaos") instanceof List<?> l ? l : List.of();
+            long comBusca = cids.stream().filter(c -> c instanceof Map<?, ?> m && m.get("busca_ativa") instanceof List<?> b && !b.isEmpty()).count();
+            auditoria.registrar("BAIXOU_TERRITORIO_ACS", "APS", "territorio/acs/pacote", 0, null,
+                    "microareas=" + (pacote.get("microareas") instanceof List<?> m ? m.size() : 0) + " cidadaos=" + cids.size()
+                            + " com_busca_ativa=" + comBusca, und);
+            return pacote;
+        });
     }
 
     @POST

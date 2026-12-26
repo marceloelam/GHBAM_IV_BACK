@@ -544,6 +544,144 @@ public class ApsRelatorioService {
         return out;
     }
 
+    /**
+     * Busca ativa nominal: QUEM esta pendente numa boa pratica (elegivel e ainda nao cumpriu).
+     * Mesmas regras de definicoes(), entao a lista bate com o "Cumpriram X de Y" dos indicadores.
+     */
+    public Map<String, Object> buscaAtiva(String unidade, Long idEquipe, String microarea, String indicador, String letra) {
+        Map<String, Object> pr = p("u", unidade, "eq", idEquipe, "micro", ApsFichaService.vazioParaNulo(microarea));
+        String escopo = "c.ativo AND UPPER(c.unidade) = UPPER(:u) AND (CAST(:eq AS bigint) IS NULL OR c.id_equipe = CAST(:eq AS bigint))"
+                + " AND (CAST(:micro AS varchar) IS NULL OR c.microarea = CAST(:micro AS varchar))";
+        Indicador d = definicoes(escopo).stream().filter(x -> x.codigo().equalsIgnoreCase(String.valueOf(indicador))).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Indicador desconhecido: " + indicador));
+        Pratica p = d.praticas().stream().filter(x -> x.letra().equalsIgnoreCase(String.valueOf(letra))).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Boa prática desconhecida: " + indicador + " " + letra));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("indicador", d.codigo());
+        out.put("linha", d.descricao());
+        out.put("letra", p.letra());
+        out.put("descricao", p.descricao());
+        out.put("pontos", p.pontos());
+        if ("FALSE".equals(p.condicao())) {
+            out.put("estimada", false);
+            out.put("cidadaos", List.of());
+            return out;
+        }
+        String pop = p.populacao() == null ? "TRUE" : p.populacao();
+        // DISTINCT ON: em C3 a mesma mulher pode ter mais de uma gestacao ativa/puerperio.
+        List<Map<String, Object>> cidadaos = db.list("SELECT DISTINCT ON (c.microarea, c.nome, c.id) c.id, c.nome, c.nome_social, c.data_nascimento,"
+                + " c.cpf, c.cns, c.microarea, c.telefone, eq.nome AS equipe_nome, d.logradouro, d.numero, d.bairro,"
+                + " (SELECT MAX(a.inicio) FROM aps_atendimento a WHERE a.id_cidadao = c.id AND a.status = 'FINALIZADO') AS ultimo_atendimento,"
+                + " (SELECT MAX(v.data_atendimento) FROM aps_ficha v WHERE v.id_cidadao = c.id AND v.tipo = 8 AND v.status <> 'CANCELADA') AS ultima_visita"
+                + " FROM " + d.fromWhere().replaceFirst(" WHERE ", " LEFT JOIN aps_equipe eq ON eq.id = c.id_equipe"
+                        + " LEFT JOIN aps_familia fa ON fa.id = c.id_familia LEFT JOIN aps_domicilio d ON d.id = fa.id_domicilio WHERE ")
+                + " AND (" + pop + ") AND NOT COALESCE((" + p.condicao() + "), FALSE)"
+                + " ORDER BY c.microarea, c.nome, c.id LIMIT 5000", pr);
+        out.put("estimada", true);
+        out.put("cidadaos", cidadaos);
+        return out;
+    }
+
+    /**
+     * Alertas de continuidade do envio (reclamacao classica do PEC: ninguem percebe a equipe que parou).
+     * SEM_REGISTRO: equipe ativa sem ficha ha 7+ dias; ENVIO_PARADO: fichas prontas ha 3+ dias sem transmitir;
+     * ACS_SEM_VISITA: ACS/ACE lotado sem visita domiciliar registrada ha 7+ dias.
+     */
+    public List<Map<String, Object>> alertasEnvio(String unidade) {
+        Map<String, Object> pr = p("u", unidade);
+        List<Map<String, Object>> out = new java.util.ArrayList<>();
+        for (Map<String, Object> e : db.list("""
+                SELECT e.id, e.nome, e.ine,
+                       (SELECT MAX(f.data_atendimento) FROM aps_ficha f WHERE f.ine = e.ine AND f.status <> 'CANCELADA') AS ultimo_registro,
+                       (SELECT COUNT(*) FROM aps_ficha f WHERE f.ine = e.ine AND f.status = 'PRONTA'
+                          AND f.criado_em < CURRENT_TIMESTAMP - INTERVAL '3 days') AS prontas_antigas,
+                       (SELECT MIN(f.data_atendimento) FROM aps_ficha f WHERE f.ine = e.ine AND f.status = 'PRONTA'
+                          AND f.criado_em < CURRENT_TIMESTAMP - INTERVAL '3 days') AS pronta_mais_antiga
+                FROM aps_equipe e
+                WHERE e.ativo AND UPPER(e.unidade) = UPPER(:u) AND COALESCE(e.ine, '') <> ''
+                ORDER BY e.nome
+                """, pr)) {
+            Object ultimo = e.get("ultimo_registro");
+            long dias = ultimo == null ? -1 : java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.parse(String.valueOf(ultimo).substring(0, 10)), LocalDate.now());
+            if (ultimo == null || dias >= 7) {
+                out.add(alerta("SEM_REGISTRO", e, ultimo == null ? "Nenhum registro desta equipe no G-PEC."
+                        : "Nenhum registro há " + dias + " dias (último em " + dataBr(ultimo) + ").", ultimo == null ? null : dias));
+            }
+            long prontas = numero(e.get("prontas_antigas"));
+            if (prontas > 0) {
+                out.add(alerta("ENVIO_PARADO", e, prontas + " registro(s) prontos há mais de 3 dias sem transmitir (o mais antigo de "
+                        + dataBr(e.get("pronta_mais_antiga")) + ").", null));
+            }
+        }
+        for (Map<String, Object> l : db.list("""
+                SELECT l.id, l.nome, l.matricula, e.nome AS equipe_nome, e.ine,
+                       (SELECT MAX(f.data_atendimento) FROM aps_ficha f WHERE f.tipo = 8 AND f.status <> 'CANCELADA'
+                          AND ((COALESCE(l.cns, '') <> '' AND f.profissional_cns = l.cns) OR f.criado_por = l.matricula)
+                          AND UPPER(f.unidade) = UPPER(:u)) AS ultima_visita
+                FROM aps_lotacao l JOIN aps_equipe e ON e.id = l.id_equipe
+                WHERE l.ativo AND e.ativo AND UPPER(l.unidade) = UPPER(:u) AND REPLACE(COALESCE(l.cbo, ''), '-', '') IN ('515105', '515140')
+                ORDER BY l.nome
+                """, pr)) {
+            Object ultima = l.get("ultima_visita");
+            long dias = ultima == null ? -1 : java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.parse(String.valueOf(ultima).substring(0, 10)), LocalDate.now());
+            if (ultima == null || dias >= 7) {
+                Map<String, Object> eq = new LinkedHashMap<>();
+                eq.put("id", null);
+                eq.put("nome", l.get("equipe_nome"));
+                eq.put("ine", l.get("ine"));
+                Map<String, Object> a = alerta("ACS_SEM_VISITA", eq, l.get("nome") + (ultima == null ? ": nenhuma visita registrada."
+                        : ": sem visita há " + dias + " dias (última em " + dataBr(ultima) + ")."), ultima == null ? null : dias);
+                a.put("profissional", l.get("nome"));
+                out.add(a);
+            }
+        }
+        return out;
+    }
+
+    private static Map<String, Object> alerta(String tipo, Map<String, Object> equipe, String detalhe, Long dias) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("tipo", tipo);
+        m.put("idEquipe", equipe.get("id"));
+        m.put("equipe", equipe.get("nome"));
+        m.put("ine", equipe.get("ine"));
+        m.put("detalhe", detalhe);
+        m.put("dias", dias);
+        return m;
+    }
+
+    private static String dataBr(Object d) {
+        String s = String.valueOf(d);
+        return s.length() >= 10 ? s.substring(8, 10) + "/" + s.substring(5, 7) + "/" + s.substring(0, 4) : s;
+    }
+
+    /**
+     * Pendencias por cidadao de UMA microarea (pacote offline do app do ACS). Uma consulta por boa pratica,
+     * restrita a microarea; "acs" = a pratica se resolve com visita do ACS (as demais pedem levar a unidade).
+     */
+    public Map<Long, List<Map<String, Object>>> pendenciasMicroarea(String unidade, Long idEquipe, String microarea) {
+        Map<String, Object> pr = p("u", unidade, "eq", idEquipe, "micro", microarea);
+        String escopo = "c.ativo AND UPPER(c.unidade) = UPPER(:u) AND c.id_equipe = CAST(:eq AS bigint) AND c.microarea = CAST(:micro AS varchar)";
+        Map<Long, List<Map<String, Object>>> out = new LinkedHashMap<>();
+        for (Indicador d : definicoes(escopo)) {
+            for (Pratica p : d.praticas()) {
+                if ("FALSE".equals(p.condicao())) {
+                    continue;
+                }
+                String pop = p.populacao() == null ? "TRUE" : p.populacao();
+                for (Map<String, Object> r : db.list("SELECT DISTINCT c.id FROM " + d.fromWhere() + " AND (" + pop + ") AND NOT COALESCE(("
+                        + p.condicao() + "), FALSE)", pr)) {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("indicador", d.codigo());
+                    m.put("letra", p.letra());
+                    m.put("descricao", p.descricao());
+                    m.put("acs", p.descricao().contains("ACS"));
+                    out.computeIfAbsent(((Number) r.get("id")).longValue(), k -> new java.util.ArrayList<>()).add(m);
+                }
+            }
+        }
+        return out;
+    }
+
     /** C2-C7: as mesmas regras servem para a equipe (indicadores) e para um cidadao (pendencias). */
     private List<Indicador> definicoes(String escopo) {
         String m6 = "(CURRENT_DATE - INTERVAL '6 months')";

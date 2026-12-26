@@ -9,11 +9,16 @@ import static br.com.iv.aps.ApsHttp.pode;
 import static br.com.iv.aps.ApsHttp.proibido;
 
 import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import br.com.iv.security.AuthenticatedUser;
 import br.com.iv.security.SecurityPermissionService;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
@@ -36,6 +41,8 @@ public class ApsRelatorioController {
     SecurityPermissionService sps;
     @Inject
     ApsRelatorioService relatorios;
+    @Inject
+    br.com.iv.service.AuditoriaAcaoServidor auditoria;
 
     @Context
     ContainerRequestContext ctx;
@@ -193,5 +200,66 @@ public class ApsRelatorioController {
             return proibido("Indicadores");
         }
         return executar(() -> relatorios.indicadores(unidade(unidade), idEquipe));
+    }
+
+    /** Equipes que pararam de registrar/transmitir e ACS sem visita (tela Hoje). */
+    @GET
+    @Path("/alertas-envio")
+    public Response alertasEnvio(@QueryParam("unidade") String unidade) {
+        if (!pode(u(), GESTAO, APS)) {
+            return proibido("Alertas de envio");
+        }
+        return executar(() -> relatorios.alertasEnvio(unidade(unidade)));
+    }
+
+    /** Quem esta pendente numa boa pratica (C2-C7). ACS entra: a lista e' o roteiro de visitas da microarea. */
+    @GET
+    @Path("/busca-ativa")
+    public Response buscaAtiva(@QueryParam("unidade") String unidade, @QueryParam("idEquipe") Long idEquipe,
+            @QueryParam("microarea") String microarea, @QueryParam("indicador") String indicador, @QueryParam("letra") String letra) {
+        if (!pode(u(), GESTAO, APS, ACS)) {
+            return proibido("Busca ativa");
+        }
+        String und = unidade(unidade);
+        return executar(() -> {
+            Map<String, Object> r = relatorios.buscaAtiva(und, idEquipe, microarea, indicador, letra);
+            // LGPD: lista nominal de cidadaos - registra quem consultou, o recorte e quantos nomes viu.
+            auditoria.registrar("CONSULTOU_BUSCA_ATIVA", "APS", "relatorios/busca-ativa", 0, null,
+                    recorte(r.get("indicador"), r.get("letra"), idEquipe, microarea)
+                            + " cidadaos=" + (r.get("cidadaos") instanceof List<?> l ? l.size() : 0), und);
+            return r;
+        });
+    }
+
+    /**
+     * Exportacao (CSV) e impressao do roteiro acontecem no navegador: o front avisa aqui para ficar no log.
+     * body: { acao: EXPORTOU_CSV | IMPRIMIU_ROTEIRO, indicador, letra, microarea, quantidade }
+     */
+    @POST
+    @Path("/busca-ativa/registro")
+    @Consumes(MediaType.APPLICATION_JSON)
+    public Response registrarBuscaAtiva(Map<String, Object> body) {
+        if (!pode(u(), GESTAO, APS, ACS)) {
+            return proibido("Busca ativa");
+        }
+        Map<String, Object> b = body == null ? Map.of() : body;
+        String acao = String.valueOf(b.get("acao"));
+        if (!Set.of("EXPORTOU_CSV", "IMPRIMIU_ROTEIRO").contains(acao)) {
+            return executar(() -> { throw new IllegalArgumentException("Ação de busca ativa inválida."); });
+        }
+        String und = unidade(null);
+        auditoria.registrar(acao.equals("EXPORTOU_CSV") ? "EXPORTOU_BUSCA_ATIVA" : "IMPRIMIU_BUSCA_ATIVA", "APS", "relatorios/busca-ativa", 0, null,
+                recorte(b.get("indicador"), b.get("letra"), null, b.get("microarea") == null ? null : String.valueOf(b.get("microarea")))
+                        + " cidadaos=" + (b.get("quantidade") instanceof Number n ? n.intValue() : 0), und);
+        return Response.noContent().build();
+    }
+
+    private static String recorte(Object indicador, Object letra, Long idEquipe, String microarea) {
+        // So codigos curtos e numeros: nada digitado livremente vai para o texto do log.
+        String ind = String.valueOf(indicador).replaceAll("[^A-Za-z0-9]", "");
+        String le = String.valueOf(letra).replaceAll("[^A-Za-z]", "");
+        String ma = microarea == null ? "" : microarea.replaceAll("[^0-9A-Za-z]", "");
+        return "indicador=" + (ind.length() > 4 ? ind.substring(0, 4) : ind) + (le.isEmpty() ? "" : "(" + le.substring(0, 1) + ")")
+                + (idEquipe == null ? "" : " equipe=" + idEquipe) + (ma.isEmpty() ? " microarea=todas" : " microarea=" + (ma.length() > 3 ? ma.substring(0, 3) : ma));
     }
 }
