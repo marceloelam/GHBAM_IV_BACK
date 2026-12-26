@@ -67,7 +67,7 @@ public class SituacaoPacienteService {
         if (ni != null) {
             etapa(etapas, "Internação" + (leito == null ? "" : " - " + leito), ni.getDiainternacao() == null ? null : ni.getDiainternacao().toString(), null);
             if (ni.isAlta()) {
-                etapa(etapas, "Saída da internação" + (texto(ni.getMotivosaida()) == null ? "" : ": " + ni.getMotivosaida()),
+                etapa(etapas, "Saída da internação" + (texto(ni.getMotivosaida()) == null ? "" : ": " + rotuloDestino(texto(ni.getMotivosaida()))),
                         ni.getDatadaacao() == null ? null : ni.getDatadaacao().toString(), null);
             }
         }
@@ -89,6 +89,7 @@ public class SituacaoPacienteService {
             String destino = ni != null && ni.isAlta() ? texto(ni.getMotivosaida()) : null;
             if (destino == null && t != null) destino = texto(t.getTipo_alta());
             if (destino == null && t != null) destino = texto(t.getDestino());
+            destino = rotuloDestino(destino);
             titulo = "Atendimento encerrado" + (destino == null ? "" : " - " + destino);
             if (ni == null) {
                 etapa(etapas, "Atendimento encerrado" + (destino == null ? "" : ": " + destino), texto(bam.getDataDaAlta()), null);
@@ -198,6 +199,27 @@ public class SituacaoPacienteService {
 
     private static String texto(String v) {
         return v == null || v.isBlank() ? null : v.trim();
+    }
+
+    // tipo_alta guarda o codigo da tela de finalizacao (FinalizarAtendimento.jsx); aqui vira o rotulo.
+    private static final Map<String, String> ROTULOS_DESTINO = Map.ofEntries(
+            Map.entry("altahospitalar", "Alta hospitalar"),
+            Map.entry("altamedica", "Alta médica"),
+            Map.entry("altaarevelia", "Alta a revelia"),
+            Map.entry("altasocial", "Alta social"),
+            Map.entry("alta", "Alta"),
+            Map.entry("desistencia", "Desistência"),
+            Map.entry("evasao", "Evasão"),
+            Map.entry("internacao", "Internação"),
+            Map.entry("obito", "Óbito"),
+            Map.entry("observacao", "Em observação"),
+            Map.entry("transferencia", "Transferência"));
+
+    private static String rotuloDestino(String v) {
+        if (v == null) return null;
+        String chave = java.text.Normalizer.normalize(v, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "").replaceAll("[^A-Za-z]", "").toLowerCase();
+        return ROTULOS_DESTINO.getOrDefault(chave, v);
     }
 
     private static String juntar(String... partes) {

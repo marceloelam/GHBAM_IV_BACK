@@ -80,6 +80,19 @@ class DefinicaoCasoEpidemiologicoTest {
     }
 
     @Test
+    void mersExigeVinculoEpidemiologicoENaoViraSrag() {
+        String nome = "MERS-CoV – Síndrome Respiratória do Oriente Médio";
+        String termos = "MERS-CoV, febre, tosse, falta de ar, dispneia, pneumonia, SRAG, insuficiência respiratória, contato com caso confirmado, viagem ao Oriente Médio, contato com camelos";
+        assertFalse(conta("febre tosse dispneia srag", nome, termos));
+        assertFalse(conta("pneumonia", nome, termos));
+        assertFalse(conta("viagem a arabia saudita ha 10 dias", nome, termos));
+        assertFalse(conta("febre tosse otalgia oma", nome, termos));
+        assertTrue(conta("febre tosse dispneia retornou da arabia saudita", nome, termos));
+        assertTrue(conta("febre pneumonia contato com camelos", nome, termos));
+        assertTrue(DefinicaoCasoEpidemiologico.casoUnicoImporta(nome, termos));
+    }
+
+    @Test
     void diarreiaContaNaDoencaDiarreica() {
         assertTrue(conta("diarreia", "Doença Diarreica Aguda", "diarreia, vômitos, dor abdominal"));
         assertFalse(conta("vomitos dor abdominal", "Doença Diarreica Aguda", "diarreia, vômitos, dor abdominal"));

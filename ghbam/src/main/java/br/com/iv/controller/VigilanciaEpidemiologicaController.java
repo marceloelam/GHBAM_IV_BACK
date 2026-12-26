@@ -31,6 +31,7 @@ import br.com.iv.entity.NotificacaoSinan;
 import br.com.iv.security.SecurityPermissionService;
 import br.com.iv.service.AvaliacaoSinalEpidemiologico;
 import br.com.iv.service.ClassificacaoCasoEpidemiologico;
+import br.com.iv.service.SegundaLeituraCasoEpidemiologico;
 import br.com.iv.service.DefinicaoCasoEpidemiologico;
 import br.com.iv.service.EvidenciaCasoEpidemiologico;
 import br.com.iv.service.GeocodificacaoPacienteService;
@@ -520,7 +521,8 @@ public class VigilanciaEpidemiologicaController {
               COALESCE((SELECT string_agg(e3.relato, ' ') FROM evolucaopacienteenf e3 WHERE e3.nbam=b.idbam),'') || ' ' ||
               COALESCE((SELECT string_agg(e4.diagnostico, ' ') FROM novointernado e4 WHERE e4.nbam=b.idbam),'') || ' ' ||
               COALESCE((SELECT string_agg('""" + DefinicaoCasoEpidemiologico.TESTE_RAPIDO_REGISTRADO + """
-' || tr.teste || ' reagente', ' ') FROM teste_rapido tr WHERE tr.idbam=b.idbam AND tr.resultado='REAGENTE' AND tr.cancelado_em IS NULL),'')
+' || tr.teste || ' reagente', ' ') FROM teste_rapido tr WHERE tr.idbam=b.idbam AND tr.resultado='REAGENTE' AND tr.cancelado_em IS NULL),'') || ' ' ||
+              COALESCE((SELECT te.texto_busca FROM triagem_exposicao te WHERE te.idbam=b.idbam ORDER BY te.id DESC LIMIT 1),'')
             ), :acentos, :semAcentos), '[^a-z0-9]+', ' ', 'g') || ' '
             """;
 
@@ -2572,10 +2574,17 @@ public class VigilanciaEpidemiologicaController {
         anexarEvidencias(r, out);
         out.addAll(casosGpec(r, criterio, unidadeConsulta, janela));
         anexarClassificacoes(id, out);
+        anexarLeiturasIa(id, out);
         // Rastreabilidade do acesso a dado identificado; o log nao leva dado do paciente.
-        var usuario = securityPermissionService.resolve(requestContext);
+        String matricula;
+        try {
+            var usuario = securityPermissionService.resolve(requestContext);
+            matricula = usuario == null ? "" : usuario.matricula();
+        } catch (RuntimeException foraDeRequisicao) {
+            matricula = "SISTEMA-VIGILANCIA"; // job da segunda leitura automatica
+        }
         LOG.infof("Casos da regra consultados: regra=%d, unidade=%s, matricula=%s, atendimentos=%d", id, unidadeConsulta,
-                usuario == null ? "" : usuario.matricula(), out.size());
+                matricula, out.size());
         return Response.ok(out).build();
     }
 
@@ -2729,6 +2738,232 @@ public class VigilanciaEpidemiologicaController {
     @POST @Path("casos/{regraId}/gpec/{atendimento}/classificacao") @Transactional
     public Response classificarCasoGpec(@PathParam("regraId") int regraId, @PathParam("atendimento") long atendimento, Map<String, Object> dto) {
         return gravarClassificacao(regraId, atendimento, true, dto);
+    }
+
+    /**
+     * Segunda leitura por IA de um caso suspeito do GHBAM: compativel, pouco provavel ou insuficiente, com trechos
+     * do proprio texto. Nao grava nada e nao muda a contagem: quem classifica e a vigilancia.
+     */
+    @POST @Path("casos/{regraId}/{bam}/segunda-leitura") @Transactional
+    public Response segundaLeituraCaso(@PathParam("regraId") int regraId, @PathParam("bam") int bam) {
+        garantirEstrutura();
+        var usuario = securityPermissionService.resolve(requestContext);
+        if (usuario == null || texto(usuario.matricula()).isBlank()) {
+            return Response.status(Response.Status.UNAUTHORIZED).entity(Map.of("erro", "Profissional não identificado na sessão.")).build();
+        }
+        Map<String, Object> regra = regras("").stream().filter(item -> numero(item.get("id"), 0) == regraId).findFirst().orElse(null);
+        if (regra == null) return Response.status(Response.Status.NOT_FOUND).entity(Map.of("erro", "Regra não encontrada.")).build();
+        Object[] resultado = lerCasoComIa(regraId, regra, bam, "TELA", usuario.matricula());
+        return Response.status((Integer) resultado[0]).entity(resultado[1]).build();
+    }
+
+    /**
+     * Le o caso com a IA e grava a leitura (V305). Devolve {status HTTP, corpo}. Na origem AUTOMATICA, atendimento
+     * sem mudanca desde a ultima leitura nao chama a IA de novo (status 304).
+     */
+    private Object[] lerCasoComIa(int regraId, Map<String, Object> regra, int bam, String origem, String matricula) {
+        @SuppressWarnings("unchecked") List<Object[]> linhas = em.createNativeQuery("""
+                SELECT p.nome, b.unidade, CAST(b.data AS varchar), r.queixaprincipal, r.obsentrada, a.anamnese, a.comentario, a.hpp,
+                       CAST(a.tax AS text), CAST(a.spo AS text), CAST(a.glasgow AS text),
+                       t.diagnostico_provisorio, t.evolucao_prescricao, t.obs_enfermagem, ai.frente, ai.verso,
+                       (SELECT string_agg(e1.relato, ' | ') FROM atendimento e1 WHERE e1.bam=b.idbam),
+                       (SELECT string_agg(e2.relato, ' | ') FROM evolucaopaciente e2 WHERE e2.nbam=b.idbam AND e2.inativo IS NOT TRUE),
+                       (SELECT string_agg(e3.relato, ' | ') FROM evolucaopacienteenf e3 WHERE e3.nbam=b.idbam),
+                       (SELECT string_agg(e4.diagnostico, ' | ') FROM novointernado e4 WHERE e4.nbam=b.idbam),
+                       (SELECT string_agg(tr.teste || ' reagente', ', ') FROM teste_rapido tr
+                         WHERE tr.idbam=b.idbam AND tr.resultado='REAGENTE' AND tr.cancelado_em IS NULL)
+                FROM bam b
+                JOIN pacientes p ON p.idpaciente=b.paciente_idpaciente
+                JOIN registro r ON r.idregistro=b.registro_idregistro
+                LEFT JOIN avaliacao a ON a.idavaliacao=b.avaliacao_idavaliacao
+                LEFT JOIN tratamento t ON t.idtratamento=b.tratamento_idtratamento
+                LEFT JOIN anamneseinternacao ai ON ai.nbam=b.idbam
+                WHERE b.idbam=:bam
+                LIMIT 1
+                """).setParameter("bam", bam).getResultList();
+        if (linhas.isEmpty()) return new Object[] { 404, Map.of("erro", "BAM não encontrado.") };
+        Object[] c = linhas.get(0);
+        if (!unidadeEfetiva(texto(regra.get("unidade"))).equalsIgnoreCase(texto(c[1]))) {
+            return new Object[] { 403, Map.of("erro", "Este atendimento não pertence à unidade da sessão.") };
+        }
+        Map<String, String> secoes = new LinkedHashMap<>();
+        secoes.put("Data do atendimento", texto(c[2]));
+        secoes.put("Queixa principal", texto(c[3]));
+        secoes.put("Observação da entrada", texto(c[4]));
+        secoes.put("Triagem - anamnese", texto(c[5]));
+        secoes.put("Triagem - comentário", texto(c[6]));
+        secoes.put("Antecedentes (HPP)", texto(c[7]));
+        secoes.put("Medido na triagem", String.join(" | ", java.util.stream.Stream.of(
+                texto(c[8]).isBlank() ? "" : "temperatura " + texto(c[8]),
+                texto(c[9]).isBlank() ? "" : "SpO2 " + texto(c[9]),
+                texto(c[10]).isBlank() ? "" : "Glasgow " + texto(c[10])).filter(v -> !v.isBlank()).toList()));
+        secoes.put("Teste rápido", texto(c[20]));
+        secoes.put("Exposição perguntada na triagem", exposicaoDaTriagem(bam));
+        secoes.put("Diagnóstico provisório", texto(c[11]));
+        secoes.put("Diagnóstico da internação", texto(c[19]));
+        secoes.put("Atendimento médico", texto(c[16]));
+        secoes.put("Evolução e prescrição", texto(c[12]));
+        secoes.put("Anamnese da internação", (texto(c[14]) + " " + texto(c[15])).trim());
+        secoes.put("Evoluções médicas", texto(c[17]));
+        secoes.put("Observação de enfermagem", texto(c[13]));
+        secoes.put("Evoluções de enfermagem", texto(c[18]));
+        String textoCaso = SegundaLeituraCasoEpidemiologico.montarTexto(secoes, texto(c[0]));
+        String nomeRegra = texto(regra.get("nome")).isBlank() ? texto(regra.get("termos")) : texto(regra.get("nome"));
+        String definicao = DefinicaoCasoEpidemiologico.descricao(texto(regra.get("nome")), texto(regra.get("termos")));
+        String hash = sha256(nomeRegra + "|" + definicao + "|" + textoCaso);
+        if ("AUTOMATICA".equals(origem) && tabelaLeituraIaExiste() && !em.createNativeQuery("""
+                SELECT 1 FROM vigilancia_caso_leitura_ia WHERE regra_id=:regra AND idbam=:bam AND texto_hash=:hash LIMIT 1
+                """).setParameter("regra", regraId).setParameter("bam", bam).setParameter("hash", hash).getResultList().isEmpty()) {
+            return new Object[] { 304, Map.of() };
+        }
+        try {
+            br.com.iv.iaauditoria.IaAuditoriaContexto.registrar("VIGILANCIA_SEGUNDA_LEITURA", null, bam, "Segunda leitura: " + nomeRegra);
+            var resposta = acessoIa.enviarMensagensComMetadados(List.of(
+                    Map.of("role", "system", "content", SegundaLeituraCasoEpidemiologico.promptSistema(nomeRegra, definicao)),
+                    Map.of("role", "user", "content", textoCaso)), null, 0.1, 1200, "low");
+            Map<String, Object> out = SegundaLeituraCasoEpidemiologico.interpretar(resposta.conteudo(), textoCaso);
+            out.put("definicao", definicao);
+            out.put("provedor", texto(resposta.provedor()));
+            out.put("origem", origem);
+            gravarLeituraIa(regraId, bam, texto(c[1]), out, hash, origem, matricula);
+            LOG.infof("Segunda leitura IA de caso: regra=%d, bam=%d, leitura=%s, origem=%s, matricula=%s, provedor=%s", regraId, bam,
+                    out.get("leitura"), origem, matricula, resposta.provedor());
+            return new Object[] { 200, out };
+        } catch (Exception e) {
+            LOG.warnf("Falha na segunda leitura IA regra=%d bam=%d: %s", regraId, bam, e.getMessage());
+            return new Object[] { 502, Map.of("erro", "A IA está indisponível. Tente novamente em 1 minuto.") };
+        }
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON_LEITURA = new com.fasterxml.jackson.databind.ObjectMapper();
+    private volatile boolean tabelaLeituraIaPronta;
+
+    private boolean tabelaLeituraIaExiste() {
+        if (tabelaLeituraIaPronta) return true;
+        tabelaLeituraIaPronta = Boolean.TRUE.equals(em.createNativeQuery("SELECT to_regclass('vigilancia_caso_leitura_ia') IS NOT NULL").getSingleResult());
+        return tabelaLeituraIaPronta;
+    }
+
+    private static String sha256(String valor) {
+        try {
+            byte[] h = java.security.MessageDigest.getInstance("SHA-256").digest(valor.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(h);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Sem a V305 a leitura so vai para a tela; nunca derruba a resposta. */
+    private void gravarLeituraIa(int regraId, int bam, String unidade, Map<String, Object> leitura, String hash, String origem, String matricula) {
+        if (!tabelaLeituraIaExiste()) return;
+        try {
+            em.createNativeQuery("""
+                    INSERT INTO vigilancia_caso_leitura_ia (regra_id, idbam, unidade, leitura, motivo, a_favor, contra, falta,
+                        trechos_descartados, provedor, texto_hash, origem, matricula)
+                    VALUES (:regra, :bam, :unidade, :leitura, :motivo, :afavor, :contra, :falta, :descartados, :provedor, :hash, :origem, :matricula)
+                    """)
+                    .setParameter("regra", regraId).setParameter("bam", bam).setParameter("unidade", unidade)
+                    .setParameter("leitura", texto(leitura.get("leitura"))).setParameter("motivo", texto(leitura.get("motivo")))
+                    .setParameter("afavor", JSON_LEITURA.writeValueAsString(leitura.get("aFavor")))
+                    .setParameter("contra", JSON_LEITURA.writeValueAsString(leitura.get("contra")))
+                    .setParameter("falta", JSON_LEITURA.writeValueAsString(leitura.get("falta")))
+                    .setParameter("descartados", leitura.get("trechosDescartados") instanceof Number n ? n.intValue() : 0)
+                    .setParameter("provedor", texto(leitura.get("provedor"))).setParameter("hash", hash)
+                    .setParameter("origem", origem).setParameter("matricula", texto(matricula))
+                    .executeUpdate();
+        } catch (Exception e) {
+            LOG.warnf("Leitura IA nao gravada regra=%d bam=%d: %s", regraId, bam, e.getMessage());
+        }
+    }
+
+    /** Ultima leitura de cada BAM da regra, para a tela ja abrir com ela. */
+    @SuppressWarnings("unchecked")
+    private void anexarLeiturasIa(int regraId, List<Map<String, Object>> casos) {
+        if (casos.isEmpty() || !tabelaLeituraIaExiste()) return;
+        List<Object[]> rows = em.createNativeQuery("""
+                SELECT DISTINCT ON (idbam) CAST(idbam AS varchar), leitura, motivo, a_favor, contra, falta, trechos_descartados, origem,
+                       CAST(criado_em AS varchar)
+                FROM vigilancia_caso_leitura_ia WHERE regra_id=:regra ORDER BY idbam, id DESC
+                """).setParameter("regra", regraId).getResultList();
+        Map<String, Object[]> porBam = new java.util.HashMap<>();
+        rows.forEach(row -> porBam.put(texto(row[0]), row));
+        for (Map<String, Object> caso : casos) {
+            if ("GPEC".equals(caso.get("fonte"))) continue;
+            Object[] row = porBam.get(texto(caso.get("bam")));
+            if (row == null) continue;
+            Map<String, Object> leitura = new LinkedHashMap<>();
+            leitura.put("leitura", texto(row[1]));
+            leitura.put("motivo", texto(row[2]));
+            leitura.put("aFavor", listaJson(row[3]));
+            leitura.put("contra", listaJson(row[4]));
+            leitura.put("falta", listaJson(row[5]));
+            leitura.put("trechosDescartados", row[6] instanceof Number n ? n.intValue() : 0);
+            leitura.put("origem", texto(row[7]));
+            leitura.put("lidoEm", texto(row[8]));
+            caso.put("leituraIa", leitura);
+        }
+    }
+
+    private List<String> listaJson(Object valor) {
+        try {
+            return texto(valor).isBlank() ? List.of() : JSON_LEITURA.readValue(texto(valor),
+                    JSON_LEITURA.getTypeFactory().constructCollectionType(List.class, String.class));
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    /** Ultima exposicao perguntada na triagem (V306), em texto para a IA. Sem a migration, vazio. */
+    @SuppressWarnings("unchecked")
+    private String exposicaoDaTriagem(int bam) {
+        if (!Boolean.TRUE.equals(em.createNativeQuery("SELECT to_regclass('triagem_exposicao') IS NOT NULL").getSingleResult())) return "";
+        List<Object[]> rows = em.createNativeQuery("""
+                SELECT viagem, viagem_local, contato_caso, contato_caso_doenca, exposicao_animal, exposicao_animal_qual
+                FROM triagem_exposicao WHERE idbam=:bam ORDER BY id DESC LIMIT 1
+                """).setParameter("bam", bam).getResultList();
+        if (rows.isEmpty()) return "";
+        Object[] e = rows.get(0);
+        return br.com.iv.service.ExposicaoEpidemiologicaTriagem.textoLeitura(texto(e[0]), texto(e[1]), texto(e[2]), texto(e[3]), texto(e[4]), texto(e[5]));
+    }
+
+    /**
+     * Para o job: BAMs suspeitos (sem decisao da vigilancia e que contam como caso) das regras da unidade com sinal
+     * para investigacao. Mapa regraId -> BAMs, no maximo {@code maximo} no total.
+     */
+    @Transactional
+    public Map<Integer, List<Integer>> casosParaLeituraAutomatica(String unidade, int maximo) {
+        Map<Integer, List<Integer>> out = new LinkedHashMap<>();
+        if (!tabelaLeituraIaExiste()) return out;
+        Response analise = analisar(unidade);
+        if (analise.getStatus() != 200 || !(analise.getEntity() instanceof Map<?, ?> dados) || !(dados.get("sinais") instanceof List<?> sinais)) return out;
+        int total = 0;
+        for (Object o : sinais) {
+            if (!(o instanceof Map<?, ?> sinal) || !Boolean.TRUE.equals(sinal.get("sinalParaInvestigacao"))) continue;
+            int regraId = numero(sinal.get("id"), 0);
+            if (regraId <= 0) continue;
+            Response resposta = casos(regraId);
+            if (resposta.getStatus() != 200 || !(resposta.getEntity() instanceof List<?> lista)) continue;
+            for (Object item : lista) {
+                if (total >= maximo) return out;
+                if (!(item instanceof Map<?, ?> caso) || !"GHBAM".equals(caso.get("fonte"))) continue;
+                if (Boolean.TRUE.equals(caso.get("mencaoNegada")) || Boolean.TRUE.equals(caso.get("semCriterio"))) continue;
+                if (!ClassificacaoCasoEpidemiologico.SUSPEITO.equals(caso.get("classificacao"))) continue;
+                int bam = numero(caso.get("bam"), 0);
+                if (bam <= 0) continue;
+                out.computeIfAbsent(regraId, k -> new ArrayList<>()).add(bam);
+                total++;
+            }
+        }
+        return out;
+    }
+
+    /** Para o job: le um caso. true quando a IA foi chamada (atendimento novo ou alterado). */
+    @Transactional
+    public boolean lerCasoAutomatico(int regraId, int bam) {
+        Map<String, Object> regra = regras("").stream().filter(item -> numero(item.get("id"), 0) == regraId).findFirst().orElse(null);
+        if (regra == null) return false;
+        Object[] resultado = lerCasoComIa(regraId, regra, bam, "AUTOMATICA", "SISTEMA-VIGILANCIA");
+        return (Integer) resultado[0] != 304;
     }
 
     private Response gravarClassificacao(int regraId, long idAtendimento, boolean gpec, Map<String, Object> dto) {

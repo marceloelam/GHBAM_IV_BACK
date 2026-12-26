@@ -46,7 +46,23 @@ public final class DefinicaoCasoEpidemiologico {
             List.of("dispneia", "falta de ar", "desconforto respiratorio", "pressao no torax", "aperto no torax",
                     "saturacao baixa", "baixa oxigenacao no sangue", "hipoxemia", "cianose"));
 
+    private static final List<String> RESPIRATORIO_MERS = List.of("tosse", "dispneia", "falta de ar", "desconforto respiratorio",
+            "pneumonia", "srag", "sindrome respiratoria aguda grave", "insuficiencia respiratoria", "saturacao baixa", "hipoxemia");
+
+    /**
+     * Vinculo epidemiologico do MERS (viagem a Peninsula Arabica, camelo ou hipotese/contato com caso de MERS).
+     * "oma" fica de fora: e a sigla de otite media aguda. A janela de 14 dias nao da para ler do texto: a vigilancia confere.
+     */
+    private static final List<String> VINCULO_MERS = List.of("mers", "mers cov", "coronavirus do oriente medio",
+            "sindrome respiratoria do oriente medio", "oriente medio", "peninsula arabica", "arabia saudita", "emirados arabes",
+            "dubai", "abu dhabi", "catar", "qatar", "doha", "kuwait", "bahrein", "barein", "sultanato de oma", "iemen", "jordania",
+            "meca", "hajj", "umrah", "camelo", "camelos", "camela", "leite de camela", "dromedario", "dromedarios");
+
     private static final List<Definicao> DEFINICOES = List.of(
+        // Antes da SRAG: regra de MERS que cita "srag" nos termos nao pode virar contagem de toda SRAG.
+        new Definicao(List.of("mers", "mers cov", "coronavirus do oriente medio", "sindrome respiratoria do oriente medio"), List.of(),
+            List.of(FEBRE, RESPIRATORIO_MERS, VINCULO_MERS), List.of(), 0,
+            "febre + tosse, dispneia ou pneumonia/SRAG + vínculo: viagem à Península Arábica, contato com camelo ou com caso de MERS (janela de 14 dias conferida pela vigilância)"),
         new Definicao(List.of("dengue"), List.of("dengue"), List.of(FEBRE),
             List.of(VOMITO, EXANTEMA, List.of("mialgia", "dor no corpo", "dores no corpo", "artralgia", "dor articular"),
                     List.of("cefaleia", "dor de cabeca", "dor retro orbitaria", "dor retroorbitaria"),
@@ -256,7 +272,7 @@ public final class DefinicaoCasoEpidemiologico {
     /** Agravos raros ou graves: um unico caso ja justifica investigacao. Lista a validar com a vigilancia. */
     private static final List<String> CASO_UNICO_IMPORTA = List.of(
             "meningite", "meningococica", "sarampo", "rubeola", "febre amarela", "mpox", "monkeypox", "malaria",
-            "hantavirose", "hantavirus", "hanta virus");
+            "hantavirose", "hantavirus", "hanta virus", "mers");
 
     public static boolean casoUnicoImporta(String nomeRegra, String termosRegra) {
         // Cada termo e testado separado: "febre, amarela" nao pode virar "febre amarela".

@@ -8,6 +8,9 @@ import java.util.Map;
 import br.com.iv.dto.AvaliacaoDto;
 import br.com.iv.entity.Avaliacao;
 import br.com.iv.service.AvaliacaoService;
+import br.com.iv.security.ClassificacaoRiscoAutorizacao;
+import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.core.Context;
 import br.com.iv.util.ClassificacaoRiscoResponse;
 import jakarta.inject.Inject;
 import jakarta.json.Json;
@@ -31,6 +34,9 @@ public class AvaliacaoController {
 
 	@Inject
 	AvaliacaoService avaliacaoService;
+
+	@Context
+	ContainerRequestContext requestContext;
 
 	@GET
 	public Response listarAvaliacao() {
@@ -225,20 +231,65 @@ public class AvaliacaoController {
 
 	@GET
 	@Path("/atualizarcor/{idavaliacao}/idcor/{idcor}/cor/{cor}")
-	public void atualizarCor(@PathParam("idavaliacao") int idavaliacao, @PathParam("idcor") int idcor,
+	public Response atualizarCor(@PathParam("idavaliacao") int idavaliacao, @PathParam("idcor") int idcor,
 			@PathParam("cor") String cor) {
-		atualizarCorPorId(idavaliacao, idcor, cor);
+		return atualizarCorPorId(idavaliacao, idcor, cor);
 	}
 
 	@PATCH
 	@Path("/{idavaliacao}/cor/idcor/{idcor}/descricao/{cor}")
-	public void atualizarCorPatch(@PathParam("idavaliacao") int idavaliacao, @PathParam("idcor") int idcor,
+	public Response atualizarCorPatch(@PathParam("idavaliacao") int idavaliacao, @PathParam("idcor") int idcor,
 			@PathParam("cor") String cor) {
-		atualizarCorPorId(idavaliacao, idcor, cor);
+		return atualizarCorPorId(idavaliacao, idcor, cor);
 	}
 
-	private void atualizarCorPorId(int idavaliacao, int idcor, String cor) {
+	// (Re)classificar o risco e ato privativo do enfermeiro/medico.
+	private Response atualizarCorPorId(int idavaliacao, int idcor, String cor) {
+		Response bloqueio = ClassificacaoRiscoAutorizacao.bloqueio(requestContext);
+		if (bloqueio != null) {
+			return bloqueio;
+		}
 		avaliacaoService.atualizarCor(idavaliacao, idcor, cor);
+		return Response.noContent().build();
+	}
+
+	// Plantao sem enfermeiro: o tecnico encaminha ao medico SEM classificar (COFEN 661/2021).
+	// Tira da fila da triagem, move o setor e marca "sem classificacao" (cor 0); a justificativa
+	// fica assinada no comentario da avaliacao. Nao lanca faturamento de classificacao.
+	@PATCH
+	@Path("/{idavaliacao}/encaminhar-sem-classificacao")
+	@Consumes(MediaType.APPLICATION_JSON)
+	public Response encaminharSemClassificacao(@PathParam("idavaliacao") int idavaliacao, String body) {
+		Object usuario = requestContext == null ? null : requestContext.getProperty("ghbam.user");
+		if (!(usuario instanceof br.com.iv.security.AuthenticatedUser user) || user.matricula() == null
+				|| user.matricula().isBlank()) {
+			return Response.status(Response.Status.UNAUTHORIZED)
+					.entity(Map.of("message", "Sessao nao identificada.")).build();
+		}
+		JsonObject json;
+		try {
+			json = Json.createReader(new StringReader(body == null ? "" : body)).readObject();
+		} catch (JsonException e) {
+			return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("message", "Dados invalidos.")).build();
+		}
+		String setor = json.getString("setor", "").trim();
+		String justificativa = json.getString("justificativa", "").trim();
+		if (setor.isBlank() || setor.length() > 20) {
+			return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("message", "Informe o setor de destino.")).build();
+		}
+		if (justificativa.length() < 5) {
+			return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("message", "Informe a justificativa.")).build();
+		}
+		if (justificativa.length() > 500) {
+			justificativa = justificativa.substring(0, 500);
+		}
+		String carimbo = java.time.LocalDateTime.now()
+				.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"));
+		String texto = "ENCAMINHADO AO MEDICO SEM CLASSIFICACAO DE RISCO (sem enfermeiro no plantao) em "
+				+ carimbo + " por " + (user.nome() == null ? "" : user.nome().trim()) + " - matr.: "
+				+ user.matricula().trim() + ". Justificativa: " + justificativa;
+		avaliacaoService.encaminharSemClassificacao(idavaliacao, setor, texto);
+		return Response.noContent().build();
 	}
 
 	@POST
@@ -250,7 +301,10 @@ public class AvaliacaoController {
 	@PUT
 	@Path("/atualizar/{id}")
 	public Response atualizarAvaliacao(@PathParam("id") int id, AvaliacaoDto dto) {
-		avaliacaoService.atualizarAvaliacao(id, dto);
+		// Tecnico/auxiliar grava o acolhimento (sinais vitais etc.), mas nao conclui a
+		// classificacao: avaliado, cor e risco ficam como estao no banco.
+		boolean preservar = ClassificacaoRiscoAutorizacao.bloqueio(requestContext) != null;
+		avaliacaoService.atualizarAvaliacao(id, dto, preservar);
 		return Response.status(204).build();
 	}
 

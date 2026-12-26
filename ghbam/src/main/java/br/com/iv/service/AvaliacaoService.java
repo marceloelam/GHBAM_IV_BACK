@@ -63,6 +63,33 @@ public class AvaliacaoService implements Serializable {
 		return comentarioFinal;
 	}
 
+	// Marcador de "encaminhado sem classificacao de risco" (plantao sem enfermeiro):
+	// BAM/avaliacao com cor 0 e risco S/CLASSIF; o medico classifica depois.
+	public static final String RISCO_SEM_CLASSIFICACAO = "S/CLASSIF";
+
+	@Transactional
+	public void encaminharSemClassificacao(int idavaliacao, String setor, String justificativa) {
+		Avaliacao avaliacao = Avaliacao.<Avaliacao>findByIdOptional(idavaliacao)
+				.orElseThrow(() -> new NotFoundException("Avaliacao nao encontrada"));
+		br.com.iv.entity.Bam bam = br.com.iv.entity.Bam
+				.<br.com.iv.entity.Bam>find("avaliacao.idavaliacao", idavaliacao).firstResult();
+		if (bam == null || bam.getRegistro() == null) {
+			throw new NotFoundException("BAM da avaliacao nao encontrado");
+		}
+		avaliacao.setAvaliado(1);
+		avaliacao.setCor(0);
+		avaliacao.setRisco(RISCO_SEM_CLASSIFICACAO);
+		String atual = avaliacao.getComentario() == null || avaliacao.getComentario().trim().equals(".")
+				? "" : avaliacao.getComentario().trim();
+		String comentarioFinal = (atual.isBlank() ? "" : atual + "\n") + justificativa;
+		if (comentarioFinal.length() > 2000) {
+			comentarioFinal = comentarioFinal.substring(comentarioFinal.length() - 2000);
+		}
+		avaliacao.setComentario(comentarioFinal);
+		bam.setCor(0);
+		bam.getRegistro().setSetor(setor);
+	}
+
 	@Transactional
 	public void atualizarCor(int idavaliacao, int idcor, String cor) {
 		avaliacaoRepository.atualizarCor(idavaliacao, idcor, cor);
@@ -143,6 +170,13 @@ public class AvaliacaoService implements Serializable {
 	// Alterar
 	@Transactional
 	public void atualizarAvaliacao(int id, AvaliacaoDto dto) {
+		atualizarAvaliacao(id, dto, false);
+	}
+
+	// preservarClassificacao: quem nao pode classificar (tecnico/auxiliar) grava o acolhimento,
+	// mas avaliado, cor e risco ficam como estao - o paciente segue na fila da triagem.
+	@Transactional
+	public void atualizarAvaliacao(int id, AvaliacaoDto dto, boolean preservarClassificacao) {
 		Optional<Avaliacao> avaliacaoOp = Avaliacao.findByIdOptional(id);
 		Avaliacao avaliacao = avaliacaoOp.orElseThrow(() -> new NotFoundException("Avaliação não foi encontrada"));
 
@@ -189,13 +223,19 @@ public class AvaliacaoService implements Serializable {
 		avaliacao.setData(dto.getData());
 		avaliacao.setHora(dto.getHora());
 		// avaliacao.setControle(dto.getControle());
-		avaliacao.setAvaliado(dto.getAvaliado());
+		if (!preservarClassificacao) {
+			avaliacao.setAvaliado(dto.getAvaliado());
+		}
 		avaliacao.setEsperando(dto.getEsperando());
 		avaliacao.setIdpaciente(dto.getIdpaci());
-		avaliacao.setCor(dto.getCor());
+		if (!preservarClassificacao) {
+			avaliacao.setCor(dto.getCor());
+		}
 		avaliacao.setComentario(dto.getComentario());
 		avaliacao.setHpp(dto.getHpp());
-		avaliacao.setRisco(dto.getRisco());
+		if (!preservarClassificacao) {
+			avaliacao.setRisco(dto.getRisco());
+		}
 		avaliacao.setAlergiaSouN(dto.isAlergiaSouN());
 		avaliacao.setUnidade(dto.getUnidade());
 

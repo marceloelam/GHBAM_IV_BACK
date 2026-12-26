@@ -20,6 +20,9 @@ import jakarta.ws.rs.core.Response;
 import br.com.iv.dto.BamDto;
 import br.com.iv.entity.Bam;
 import br.com.iv.service.BamService;
+import br.com.iv.security.ClassificacaoRiscoAutorizacao;
+import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.core.Context;
 
 @Path("bam")
 @Consumes(MediaType.APPLICATION_JSON)
@@ -31,6 +34,9 @@ public class BamController {
 
 	@Inject
 	br.com.iv.service.SituacaoPacienteService situacaoPacienteService;
+
+	@Context
+	ContainerRequestContext requestContext;
 
 	@GET
 	@Path("/unidade/{yunidade}/inicio/{dt_inicio}/fim/{dt_fim}")
@@ -147,16 +153,22 @@ public class BamController {
 
 	@GET
 	@Path("/idbam/{idbam}/novacor/{novacor}/idservidor/{idservidor}")
-	public void atualizarCorNoBam(@PathParam("idbam") int idbam, @PathParam("novacor") int novacor,
+	public Response atualizarCorNoBam(@PathParam("idbam") int idbam, @PathParam("novacor") int novacor,
 			@PathParam("idservidor") int idservidor) {
-		atualizarCorNoBamPorPatch(idbam, novacor, idservidor);
+		return atualizarCorNoBamPorPatch(idbam, novacor, idservidor);
 	}
 
+	// Definir a prioridade (cor) do BAM e ato privativo do enfermeiro/medico.
 	@PATCH
 	@Path("/{idbam}/cor/{novacor}/servidor/{idservidor}")
-	public void atualizarCorNoBamPorPatch(@PathParam("idbam") int idbam, @PathParam("novacor") int novacor,
+	public Response atualizarCorNoBamPorPatch(@PathParam("idbam") int idbam, @PathParam("novacor") int novacor,
 			@PathParam("idservidor") int idservidor) {
+		Response bloqueio = ClassificacaoRiscoAutorizacao.bloqueio(requestContext);
+		if (bloqueio != null) {
+			return bloqueio;
+		}
 		bamService.atualizarCorNoBam(idbam, novacor, idservidor);
+		return Response.noContent().build();
 	}
 
 	@GET

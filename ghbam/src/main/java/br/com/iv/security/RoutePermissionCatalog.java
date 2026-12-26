@@ -91,7 +91,10 @@ public class RoutePermissionCatalog {
             // "O que voce precisa saber hoje": mesma leitura do plantao, agrupada por pendencia.
             entry("cdss/hoje", "kenfermagem", "ktcenfermagem", "kmedico", "pnir", "penfermariaseleitos", "kadm"),
             // Achados clinicos do BAM: perfis clinicos que ja leem o historico do paciente.
-            entry("cdss/achados", "kmedico", "kenfermagem", "ktcenfermagem", "pcomoestaopaciente", "pprontuariocompleto",
+            // Exames para os escores de risco do Prontuario Completo: mesmos perfis dos achados clinicos.
+            entry("cdss/laboratorio-escores", "kmedico", "kenfermagem", "ktcenfermagem", "pcomoestaopaciente",
+                    "pprontuariocompleto", "pnir", "pccih", "kadm", "kfisioterapia", "knutricao", "pevolucaomultidisciplinar"),
+            entry("cdss/achados","kmedico", "kenfermagem", "ktcenfermagem", "pcomoestaopaciente", "pprontuariocompleto",
                     "pnir", "pccih", "kadm", "kfisioterapia", "knutricao", "pevolucaomultidisciplinar"),
             // Time de Resposta Rapida (NEWS2): so enfermagem ve (decisao 23/11); ciencia so enfermeiro.
             entry("cdss/resposta-rapida", "kenfermagem", "ktcenfermagem"),
@@ -190,6 +193,10 @@ public class RoutePermissionCatalog {
             entry("procedimentos", "kfaturamento", "krx", "kadm"),
             entry("procedimentospasrv", "kfaturamento", "kadm"),
             entry("prontuario-clinico/alergia-triagem", "ktriagem", "kenfermagem", "kmedico", "kadm"),
+            entry("triagem-exposicao", "ktriagem", "kenfermagem", "kmedico", "kadm"),
+            // Leitura da exposicao no Historico Completo: mesmo publico de "historicopaciente" (so GET).
+            entry("triagem-exposicao/historico", "krecepcao", "ktriagem", "kmedico", "kenfermagem", "kfaturamento", "presumopaciente", "pcomoestaopaciente", "pprontuariocompleto", "penfermariaseleitos", "pnir", "pccih", "kadm",
+                    "kfisioterapia", "kassistencia", "knutricao", "kfonoaudiologia", "kpsicologia", "pevolucaomultidisciplinar"),
             // Quem prescreve ou administra medicacao precisa ver a alergia, sem acesso aos demais itens do prontuario.
             entry("prontuario-clinico/alergias-ativas", "kmedico", "kenfermagem", "kfaturamento", "presumopaciente", "kadm", "kmedicacao",
                     "ktcenfermagem", "kconsultorio_medico"),
