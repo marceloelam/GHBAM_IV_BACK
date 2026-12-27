@@ -178,4 +178,13 @@ class DefinicaoCasoEpidemiologicoTest {
     void regraSoDeSintomasContinuaConferindoPelosSintomas() {
         assertTrue(confere("febre", "Grupo de teste", "febre, tosse"));
     }
+
+    /** Sinal de pele (vesicula, pustula, erupcao) aparece em varicela, herpes, impetigo: sozinho nao poe na lista do mpox. */
+    @Test
+    void conferenciaDoMpoxExigeAHipoteseNaoSinalDePele() {
+        String termos = "mpox, monkeypox, erupcao cutanea, vesicula, pustula, crosta, adenomegalia, febre";
+        assertFalse(confere("vesicula e pustula em tronco febre", "Suspeita de Mpox", termos));
+        assertTrue(confere("investigar mpox", "Suspeita de Mpox", termos));
+        assertTrue(conta("suspeita de mpox com vesiculas", "Suspeita de Mpox", termos));
+    }
 }

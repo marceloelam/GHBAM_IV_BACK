@@ -117,7 +117,10 @@ public final class DefinicaoCasoEpidemiologico {
             "adinamia", "cansaco", "fadiga", "calafrios", "nausea", "nauseas", "vomito", "vomitos", "inapetencia", "tontura",
             "dispneia", "falta de ar", "desconforto respiratorio", "dor abdominal", "dor retro orbitaria", "exantema", "rash",
             "manchas", "manchas vermelhas", "lesao", "lesoes", "prurido", "coceira", "ictericia", "fotofobia", "hemoptise",
-            "plaquetopenia", "hipoxemia", "saturacao baixa", "dor nas panturrilhas");
+            "plaquetopenia", "hipoxemia", "saturacao baixa", "dor nas panturrilhas",
+            // Sinais de pele: aparecem em varicela, herpes, impetigo; sozinhos nao indicam mpox nem outro agravo.
+            "erupcao", "erupcoes", "erupcao cutanea", "vesicula", "vesiculas", "pustula", "pustulas", "crosta", "crostas",
+            "adenomegalia", "linfonodomegalia", "linfadenopatia");
 
     public static List<String> normalizar(String termos) {
         String semAcento = Normalizer.normalize(termos == null ? "" : termos, Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
