@@ -18,6 +18,11 @@ public class NotificacaoSinanRepository implements PanacheRepositoryBase<Notific
                 termo, List.of("PRONTO", "ENCAMINHADO", "RECEBIDO")).list();
     }
 
+    /** Visao municipal da analise do SINAN: todas as unidades a partir de uma data, mais recentes primeiro. */
+    public List<NotificacaoSinan> listarDesde(java.time.LocalDateTime desde, int limite) {
+        return find("dataNotificacao >= ?1 order by dataNotificacao desc", desde).range(0, limite - 1).list();
+    }
+
     private String normalizarUnidade(String unidade) {
         return unidade == null ? "" : unidade.split(":", 2)[0].trim();
     }

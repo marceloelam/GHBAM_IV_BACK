@@ -2,8 +2,13 @@ package br.com.iv.controller;
 
 import br.com.iv.dto.NotificacaoSinanDto;
 import br.com.iv.entity.NotificacaoSinan;
+import br.com.iv.security.AuthenticatedUser;
+import br.com.iv.security.SecurityPermissionService;
 import br.com.iv.service.NotificacaoSinanService;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.core.Context;
+import org.jboss.logging.Logger;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
@@ -21,6 +26,7 @@ import java.util.Set;
 @Consumes(MediaType.APPLICATION_JSON)
 @Produces(MediaType.APPLICATION_JSON)
 public class NotificacaoSinanController {
+    private static final Logger LOG = Logger.getLogger(NotificacaoSinanController.class);
     @Inject NotificacaoSinanService service;
 
     private static final Set<String> TIPOS_VALIDOS = Set.of(
@@ -48,6 +54,45 @@ public class NotificacaoSinanController {
     public Response listar(@QueryParam("unidade") String unidade) {
         if (unidade == null || unidade.isBlank()) return Response.status(Response.Status.BAD_REQUEST).entity("{\"erro\":\"Unidade obrigatoria\"}").build();
         return Response.ok(service.listarPorUnidade(unidade)).build();
+    }
+
+    /** Mesmas permissoes da visao do municipio no mapa epidemiologico. */
+    private static final java.util.List<String> PERFIS_MUNICIPIO = java.util.List.of("pvigilanciaepidemiologica", "pccih", "kadm");
+
+    @Context ContainerRequestContext requestContext;
+    @Inject SecurityPermissionService securityPermissionService;
+
+    /**
+     * Analise de casos do municipio: fichas de todas as unidades desde a data pedida (padrao: 1o de janeiro de
+     * dois anos atras, para o ano anterior ter com o que comparar), sem dados que identifiquem o paciente.
+     * Liberado so para vigilancia epidemiologica, CCIH e administracao; os demais recebem 403.
+     */
+    @GET
+    @Path("municipio")
+    public Response listarMunicipio(@QueryParam("desde") String desde) {
+        AuthenticatedUser usuario;
+        try {
+            usuario = securityPermissionService.resolve(requestContext);
+        } catch (RuntimeException semSessao) {
+            usuario = null;
+        }
+        if (usuario == null || !usuario.hasAnyPermission(PERFIS_MUNICIPIO)) {
+            return Response.status(Response.Status.FORBIDDEN)
+                    .entity(java.util.Map.of("erro", "A visao do municipio e liberada para vigilancia epidemiologica, CCIH e administracao.")).build();
+        }
+        java.time.LocalDate inicio;
+        try {
+            inicio = desde == null || desde.isBlank()
+                    ? java.time.LocalDate.now().minusYears(2).withDayOfYear(1)
+                    : java.time.LocalDate.parse(desde.trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            return Response.status(Response.Status.BAD_REQUEST).entity(java.util.Map.of("erro", "Data invalida (use aaaa-MM-dd)")).build();
+        }
+        if (inicio.isBefore(java.time.LocalDate.of(2000, 1, 1))) inicio = java.time.LocalDate.of(2000, 1, 1);
+        java.util.Map<String, Object> resposta = service.listarMunicipio(inicio);
+        LOG.infof("Analise SINAN do municipio consultada: matricula=%s, unidade=%s, desde=%s, fichas=%s",
+                usuario.matricula(), usuario.unidade(), inicio, resposta.get("total"));
+        return Response.ok(resposta).build();
     }
 
     @POST

@@ -202,4 +202,72 @@ public class NotificacaoSinanService {
     private String limpar(String valor) {
         return valor == null ? "" : valor.trim();
     }
+
+    // ---- Visao municipal da analise de casos (27/12/2026) ----
+    // Devolve as fichas de todas as unidades SEM identificar o paciente: so o que a analise usa
+    // (tipo, unidade, status, datas e o formulario sem nome, documentos, contato e endereco).
+    public static final int LIMITE_MUNICIPIO = 20000;
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+    private static final java.util.regex.Pattern CAMPO_IDENTIFICADOR = java.util.regex.Pattern.compile(
+            "(?i)^(nome.*|cpf.*|cns.*|rg|rg[A-Z].*|telefone.*|celular.*|email.*|endereco.*|logradouro.*|complemento.*|cep.*|numero|"
+            + "numeroOcorrencia.*|pontoReferencia.*|paciente|pacienteDados|idpaciente|idbam|prontuario.*|cartao.*|documento.*)$");
+
+    public Map<String, Object> listarMunicipio(java.time.LocalDate desde) {
+        List<NotificacaoSinan> lista = repository.listarDesde(desde.atStartOfDay(), LIMITE_MUNICIPIO + 1);
+        boolean truncado = lista.size() > LIMITE_MUNICIPIO;
+        if (truncado) lista = lista.subList(0, LIMITE_MUNICIPIO);
+        List<Map<String, Object>> itens = new ArrayList<>(lista.size());
+        for (NotificacaoSinan item : lista) {
+            Map<String, Object> dto = new LinkedHashMap<>();
+            dto.put("id", item.getId());
+            dto.put("tipo", item.getTipo());
+            dto.put("unidade", item.getUnidade() == null ? "" : item.getUnidade().split(":", 2)[0].trim());
+            dto.put("status", item.getStatus());
+            dto.put("periodicidade", item.getPeriodicidade());
+            dto.put("dataNotificacao", item.getDataNotificacao());
+            dto.put("encaminhadoEm", item.getEncaminhadoEm());
+            dto.put("recebidoEm", item.getRecebidoEm());
+            dto.put("transmitidoEm", item.getTransmitidoEm());
+            dto.put("criadoEm", item.getCriadoEm());
+            dto.put("atualizadoEm", item.getAtualizadoEm());
+            dto.put("dados", dadosSemIdentificacao(item.getDados()));
+            itens.add(dto);
+        }
+        Map<String, Object> resposta = new LinkedHashMap<>();
+        resposta.put("desde", desde.toString());
+        resposta.put("total", itens.size());
+        resposta.put("truncado", truncado);
+        resposta.put("itens", itens);
+        return resposta;
+    }
+
+    /**
+     * Tira do formulario os campos que identificam o paciente, os objetos e listas de objetos (podem trazer
+     * pessoas, como a planilha de surto) e os vazios (o formulario guarda os campos de todas as fichas).
+     */
+    static String dadosSemIdentificacao(String dados) {
+        if (dados == null || dados.isBlank()) return "{}";
+        try {
+            com.fasterxml.jackson.databind.JsonNode raiz = JSON.readTree(dados);
+            if (raiz == null || !raiz.isObject()) return "{}";
+            com.fasterxml.jackson.databind.node.ObjectNode saida = JSON.createObjectNode();
+            raiz.fields().forEachRemaining(campo -> {
+                com.fasterxml.jackson.databind.JsonNode valor = campo.getValue();
+                if (CAMPO_IDENTIFICADOR.matcher(campo.getKey()).matches()) return;
+                if (valor == null || valor.isNull() || valor.isObject()) return;
+                if (valor.isTextual() && valor.asText().isBlank()) return;
+                if (valor.isBoolean() && !valor.asBoolean()) return;
+                if (valor.isArray()) {
+                    if (valor.isEmpty()) return;
+                    for (com.fasterxml.jackson.databind.JsonNode elemento : valor) {
+                        if (elemento.isContainerNode()) return;
+                    }
+                }
+                saida.set(campo.getKey(), valor);
+            });
+            return JSON.writeValueAsString(saida);
+        } catch (Exception ilegivel) {
+            return "{}";
+        }
+    }
 }
