@@ -100,6 +100,11 @@ function Instalar-GhbamDesk {
             Passo 'rustdesk'
         }
     }
+    # O RustDesk cria atalho na area de trabalho publica ao instalar; o GHBAM abre ele sozinho, entao o atalho sai.
+    try {
+        $area = [Environment]::GetFolderPath('CommonDesktopDirectory')
+        if ($area) { Get-ChildItem -LiteralPath $area -Filter 'RustDesk*.lnk' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue }
+    } catch { }
 
     # Agente ja na sessao de quem esta logado (senao so no proximo login): tarefa do grupo Usuarios.
     try {
