@@ -95,6 +95,7 @@
       "Centro Cirúrgico",
       "Apoio Assistencial",
       "Vigilância",
+      "CCIH",
       "Coordenação de setor",
       "Almoxarifado",
       "Qualidade e Segurança",
@@ -220,6 +221,7 @@
       "Centro Cirúrgico",
       "Apoio Assistencial",
       "Vigilância",
+      "CCIH",
       "Coordenação de setor",
       "Almoxarifado",
       "Qualidade e Segurança",
@@ -328,6 +330,7 @@
       "Centro Cirúrgico",
       "Apoio Assistencial",
       "Vigilância",
+      "CCIH",
       "Coordenação de setor",
       "Qualidade e Segurança",
       "Faturamento SUS",
@@ -626,6 +629,12 @@
       "perfis": [],
       "acessos": [
         "papoioassistencial"
+      ]
+    },
+    "CCIH": {
+      "perfis": [],
+      "acessos": [
+        "ccih"
       ]
     },
     "Centro Cirúrgico": {
@@ -1430,6 +1439,9 @@
       "Vigilância": [
         "/chat"
       ],
+      "CCIH": [
+        "/chat"
+      ],
       "Coordenação de setor": [
         "/chat"
       ],
@@ -1675,6 +1687,9 @@
       "Vigilância": [
         "/base2/reimpressaodebam"
       ],
+      "CCIH": [
+        "/base2/reimpressaodebam"
+      ],
       "Coordenação de setor": [
         "/base2/reimpressaodebam"
       ],
@@ -1907,6 +1922,9 @@
         "/base2/almoxarifado/pedido"
       ],
       "Vigilância": [
+        "/base2/almoxarifado/pedido"
+      ],
+      "CCIH": [
         "/base2/almoxarifado/pedido"
       ],
       "Coordenação de setor": [

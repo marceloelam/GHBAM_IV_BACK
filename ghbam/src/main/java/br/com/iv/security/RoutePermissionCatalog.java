@@ -103,6 +103,11 @@ public class RoutePermissionCatalog {
             entry("cdss/plantao/dispositivos/indicadores", "kenfermagem", "pccih", "kadm"),
             // Indicadores de seguranca do paciente: NSP, CCIH e gestao.
             entry("cdss/indicadores-seguranca", "pnsp", "pnspgestao", "pccih", "kadm"),
+            // Modulo da CCIH (CcihController): gestao e da chave pccih; "assistencia" e "catalogos"
+            // atendem medico (solicita antimicrobiano restrito) e enfermagem (ve isolamento).
+            entry("ccih/assistencia", "kmedico", "kenfermagem", "ktcenfermagem", "pccih", "kadm"),
+            entry("ccih/catalogos", "kmedico", "kenfermagem", "ktcenfermagem", "pccih", "kadm"),
+            entry("ccih", "pccih", "kadm"),
             // Limites de dose: todos os clinicos consultam; so pregrasdose/kadm editam e validam.
             entry("cdss/regras-dose/gestao", "kmedico", "kenfermagem", "ktcenfermagem", "kfisioterapia", "knutricao",
                     "kfonoaudiologia", "kpsicologia", "kassistencia", "pevolucaomultidisciplinar", "kfarmaciacentral", "pfarmaciaavaliacao",

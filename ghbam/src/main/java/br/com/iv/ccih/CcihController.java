@@ -1,0 +1,178 @@
+package br.com.iv.ccih;
+
+import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
+
+import br.com.iv.security.AuthenticatedUser;
+import jakarta.inject.Inject;
+import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.ForbiddenException;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.core.Context;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
+
+/**
+ * Modulo da CCIH. A gestao (casos, isolamentos, decisao de antimicrobiano,
+ * indicadores) e da chave pccih ("CCIH" no cadastro de servidores) e kadm.
+ * "ccih/assistencia" atende quem cuida do paciente: medico solicita o
+ * antimicrobiano restrito; medico e enfermagem veem isolamento e decisao.
+ * Mesmas listas no RoutePermissionCatalog, checadas aqui tambem.
+ */
+@Path("ccih")
+@Consumes(MediaType.APPLICATION_JSON)
+@Produces(MediaType.APPLICATION_JSON)
+public class CcihController {
+
+    static final List<String> GESTAO = List.of("pccih", "kadm");
+    static final List<String> ASSISTENCIA = List.of("kmedico", "kenfermagem", "ktcenfermagem", "pccih", "kadm");
+    static final List<String> SOLICITAR = List.of("kmedico", "pccih", "kadm");
+
+    @Context
+    ContainerRequestContext context;
+
+    @Inject
+    CcihService service;
+
+    private AuthenticatedUser user(List<String> permissoes) {
+        Object u = context.getProperty("ghbam.user");
+        if (!(u instanceof AuthenticatedUser a) || !a.hasAnyPermission(permissoes)) {
+            throw new ForbiddenException();
+        }
+        return a;
+    }
+
+    private Response executar(Response.Status sucesso, Supplier<Object> acao) {
+        try {
+            return Response.status(sucesso).entity(acao.get()).build();
+        } catch (IllegalArgumentException e) {
+            return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("erro", e.getMessage())).build();
+        } catch (IllegalStateException e) {
+            return Response.status(Response.Status.CONFLICT).entity(Map.of("erro", e.getMessage())).build();
+        } catch (SecurityException e) {
+            return Response.status(Response.Status.FORBIDDEN).entity(Map.of("erro", e.getMessage())).build();
+        }
+    }
+
+    private static String texto(Map<String, Object> payload, String chave) {
+        Object v = payload == null ? null : payload.get(chave);
+        return v == null ? null : String.valueOf(v);
+    }
+
+    // ---- Gestao da CCIH ----
+
+    @GET
+    @Path("catalogos")
+    public Response catalogos() {
+        user(ASSISTENCIA);
+        return executar(Response.Status.OK, service::catalogos);
+    }
+
+    @GET
+    @Path("painel")
+    public Response painel() {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> service.painel(u));
+    }
+
+    @GET
+    @Path("casos")
+    public Response casos(@QueryParam("inicio") String inicio, @QueryParam("fim") String fim,
+            @QueryParam("status") String status) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> service.listarCasos(u, inicio, fim, status));
+    }
+
+    @POST
+    @Path("casos")
+    public Response notificarCaso(Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.CREATED, () -> service.notificarCaso(payload, u));
+    }
+
+    @POST
+    @Path("casos/{id}/confirmar")
+    public Response confirmarCaso(@PathParam("id") Long id, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> service.confirmarCaso(id, payload, u));
+    }
+
+    @POST
+    @Path("casos/{id}/descartar")
+    public Response descartarCaso(@PathParam("id") Long id, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> service.descartarCaso(id, texto(payload, "motivo"), u));
+    }
+
+    @GET
+    @Path("isolamentos")
+    public Response isolamentos(@QueryParam("todos") boolean todos) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> service.listarIsolamentos(u, todos));
+    }
+
+    @POST
+    @Path("isolamentos")
+    public Response iniciarIsolamento(Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.CREATED, () -> service.iniciarIsolamento(payload, u));
+    }
+
+    @POST
+    @Path("isolamentos/{id}/encerrar")
+    public Response encerrarIsolamento(@PathParam("id") Long id, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> service.encerrarIsolamento(id, texto(payload, "motivo"), u));
+    }
+
+    @GET
+    @Path("antimicrobianos")
+    public Response antimicrobianos(@QueryParam("status") String status) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> service.listarAntimicrobianos(u, status));
+    }
+
+    @POST
+    @Path("antimicrobianos/{id}/avaliar")
+    public Response avaliarAntimicrobiano(@PathParam("id") Long id, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> service.avaliarAntimicrobiano(id, payload, u));
+    }
+
+    @GET
+    @Path("indicadores")
+    public Response indicadores(@QueryParam("inicio") String inicio, @QueryParam("fim") String fim) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> service.indicadores(inicio, fim, u));
+    }
+
+    @GET
+    @Path("paciente/{idbam}")
+    public Response pacienteDoBam(@PathParam("idbam") Integer idbam) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> service.pacienteDoBam(idbam, u));
+    }
+
+    // ---- Assistencia (prescricao e enfermagem) ----
+
+    @GET
+    @Path("assistencia/bam/{idbam}")
+    public Response situacaoDoBam(@PathParam("idbam") Integer idbam) {
+        AuthenticatedUser u = user(ASSISTENCIA);
+        return executar(Response.Status.OK, () -> service.situacaoDoBam(idbam, u));
+    }
+
+    @POST
+    @Path("assistencia/solicitar-antimicrobiano")
+    public Response solicitarAntimicrobiano(Map<String, Object> payload) {
+        AuthenticatedUser u = user(SOLICITAR);
+        return executar(Response.Status.CREATED, () -> service.solicitarAntimicrobiano(payload, u));
+    }
+}
