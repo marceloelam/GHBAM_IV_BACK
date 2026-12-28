@@ -47,6 +47,9 @@ public class CcihController {
     @Inject
     CcihIscService isc;
 
+    @Inject
+    CcihProfilaxiaService profilaxia;
+
     private AuthenticatedUser user(List<String> permissoes) {
         Object u = context.getProperty("ghbam.user");
         if (!(u instanceof AuthenticatedUser a) || !a.hasAnyPermission(permissoes)) {
@@ -236,6 +239,36 @@ public class CcihController {
     public Response registrarEnvio(Map<String, Object> payload) {
         AuthenticatedUser u = user(GESTAO);
         return executar(Response.Status.CREATED, () -> notificacao.registrarEnvio(payload, u));
+    }
+
+    // ---- Profilaxia antimicrobiana cirurgica ----
+
+    @GET
+    @Path("profilaxia")
+    public Response listarProfilaxia(@QueryParam("competencia") String competencia) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> profilaxia.listar(competencia, u));
+    }
+
+    @POST
+    @Path("profilaxia/{idcirurgia}/revisao")
+    public Response revisarProfilaxia(@PathParam("idcirurgia") Integer idcirurgia, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> profilaxia.revisar(idcirurgia, payload, u));
+    }
+
+    @POST
+    @Path("profilaxia/vigilancia/{id}/revisao")
+    public Response revisarProfilaxiaVigilancia(@PathParam("id") Long id, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> profilaxia.revisarVigilancia(id, payload, u));
+    }
+
+    @POST
+    @Path("profilaxia/vigilancia/{id}/registro")
+    public Response registrarProfilaxia(@PathParam("id") Long id, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> profilaxia.registrar(id, payload, u));
     }
 
     // ---- Vigilancia de ISC pos-alta ----

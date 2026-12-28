@@ -112,6 +112,11 @@ public class CcihIscService {
     private static final java.util.concurrent.ConcurrentHashMap<String, Long> ULTIMA_CARGA = new java.util.concurrent.ConcurrentHashMap<>();
     private static final long INTERVALO_CARGA_MS = 10 * 60 * 1000L;
 
+    /** Para outras telas da CCIH (ex.: profilaxia) que usam as cirurgias da vigilancia. */
+    int garantirCarga(String un) {
+        return sincronizarSeVencido(un, LocalDate.now());
+    }
+
     private int sincronizarSeVencido(String un, LocalDate hoje) {
         long agora = System.currentTimeMillis();
         Long ultima = ULTIMA_CARGA.get(un);
