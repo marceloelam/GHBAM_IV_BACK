@@ -21,15 +21,23 @@ public class PreferenciaUsuarioService {
             "atmedico.modoFila", Set.of("lista", "cards", "tabela"),
             "tela.zoom", Set.of("90", "100", "110", "125"));
 
+    /** Chaves de valor livre (JSON curto, ex.: setor escolhido por unidade). Continuam sendo so filtro de tela. */
+    static final Set<String> CHAVES_JSON = Set.of("triagem.setor");
+
     @Inject
     EntityManager em;
 
     static boolean chaveValida(String chave) {
-        return chave != null && CHAVES.containsKey(chave);
+        return chave != null && (CHAVES.containsKey(chave) || CHAVES_JSON.contains(chave));
     }
 
     static boolean valorValido(String chave, String valor) {
-        return chaveValida(chave) && valor != null && CHAVES.get(chave).contains(valor);
+        if (!chaveValida(chave) || valor == null) return false;
+        if (CHAVES_JSON.contains(chave)) {
+            String v = valor.trim();
+            return v.length() <= 500 && v.startsWith("{") && v.endsWith("}");
+        }
+        return CHAVES.get(chave).contains(valor);
     }
 
     @SuppressWarnings("unchecked")
