@@ -44,6 +44,9 @@ public class CcihController {
     @Inject
     CcihNotificacaoService notificacao;
 
+    @Inject
+    CcihIscService isc;
+
     private AuthenticatedUser user(List<String> permissoes) {
         Object u = context.getProperty("ghbam.user");
         if (!(u instanceof AuthenticatedUser a) || !a.hasAnyPermission(permissoes)) {
@@ -233,6 +236,51 @@ public class CcihController {
     public Response registrarEnvio(Map<String, Object> payload) {
         AuthenticatedUser u = user(GESTAO);
         return executar(Response.Status.CREATED, () -> notificacao.registrarEnvio(payload, u));
+    }
+
+    // ---- Vigilancia de ISC pos-alta ----
+
+    @GET
+    @Path("isc")
+    public Response listarIsc(@QueryParam("filtro") String filtro, @QueryParam("de") String de, @QueryParam("ate") String ate,
+            @QueryParam("obrigatorias") boolean obrigatorias) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> isc.listar(filtro, de, ate, obrigatorias, u));
+    }
+
+    @POST
+    @Path("isc/{id}/contato")
+    public Response contatoIsc(@PathParam("id") Long id, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.CREATED, () -> isc.registrarContato(id, payload, u));
+    }
+
+    @POST
+    @Path("isc/{id}/infeccao")
+    public Response registrarIsc(@PathParam("id") Long id, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> isc.registrarIsc(id, payload, u));
+    }
+
+    @POST
+    @Path("isc/{id}/situacao")
+    public Response situacaoIsc(@PathParam("id") Long id, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> isc.encerrar(id, payload, u));
+    }
+
+    @GET
+    @Path("isc/indicadores")
+    public Response indicadoresIsc(@QueryParam("competencia") String competencia) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> isc.indicadores(competencia, u));
+    }
+
+    @POST
+    @Path("isc/envio")
+    public Response envioIsc(Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.CREATED, () -> isc.registrarEnvio(payload, u));
     }
 
     // ---- Assistencia (prescricao e enfermagem) ----
