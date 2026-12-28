@@ -409,7 +409,10 @@ public class ServidorController {
 	@POST
 	public Response salvarSetores(ServidorDto dto, @Context ContainerRequestContext requestContext) {
 		try {
-			Response recusa = recusaUsuarioAd(dto, null, requestContext);
+			Response recusa = recusaTelefone(dto == null ? null : dto.getTel());
+			if (recusa == null) {
+				recusa = recusaUsuarioAd(dto, null, requestContext);
+			}
 			if (recusa == null) {
 				recusa = recusaPerfilAdministracao(dto, false, requestContext);
 			}
@@ -445,7 +448,12 @@ public class ServidorController {
 				return Response.status(400).entity("Corpo da requisição não recebido ou malformado").build();
 			}
 			Servidor cadastrado = Servidor.findById(id);
-			Response recusa = recusaUsuarioAd(dto, cadastrado == null ? null : cadastrado.getUsuarioad(), requestContext);
+			// tel null = campo não enviado: o service mantém o gravado, então é esse que precisa valer.
+			Response recusa = recusaTelefone(dto.getTel() != null ? dto.getTel()
+					: cadastrado == null ? null : cadastrado.getTel());
+			if (recusa == null) {
+				recusa = recusaUsuarioAd(dto, cadastrado == null ? null : cadastrado.getUsuarioad(), requestContext);
+			}
 			if (recusa == null) {
 				recusa = recusaPerfilAdministracao(dto,
 						cadastrado != null && Boolean.TRUE.equals(cadastrado.getAdministracao()), requestContext);
@@ -490,6 +498,19 @@ public class ServidorController {
 			LOG.errorf("Erro ao atualizar servidor id=%d: %s", id, msg);
 			return Response.status(500).entity("Erro ao atualizar servidor: " + msg).build();
 		}
+	}
+
+	// Telefone obrigatorio no cadastro de servidores (Marcelo, 28/12/2026): DDD + numero, 10 ou 11 digitos.
+	// Fica no controller, e nao no ServidorService, porque o GerarToken e a implantacao
+	// de acesso gravam contas tecnicas sem telefone chamando o service direto.
+	static Response recusaTelefone(String tel) {
+		int digitos = tel == null ? 0 : tel.replaceAll("\\D", "").length();
+		if (digitos >= 10 && digitos <= 11) {
+			return null;
+		}
+		String mensagem = digitos == 0 ? "O telefone é obrigatório."
+				: "Telefone incompleto: informe DDD + número.";
+		return Response.status(400).entity(Map.of("mensagem", mensagem)).build();
 	}
 
 	// Fica aqui, e nao no ServidorService, porque a conta de recuperacao criada
