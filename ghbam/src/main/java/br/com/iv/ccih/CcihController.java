@@ -41,6 +41,9 @@ public class CcihController {
     @Inject
     CcihService service;
 
+    @Inject
+    CcihNotificacaoService notificacao;
+
     private AuthenticatedUser user(List<String> permissoes) {
         Object u = context.getProperty("ghbam.user");
         if (!(u instanceof AuthenticatedUser a) || !a.hasAnyPermission(permissoes)) {
@@ -158,6 +161,78 @@ public class CcihController {
     public Response pacienteDoBam(@PathParam("idbam") Integer idbam) {
         AuthenticatedUser u = user(GESTAO);
         return executar(Response.Status.OK, () -> service.pacienteDoBam(idbam, u));
+    }
+
+    // ---- Notificacao mensal ANVISA (NT 01/2026 e 02/2026) ----
+
+    @GET
+    @Path("notificacao")
+    public Response notificacaoMensal(@QueryParam("competencia") String competencia) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> notificacao.relatorio(competencia, u));
+    }
+
+    @GET
+    @Path("notificacao/setores")
+    public Response setoresUti() {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> notificacao.setores(u));
+    }
+
+    @POST
+    @Path("notificacao/setores")
+    public Response definirSetorUti(Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> notificacao.definirSetor(payload, u));
+    }
+
+    @GET
+    @Path("notificacao/dias")
+    public Response diasDoSetor(@QueryParam("competencia") String competencia, @QueryParam("setor") String setor) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> notificacao.diasDoSetor(competencia, setor, u));
+    }
+
+    @POST
+    @Path("notificacao/ajuste")
+    public Response ajustarDia(Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> notificacao.ajustarDia(payload, u));
+    }
+
+    @POST
+    @Path("notificacao/censo/capturar")
+    public Response capturarCenso() {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> notificacao.capturarAgora(u));
+    }
+
+    @GET
+    @Path("notificacao/ddd")
+    public Response referenciaDdd() {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> notificacao.listarReferenciaDdd(u));
+    }
+
+    @POST
+    @Path("notificacao/ddd")
+    public Response definirDdd(Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> notificacao.definirDdd(payload, u));
+    }
+
+    @POST
+    @Path("notificacao/produto")
+    public Response definirProduto(Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> notificacao.definirProduto(payload, u));
+    }
+
+    @POST
+    @Path("notificacao/envio")
+    public Response registrarEnvio(Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.CREATED, () -> notificacao.registrarEnvio(payload, u));
     }
 
     // ---- Assistencia (prescricao e enfermagem) ----
