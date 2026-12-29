@@ -67,6 +67,9 @@ public class ServidorController {
 	@Inject
 	br.com.iv.service.AuditoriaAcaoServidor auditoria;
 
+	@Inject
+	jakarta.persistence.EntityManager em;
+
 	private Servidor alvoPorMatricula(String matricula) {
 		try {
 			return servidorService.servidorMatricula(matricula, new ServidorDto());
@@ -281,6 +284,8 @@ public class ServidorController {
 			@jakarta.ws.rs.QueryParam("semFoto") boolean semFoto) {
 		ServidorDto dto = new ServidorDto();
 		List<Servidor> servidor = servidorService.filtarPorUnidadeServidor(yunidade, dto);
+		// Lista de Servidores (semFoto): último acesso de cada um, numa consulta só.
+		Map<String, String> ultimoAcesso = semFoto ? ultimoAcessoPorMatricula(servidor) : Map.of();
 		List<Map<String, Object>> lista = servidor.stream().map(s -> {
 			@SuppressWarnings("unchecked")
 			Map<String, Object> item = objectMapper.convertValue(s, Map.class);
@@ -290,10 +295,47 @@ public class ServidorController {
 			if (semFoto) {
 				Object foto = item.remove("foto");
 				item.put("temFoto", foto != null && !String.valueOf(foto).isBlank());
+				item.put("ultimoAcesso", s.getMatricula() == null ? null : ultimoAcesso.get(s.getMatricula().trim()));
 			}
 			return item;
 		}).toList();
 		return Response.ok(lista).build();
+	}
+
+	/**
+	 * Último login/atividade por matrícula (sessoes_ativas guarda o histórico; o logout só marca ativa=false).
+	 * JPQL na entidade: as horas são gravadas pela entidade, então voltam na hora local sem desvio de fuso.
+	 * Devolve "aaaa-MM-ddTHH:mm:ss".
+	 */
+	private Map<String, String> ultimoAcessoPorMatricula(List<Servidor> servidores) {
+		List<String> matriculas = servidores.stream()
+				.map(Servidor::getMatricula)
+				.filter(m -> m != null && !m.isBlank())
+				.map(String::trim)
+				.distinct()
+				.toList();
+		Map<String, String> mapa = new java.util.HashMap<>();
+		if (matriculas.isEmpty()) {
+			return mapa;
+		}
+		try {
+			for (int i = 0; i < matriculas.size(); i += 1000) {
+				List<Object[]> linhas = em.createQuery(
+						"select trim(s.matricula), max(coalesce(s.ultimaAtividade, s.dataLogin)) from SessaoAtiva s "
+								+ "where trim(s.matricula) in :m group by trim(s.matricula)", Object[].class)
+						.setParameter("m", matriculas.subList(i, Math.min(i + 1000, matriculas.size())))
+						.getResultList();
+				for (Object[] l : linhas) {
+					if (l[0] != null && l[1] instanceof java.time.LocalDateTime d) {
+						mapa.put(l[0].toString(), d.withNano(0).toString());
+					}
+				}
+			}
+		} catch (RuntimeException e) {
+			// O último acesso é informativo: falha não pode derrubar a lista.
+			LOG.warnf("Ultimo acesso dos servidores nao carregado: %s", e.getMessage());
+		}
+		return mapa;
 	}
 	
 	@GET

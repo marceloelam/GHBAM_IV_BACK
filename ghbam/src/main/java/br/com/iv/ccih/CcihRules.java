@@ -39,14 +39,14 @@ public final class CcihRules {
 
     static {
         SITIOS.put("IPCSL", "IPCS laboratorial associada a cateter central");
-        SITIOS.put("IPCSC", "IPCS clinica associada a cateter central");
-        SITIOS.put("PAV", "Pneumonia associada a ventilacao mecanica");
+        SITIOS.put("IPCSC", "IPCS clínica associada a cateter central");
+        SITIOS.put("PAV", "Pneumonia associada a ventilação mecânica");
         SITIOS.put("ITU_AC", "ITU associada a cateter vesical");
-        SITIOS.put("ISC_SUPERFICIAL", "Sitio cirurgico - incisional superficial");
-        SITIOS.put("ISC_PROFUNDA", "Sitio cirurgico - incisional profunda");
-        SITIOS.put("ISC_ORGAO", "Sitio cirurgico - orgao/cavidade");
-        SITIOS.put("PNEUMONIA", "Pneumonia nao associada a ventilacao");
-        SITIOS.put("ITU", "ITU nao associada a cateter");
+        SITIOS.put("ISC_SUPERFICIAL", "Sítio cirúrgico - incisional superficial");
+        SITIOS.put("ISC_PROFUNDA", "Sítio cirúrgico - incisional profunda");
+        SITIOS.put("ISC_ORGAO", "Sítio cirúrgico - órgão/cavidade");
+        SITIOS.put("PNEUMONIA", "Pneumonia não associada a ventilação");
+        SITIOS.put("ITU", "ITU não associada a cateter");
         SITIOS.put("PELE", "Pele e partes moles");
         SITIOS.put("GASTRO", "Gastrointestinal (ex.: C. difficile)");
         SITIOS.put("OUTRA", "Outra");
@@ -57,26 +57,26 @@ public final class CcihRules {
         DISPOSITIVOS_DO_SITIO.put("ITU_AC", List.of("SVD"));
 
         CRITERIOS.put("LABORATORIAL", "Laboratorial (cultura/exame)");
-        CRITERIOS.put("CLINICO", "Clinico");
+        CRITERIOS.put("CLINICO", "Clínico");
 
-        PERFIS_RESISTENCIA.put("SENSIVEL", "Sem multirresistencia");
-        PERFIS_RESISTENCIA.put("CARBAPENEMASE", "Enterobacteria produtora de carbapenemase (KPC/NDM)");
-        PERFIS_RESISTENCIA.put("ESBL", "Enterobacteria ESBL");
-        PERFIS_RESISTENCIA.put("ACINETO_CR", "Acinetobacter resistente a carbapenemico");
-        PERFIS_RESISTENCIA.put("PSEUDO_CR", "Pseudomonas resistente a carbapenemico");
+        PERFIS_RESISTENCIA.put("SENSIVEL", "Sem multirresistência");
+        PERFIS_RESISTENCIA.put("CARBAPENEMASE", "Enterobactéria produtora de carbapenemase (KPC/NDM)");
+        PERFIS_RESISTENCIA.put("ESBL", "Enterobactéria ESBL");
+        PERFIS_RESISTENCIA.put("ACINETO_CR", "Acinetobacter resistente a carbapenêmico");
+        PERFIS_RESISTENCIA.put("PSEUDO_CR", "Pseudomonas resistente a carbapenêmico");
         PERFIS_RESISTENCIA.put("MRSA", "S. aureus resistente a oxacilina (MRSA)");
         PERFIS_RESISTENCIA.put("VRE", "Enterococo resistente a vancomicina (VRE)");
         PERFIS_RESISTENCIA.put("CANDIDA_AURIS", "Candida auris");
         PERFIS_RESISTENCIA.put("OUTRO_MR", "Outro multirresistente");
 
-        ISOLAMENTOS.put("CONTATO", "Precaucao de contato");
-        ISOLAMENTOS.put("GOTICULAS", "Precaucao para goticulas");
-        ISOLAMENTOS.put("AEROSSOIS", "Precaucao para aerossois");
-        ISOLAMENTOS.put("CONTATO_GOTICULAS", "Contato + goticulas");
-        ISOLAMENTOS.put("CONTATO_AEROSSOIS", "Contato + aerossois");
+        ISOLAMENTOS.put("CONTATO", "Precaução de contato");
+        ISOLAMENTOS.put("GOTICULAS", "Precaução para gotículas");
+        ISOLAMENTOS.put("AEROSSOIS", "Precaução para aerossóis");
+        ISOLAMENTOS.put("CONTATO_GOTICULAS", "Contato + gotículas");
+        ISOLAMENTOS.put("CONTATO_AEROSSOIS", "Contato + aerossóis");
         ISOLAMENTOS.put("PROTETOR", "Isolamento protetor (imunossuprimido)");
 
-        INDICACOES.put("EMPIRICO", "Empirico (sem cultura ainda)");
+        INDICACOES.put("EMPIRICO", "Empírico (sem cultura ainda)");
         INDICACOES.put("TERAPEUTICO", "Dirigido por cultura");
         INDICACOES.put("PROFILAXIA", "Profilaxia");
     }

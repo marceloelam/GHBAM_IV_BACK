@@ -204,6 +204,7 @@ public class CcihNotificacaoService {
             m.put("sugestao", CcihDddRules.sugerirTipo(nomeSetor));
             r.add(m);
         }
+        log(un, "CCIH: consultou configuracao de UTIs (" + r.size() + " setores) - por matricula " + u.matricula());
         return r;
     }
 
@@ -290,6 +291,7 @@ public class CcihNotificacaoService {
             m.put("origem", c.ajustados.contains(chave) ? "AJUSTE" : c.diasComFoto.contains(d) ? "FOTO" : "ESTIMADO");
             r.add(m);
         }
+        log(un, "CCIH: consultou censo diario " + ym + " do setor " + nomeSetor.trim() + " - por matricula " + u.matricula());
         return r;
     }
 
@@ -587,6 +589,7 @@ public class CcihNotificacaoService {
         r.put("alertas", alertas);
         r.put("envios", envios(un, ym.toString()));
         r.put("tiposUti", CcihDddRules.TIPOS_UTI);
+        log(un, "CCIH: consultou notificacao mensal ANVISA " + ym + " - por matricula " + u.matricula());
         return r;
     }
 

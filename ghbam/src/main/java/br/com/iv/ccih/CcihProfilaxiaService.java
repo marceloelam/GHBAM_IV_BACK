@@ -229,6 +229,7 @@ public class CcihProfilaxiaService {
         r.put("competencia", ym.toString());
         r.put("indicadores", ind);
         r.put("itens", itens);
+        log(un, "CCIH: consultou profilaxia cirurgica " + ym + " (" + itens.size() + " cirurgias) - por matricula " + u.matricula());
         return r;
     }
 

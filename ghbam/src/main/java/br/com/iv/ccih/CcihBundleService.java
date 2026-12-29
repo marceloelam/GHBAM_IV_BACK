@@ -336,6 +336,7 @@ public class CcihBundleService {
         r.put("setores", setores);
         r.put("pendentes", hojeLista);
         r.put("auditorias", auditorias);
+        log(un, "CCIH: consultou bundles " + ym + " (" + auditorias.size() + " auditorias) - por matricula " + u.matricula());
         return r;
     }
 

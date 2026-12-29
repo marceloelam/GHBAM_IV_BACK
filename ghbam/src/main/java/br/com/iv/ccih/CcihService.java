@@ -229,6 +229,7 @@ public class CcihService {
         contadores.put("casosSuspeitos", CcihCaso.count("unidade = ?1 and status = ?2", un, CcihRules.CASO_SUSPEITO));
         contadores.put("antimicrobianosPendentes",
                 CcihAntimicrobiano.count("unidade = ?1 and status = ?2", un, CcihRules.ATM_PENDENTE));
+        log(un, "CCIH: consultou o painel (" + pacientes.size() + " internados) - por matricula " + u.matricula());
 
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("unidade", un);
@@ -268,6 +269,7 @@ public class CcihService {
         Set<Integer> ids = new HashSet<>();
         casos.forEach(c -> ids.add(c.idpaciente));
         Map<Integer, String> nomes = nomesPacientes(ids);
+        log(un, "CCIH: consultou casos de IRAS " + de + " a " + ate + " (" + casos.size() + ") - por matricula " + u.matricula());
         return casos.stream().map(c -> casoMap(c, nomes)).toList();
     }
 
@@ -399,6 +401,7 @@ public class CcihService {
         Set<Integer> ids = new HashSet<>();
         lista.forEach(i -> ids.add(i.idpaciente));
         Map<Integer, String> nomes = nomesPacientes(ids);
+        log(un, "CCIH: consultou precaucoes (" + lista.size() + ") - por matricula " + u.matricula());
         return lista.stream().map(i -> isolamentoMap(i, nomes)).toList();
     }
 
@@ -488,6 +491,7 @@ public class CcihService {
         m.put("setor", i.setor());
         m.put("leito", i.leito());
         m.put("alta", i.alta());
+        log(unidade(u), "CCIH: consultou o paciente do BAM " + idbam + " - por matricula " + u.matricula());
         return m;
     }
 
@@ -501,6 +505,7 @@ public class CcihService {
         r.put("antimicrobianos", CcihAntimicrobiano.<CcihAntimicrobiano>list(
                 "unidade = ?1 and idbam = ?2 order by solicitadoEm desc", un, idbam)
                 .stream().map(a -> atmMap(a, null)).toList());
+        log(un, "CCIH: consultou precaucoes e antimicrobianos do BAM " + idbam + " - por matricula " + u.matricula());
         return r;
     }
 
@@ -566,6 +571,7 @@ public class CcihService {
         Set<Integer> ids = new HashSet<>();
         lista.forEach(a -> ids.add(a.idpaciente));
         Map<Integer, String> nomes = nomesPacientes(ids);
+        log(un, "CCIH: consultou antimicrobianos restritos (" + lista.size() + ") - por matricula " + u.matricula());
         return lista.stream().map(a -> atmMap(a, nomes)).toList();
     }
 
@@ -651,6 +657,7 @@ public class CcihService {
         LocalDate ate = data(fim, "Data final");
         // Valida o periodo e traz os dispositivos-dia (mesma contagem do painel de seguranca).
         Map<String, Object> disp = dispositivoService.indicadores(de.toString(), ate.toString(), u);
+        log(un, "CCIH: consultou indicadores de IRAS " + de + " a " + ate + " - por matricula " + u.matricula());
         Map<String, Long> diasPorTipo = new HashMap<>();
         for (Map<String, Object> l : (List<Map<String, Object>>) disp.get("tipos")) {
             diasPorTipo.put(String.valueOf(l.get("tipo")), ((Number) l.get("dispositivosDia")).longValue());

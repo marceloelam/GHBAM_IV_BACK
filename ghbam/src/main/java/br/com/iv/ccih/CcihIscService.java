@@ -520,6 +520,8 @@ public class CcihIscService {
         r.put("prazoEncerrado", prazoEncerrado);
         r.put("suspeitas", suspeitas);
         r.put("comGatilho", comGatilho);
+        log(un, "CCIH: consultou vigilancia de ISC pos-alta (" + (filtro == null ? "padrao" : filtro)
+                + (de == null ? "" : " " + de + " a " + ate) + ") - por matricula " + u.matricula());
         return r;
     }
 
@@ -728,6 +730,7 @@ public class CcihIscService {
         r.put("vigilanciaAte", ultimoFim);
         r.put("categorias", new ArrayList<>(porCat.values()));
         r.put("envios", envios(un, ym.toString()));
+        log(un, "CCIH: consultou indicadores de ISC " + ym + " - por matricula " + u.matricula());
         return r;
     }
 

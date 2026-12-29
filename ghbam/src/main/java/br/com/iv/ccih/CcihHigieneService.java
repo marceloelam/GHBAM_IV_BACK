@@ -225,6 +225,7 @@ public class CcihHigieneService {
         CcihHigieneRules.MOMENTOS.forEach((k, v) -> rotMomento.put(String.valueOf(k), k + ". " + v));
         r.put("porMomento", tabela(porMomento, "momento", rotMomento));
         r.put("observacoes", observacoes);
+        log(un, "CCIH: consultou higiene das maos " + ym + " (" + observacoes.size() + " observacoes) - por matricula " + u.matricula());
         return r;
     }
 
