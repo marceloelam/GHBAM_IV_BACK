@@ -73,7 +73,7 @@ public class InatividadeAcessoService {
 			em.createNativeQuery("INSERT INTO servidor_acesso_controle (idservidor, matricula, cadastrado_em) "
 					+ "SELECT idservidor, matricula, now() FROM servidor ON CONFLICT (idservidor) DO NOTHING").executeUpdate();
 			@SuppressWarnings("unchecked")
-			List<Object[]> alvos = em.createNativeQuery("SELECT b.idservidor, b.matricula, b.nome, b.unidade FROM (" + BASE + ") b "
+			List<Object[]> alvos = em.createNativeQuery("SELECT b.idservidor, b.matricula, b.nome, b.unidade, b.ultimo, b.nunca_acessou FROM (" + BASE + ") b "
 					+ "WHERE b.suspenso_em IS NULL AND b.ultimo < now() - interval '" + DIAS_SUSPENSAO + " days' "
 					+ "AND (b.afastado_ate IS NULL OR b.afastado_ate < current_date)").getResultList();
 			for (Object[] a : alvos) {
@@ -84,11 +84,23 @@ public class InatividadeAcessoService {
 				LOG.infof("[INATIVIDADE] conta suspensa por %d dias sem acesso: matricula=%s", DIAS_SUSPENSAO, a[1]);
 				LogSistemaRegistro.registrar(em, a[3] == null ? "" : a[3].toString(), null, null,
 						"Conta suspensa automaticamente por " + DIAS_SUSPENSAO + " dias sem acesso: "
-						+ (a[2] == null ? "" : a[2].toString().trim()) + " (matrícula " + a[1] + ")");
+						+ (a[2] == null ? "" : a[2].toString().trim()) + " (matrícula " + a[1] + ")" + desdeQuando(a[4], a[5]));
 			}
 		} catch (RuntimeException e) {
 			LOG.warnf("Rotina de inatividade nao concluida: %s", e.getMessage());
 		}
+	}
+
+	/** Complemento do log da suspensão: " — último acesso em dd/MM/aaaa às HH:mm" ou desde a liberação da conta. */
+	static String desdeQuando(Object ultimo, Object nuncaAcessou) {
+		LocalDateTime t = paraDataHora(ultimo);
+		if (t == null) {
+			return "";
+		}
+		String quando = t.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm"));
+		return Boolean.TRUE.equals(nuncaAcessou)
+				? " — nunca acessou; conta liberada em " + quando
+				: " — último acesso em " + quando;
 	}
 
 	/** Conta suspensa por inatividade? Usado no login (SecurityPermissionService.acessoPermitido). */
