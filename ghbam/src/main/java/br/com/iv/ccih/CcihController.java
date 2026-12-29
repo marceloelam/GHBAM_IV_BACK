@@ -74,6 +74,9 @@ public class CcihController {
     @Inject
     CcihPcihService pcih;
 
+    @Inject
+    CcihMicrobiologiaService microbiologia;
+
     private AuthenticatedUser user(List<String> permissoes) {
         Object u = context.getProperty("ghbam.user");
         if (!(u instanceof AuthenticatedUser a) || !a.hasAnyPermission(permissoes)) {
@@ -418,6 +421,29 @@ public class CcihController {
     public Response reuniaoPcih(Map<String, Object> payload) {
         AuthenticatedUser u = user(GESTAO);
         return executar(Response.Status.CREATED, () -> pcih.reuniao(payload, u));
+    }
+
+    // ---- Microbiologia (culturas e antibiograma cumulativo) ----
+
+    @GET
+    @Path("microbiologia")
+    public Response painelMicrobiologia(@QueryParam("inicio") String inicio, @QueryParam("fim") String fim) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> microbiologia.painel(inicio, fim, u));
+    }
+
+    @POST
+    @Path("microbiologia/cultura")
+    public Response registrarCultura(Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.CREATED, () -> microbiologia.registrar(payload, u));
+    }
+
+    @POST
+    @Path("microbiologia/cultura/{id}/anular")
+    public Response anularCultura(@PathParam("id") Long id, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> microbiologia.anular(id, payload, u));
     }
 
     // ---- Multirresistentes (marcacao permanente) ----
