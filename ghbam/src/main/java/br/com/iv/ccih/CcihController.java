@@ -56,6 +56,9 @@ public class CcihController {
     @Inject
     CcihBundleService bundles;
 
+    @Inject
+    CcihTriagemService triagem;
+
     private AuthenticatedUser user(List<String> permissoes) {
         Object u = context.getProperty("ghbam.user");
         if (!(u instanceof AuthenticatedUser a) || !a.hasAnyPermission(permissoes)) {
@@ -245,6 +248,22 @@ public class CcihController {
     public Response registrarEnvio(Map<String, Object> payload) {
         AuthenticatedUser u = user(GESTAO);
         return executar(Response.Status.CREATED, () -> notificacao.registrarEnvio(payload, u));
+    }
+
+    // ---- Triagem eletronica ----
+
+    @GET
+    @Path("triagem")
+    public Response painelTriagem(@QueryParam("horas") Integer horas) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> triagem.painel(horas, u));
+    }
+
+    @POST
+    @Path("triagem/{idbam}/descartar")
+    public Response descartarTriagem(@PathParam("idbam") Integer idbam, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> triagem.descartar(idbam, payload, u));
     }
 
     // ---- Bundles ----
