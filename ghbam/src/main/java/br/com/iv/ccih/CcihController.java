@@ -68,6 +68,9 @@ public class CcihController {
     @Inject
     CcihStewardshipService stewardship;
 
+    @Inject
+    CcihSurtoService surto;
+
     private AuthenticatedUser user(List<String> permissoes) {
         Object u = context.getProperty("ghbam.user");
         if (!(u instanceof AuthenticatedUser a) || !a.hasAnyPermission(permissoes)) {
@@ -303,6 +306,71 @@ public class CcihController {
     public Response desfechoStewardship(@PathParam("id") Long id, Map<String, Object> payload) {
         AuthenticatedUser u = user(GESTAO);
         return executar(Response.Status.OK, () -> stewardship.desfecho(id, payload, u));
+    }
+
+    // ---- Investigacao de surto ----
+
+    @GET
+    @Path("surto")
+    public Response painelSurto() {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> surto.painel(u));
+    }
+
+    @POST
+    @Path("surto")
+    public Response abrirSurto(Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.CREATED, () -> surto.abrir(payload, u));
+    }
+
+    @GET
+    @Path("surto/{id}")
+    public Response detalheSurto(@PathParam("id") Long id) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> surto.detalhe(id, u));
+    }
+
+    @POST
+    @Path("surto/{id}/caso")
+    public Response vincularCasoSurto(@PathParam("id") Long id, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.CREATED, () -> surto.vincular(id, payload, u));
+    }
+
+    @POST
+    @Path("surto/{id}/caso/{vinculo}/remover")
+    public Response removerCasoSurto(@PathParam("id") Long id, @PathParam("vinculo") Long vinculo, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> surto.removerCaso(id, vinculo, payload, u));
+    }
+
+    @POST
+    @Path("surto/{id}/caso/{vinculo}/classificacao")
+    public Response classificarCasoSurto(@PathParam("id") Long id, @PathParam("vinculo") Long vinculo, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> surto.classificar(id, vinculo, payload, u));
+    }
+
+    @POST
+    @Path("surto/{id}/medida")
+    public Response medidaSurto(@PathParam("id") Long id, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.CREATED, () -> surto.medida(id, payload, u));
+    }
+
+    @POST
+    @Path("surto/{id}/notificacao")
+    public Response notificacaoSurto(@PathParam("id") Long id, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> surto.notificacao(id, payload, u));
+    }
+
+    @POST
+    @Path("surto/{id}/situacao")
+    public Response situacaoSurto(@PathParam("id") Long id, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> surto.situacao(id, payload, u));
     }
 
     // ---- Multirresistentes (marcacao permanente) ----
