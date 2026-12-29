@@ -65,6 +65,9 @@ public class CcihController {
     @Inject
     CcihColonizacaoService colonizacao;
 
+    @Inject
+    CcihStewardshipService stewardship;
+
     private AuthenticatedUser user(List<String> permissoes) {
         Object u = context.getProperty("ghbam.user");
         if (!(u instanceof AuthenticatedUser a) || !a.hasAnyPermission(permissoes)) {
@@ -272,6 +275,36 @@ public class CcihController {
         return executar(Response.Status.OK, () -> triagem.descartar(idbam, payload, u));
     }
 
+    // ---- Stewardship de antimicrobianos ----
+
+    @GET
+    @Path("stewardship")
+    public Response painelStewardship() {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> stewardship.painel(u));
+    }
+
+    @GET
+    @Path("stewardship/indicadores")
+    public Response indicadoresStewardship(@QueryParam("competencia") String competencia) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> stewardship.indicadores(competencia, u));
+    }
+
+    @POST
+    @Path("stewardship/intervencao")
+    public Response registrarStewardship(Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.CREATED, () -> stewardship.registrar(payload, u));
+    }
+
+    @POST
+    @Path("stewardship/intervencao/{id}/desfecho")
+    public Response desfechoStewardship(@PathParam("id") Long id, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> stewardship.desfecho(id, payload, u));
+    }
+
     // ---- Multirresistentes (marcacao permanente) ----
 
     @GET
@@ -441,6 +474,8 @@ public class CcihController {
             List<Map<String, Object>> marcacoes = colonizacao.doBam(idbam, u);
             Map<String, Object> r = new java.util.LinkedHashMap<>(service.situacaoDoBam(idbam, u));
             r.put("colonizacoes", marcacoes);
+            // Recomendacoes de stewardship ainda sem desfecho: a equipe ve na prescricao.
+            r.put("recomendacoes", stewardship.doBam(idbam, u));
             return r;
         });
     }
