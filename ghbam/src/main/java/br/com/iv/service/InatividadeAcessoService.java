@@ -22,8 +22,9 @@ import org.jboss.logging.Logger;
 
 /**
  * Inatividade da conta (V265, decisão 22/11/2026): 30 dias sem acesso = alerta aos líderes;
- * 60 dias = conta suspensa até coordenador/administrativo/super reativar. Super usuário e
- * afastados (até a data informada) não são suspensos. Nada é apagado.
+ * 60 dias = conta suspensa até coordenador/administrativo/super reativar; 90 dias = conta desativada
+ * (servidor.ativo = false, a suspensão sai). Super usuário e afastados (até a data informada) não são
+ * suspensos nem desativados. Nada é apagado.
  */
 @ApplicationScoped
 public class InatividadeAcessoService {
@@ -31,6 +32,7 @@ public class InatividadeAcessoService {
 	private static final Logger LOG = Logger.getLogger(InatividadeAcessoService.class);
 	public static final int DIAS_ALERTA = 30;
 	public static final int DIAS_SUSPENSAO = 60;
+	public static final int DIAS_DESATIVACAO = 90;
 
 	@Inject
 	EntityManager em;
@@ -86,9 +88,44 @@ public class InatividadeAcessoService {
 						"Conta suspensa automaticamente por " + DIAS_SUSPENSAO + " dias sem acesso: "
 						+ (a[2] == null ? "" : a[2].toString().trim()) + " (matrícula " + a[1] + ")" + desdeQuando(a[4], a[5]));
 			}
+			desativarSuspensasAntigas();
 		} catch (RuntimeException e) {
 			LOG.warnf("Rotina de inatividade nao concluida: %s", e.getMessage());
 		}
+	}
+
+	/** 90 dias sem acesso e ainda suspensa: desativa a conta (ativo = false) e tira a suspensão. */
+	private void desativarSuspensasAntigas() {
+		@SuppressWarnings("unchecked")
+		List<Object[]> alvos = em.createNativeQuery("SELECT b.idservidor, b.matricula, b.nome, b.unidade, b.ultimo, b.nunca_acessou FROM (" + BASE + ") b "
+				+ "WHERE b.suspenso_em IS NOT NULL AND b.ultimo < now() - interval '" + DIAS_DESATIVACAO + " days' "
+				+ "AND (b.afastado_ate IS NULL OR b.afastado_ate < current_date)").getResultList();
+		for (Object[] a : alvos) {
+			int id = ((Number) a[0]).intValue();
+			em.createNativeQuery("UPDATE servidor SET ativo = false WHERE idservidor = :id").setParameter("id", id).executeUpdate();
+			em.createNativeQuery("UPDATE servidor_acesso_controle SET suspenso_em = NULL WHERE idservidor = :id").setParameter("id", id).executeUpdate();
+			securityPermissionService.invalidateUserCache(String.valueOf(a[1]));
+			LOG.infof("[INATIVIDADE] conta desativada por %d dias sem acesso: matricula=%s", DIAS_DESATIVACAO, a[1]);
+			LogSistemaRegistro.registrar(em, a[3] == null ? "" : a[3].toString(), null, null,
+					"Conta desativada automaticamente por " + DIAS_DESATIVACAO + " dias sem acesso: "
+					+ (a[2] == null ? "" : a[2].toString().trim()) + " (matrícula " + a[1] + ")" + desdeQuando(a[4], a[5]));
+		}
+	}
+
+	/**
+	 * Conta religada pela chave "Ativo" (inativa -> ativa): a contagem de dias sem acesso recomeça agora;
+	 * senão a rotina a suspenderia de novo na volta seguinte por causa do último acesso antigo.
+	 */
+	@Transactional
+	public void contaReligada(int idservidor, String por) {
+		if (!tabelaPronta()) {
+			return;
+		}
+		em.createNativeQuery("UPDATE servidor_acesso_controle SET suspenso_em = NULL, reativado_em = now(), "
+				+ "reativado_por = coalesce(cast(:por as varchar), reativado_por) WHERE idservidor = :id")
+			.setParameter("por", por)
+			.setParameter("id", idservidor)
+			.executeUpdate();
 	}
 
 	/** Complemento do log da suspensão: " — último acesso em dd/MM/aaaa às HH:mm" ou desde a liberação da conta. */

@@ -68,6 +68,9 @@ public class ServidorController {
 	br.com.iv.service.AuditoriaAcaoServidor auditoria;
 
 	@Inject
+	br.com.iv.service.InatividadeAcessoService inatividadeAcessoService;
+
+	@Inject
 	jakarta.persistence.EntityManager em;
 
 	private Servidor alvoPorMatricula(String matricula) {
@@ -197,6 +200,12 @@ public class ServidorController {
 		Servidor alvo = Servidor.findById(id);
 		Boolean antes = alvo == null ? null : alvo.getAtivo();
 		servidorService.alterarStatus(id, stat);
+		if (stat && Boolean.FALSE.equals(antes)) {
+			// Religada (ex.: desativada aos 90 dias sem acesso): a contagem de inatividade recomeça.
+			br.com.iv.security.AuthenticatedUser ator = contexto == null ? null
+					: (br.com.iv.security.AuthenticatedUser) contexto.getProperty("ghbam.user");
+			inatividadeAcessoService.contaReligada(id, ator == null ? null : ator.matricula());
+		}
 		auditoria.registrarUsuario(contexto, stat ? "ATIVOU_USUARIO" : "DESATIVOU_USUARIO", alvo,
 				"ativo: " + (antes == null ? "(vazio)" : antes) + " -> " + stat);
 	}
