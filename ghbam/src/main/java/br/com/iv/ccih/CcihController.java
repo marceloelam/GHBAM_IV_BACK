@@ -53,6 +53,9 @@ public class CcihController {
     @Inject
     CcihHigieneService higiene;
 
+    @Inject
+    CcihBundleService bundles;
+
     private AuthenticatedUser user(List<String> permissoes) {
         Object u = context.getProperty("ghbam.user");
         if (!(u instanceof AuthenticatedUser a) || !a.hasAnyPermission(permissoes)) {
@@ -242,6 +245,29 @@ public class CcihController {
     public Response registrarEnvio(Map<String, Object> payload) {
         AuthenticatedUser u = user(GESTAO);
         return executar(Response.Status.CREATED, () -> notificacao.registrarEnvio(payload, u));
+    }
+
+    // ---- Bundles ----
+
+    @GET
+    @Path("bundles")
+    public Response painelBundles(@QueryParam("competencia") String competencia) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> bundles.painel(competencia, u));
+    }
+
+    @POST
+    @Path("bundles")
+    public Response registrarBundle(Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.CREATED, () -> bundles.registrar(payload, u));
+    }
+
+    @POST
+    @Path("bundles/{id}/excluir")
+    public Response excluirBundle(@PathParam("id") Long id, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> bundles.excluir(id, payload, u));
     }
 
     // ---- Higiene das maos ----
