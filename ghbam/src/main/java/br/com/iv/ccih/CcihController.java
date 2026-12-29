@@ -71,6 +71,9 @@ public class CcihController {
     @Inject
     CcihSurtoService surto;
 
+    @Inject
+    CcihPcihService pcih;
+
     private AuthenticatedUser user(List<String> permissoes) {
         Object u = context.getProperty("ghbam.user");
         if (!(u instanceof AuthenticatedUser a) || !a.hasAnyPermission(permissoes)) {
@@ -371,6 +374,50 @@ public class CcihController {
     public Response situacaoSurto(@PathParam("id") Long id, Map<String, Object> payload) {
         AuthenticatedUser u = user(GESTAO);
         return executar(Response.Status.OK, () -> surto.situacao(id, payload, u));
+    }
+
+    // ---- PCIH (composicao, plano anual e reunioes) ----
+
+    @GET
+    @Path("pcih")
+    public Response painelPcih(@QueryParam("ano") Integer ano) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> pcih.painel(ano, u));
+    }
+
+    @POST
+    @Path("pcih/membro")
+    public Response membroPcih(Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.CREATED, () -> pcih.membro(payload, u));
+    }
+
+    @POST
+    @Path("pcih/membro/{id}/desligar")
+    public Response desligarMembroPcih(@PathParam("id") Long id, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> pcih.desligarMembro(id, payload, u));
+    }
+
+    @POST
+    @Path("pcih/acao")
+    public Response acaoPcih(Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.CREATED, () -> pcih.acao(payload, u));
+    }
+
+    @POST
+    @Path("pcih/acao/{id}/situacao")
+    public Response situacaoAcaoPcih(@PathParam("id") Long id, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> pcih.situacaoAcao(id, payload, u));
+    }
+
+    @POST
+    @Path("pcih/reuniao")
+    public Response reuniaoPcih(Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.CREATED, () -> pcih.reuniao(payload, u));
     }
 
     // ---- Multirresistentes (marcacao permanente) ----
