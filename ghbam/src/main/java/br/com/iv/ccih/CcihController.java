@@ -34,6 +34,9 @@ public class CcihController {
     static final List<String> GESTAO = List.of("pccih", "kadm");
     static final List<String> ASSISTENCIA = List.of("kmedico", "kenfermagem", "ktcenfermagem", "pccih", "kadm");
     static final List<String> SOLICITAR = List.of("kmedico", "pccih", "kadm");
+    /** Alerta de multirresistente: recepcao, triagem, NIR e assistencia (so le a marcacao). */
+    static final List<String> ALERTA = List.of("krecepcao", "ktriagem", "pnir", "kmedico", "kenfermagem", "ktcenfermagem",
+            "pccih", "kadm");
 
     @Context
     ContainerRequestContext context;
@@ -58,6 +61,9 @@ public class CcihController {
 
     @Inject
     CcihTriagemService triagem;
+
+    @Inject
+    CcihColonizacaoService colonizacao;
 
     private AuthenticatedUser user(List<String> permissoes) {
         Object u = context.getProperty("ghbam.user");
@@ -266,6 +272,36 @@ public class CcihController {
         return executar(Response.Status.OK, () -> triagem.descartar(idbam, payload, u));
     }
 
+    // ---- Multirresistentes (marcacao permanente) ----
+
+    @GET
+    @Path("colonizacao")
+    public Response painelColonizacao() {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> colonizacao.painel(u));
+    }
+
+    @POST
+    @Path("colonizacao")
+    public Response registrarColonizacao(Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.CREATED, () -> colonizacao.registrar(payload, u));
+    }
+
+    @POST
+    @Path("colonizacao/{id}/encerrar")
+    public Response encerrarColonizacao(@PathParam("id") Long id, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> colonizacao.encerrar(id, texto(payload, "motivo"), u));
+    }
+
+    @GET
+    @Path("alerta/pacientes")
+    public Response alertaPacientes(@QueryParam("ids") String ids) {
+        AuthenticatedUser u = user(ALERTA);
+        return executar(Response.Status.OK, () -> colonizacao.alertas(ids, u));
+    }
+
     // ---- Bundles ----
 
     @GET
@@ -400,7 +436,13 @@ public class CcihController {
     @Path("assistencia/bam/{idbam}")
     public Response situacaoDoBam(@PathParam("idbam") Integer idbam) {
         AuthenticatedUser u = user(ASSISTENCIA);
-        return executar(Response.Status.OK, () -> service.situacaoDoBam(idbam, u));
+        return executar(Response.Status.OK, () -> {
+            // Abre a precaucao do colonizado antes de ler os isolamentos do BAM.
+            List<Map<String, Object>> marcacoes = colonizacao.doBam(idbam, u);
+            Map<String, Object> r = new java.util.LinkedHashMap<>(service.situacaoDoBam(idbam, u));
+            r.put("colonizacoes", marcacoes);
+            return r;
+        });
     }
 
     @POST

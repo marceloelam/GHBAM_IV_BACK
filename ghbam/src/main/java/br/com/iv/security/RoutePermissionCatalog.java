@@ -106,6 +106,7 @@ public class RoutePermissionCatalog {
             // Modulo da CCIH (CcihController): gestao e da chave pccih; "assistencia" e "catalogos"
             // atendem medico (solicita antimicrobiano restrito) e enfermagem (ve isolamento).
             entry("ccih/assistencia", "kmedico", "kenfermagem", "ktcenfermagem", "pccih", "kadm"),
+            entry("ccih/alerta", "krecepcao", "ktriagem", "pnir", "kmedico", "kenfermagem", "ktcenfermagem", "pccih", "kadm"),
             entry("ccih/catalogos", "kmedico", "kenfermagem", "ktcenfermagem", "pccih", "kadm"),
             entry("ccih", "pccih", "kadm"),
             // Limites de dose: todos os clinicos consultam; so pregrasdose/kadm editam e validam.
