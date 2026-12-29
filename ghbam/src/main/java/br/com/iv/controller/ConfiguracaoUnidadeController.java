@@ -146,11 +146,63 @@ public class ConfiguracaoUnidadeController {
 		return Response.ok(semOutrosMunicipios(configuracaoUnidade)).build();
 	}
 
+	/**
+	 * Transferencia para unidade (AtMedico, decisao Marcelo 29/12): lista as unidades do municipio
+	 * atual e tambem as de outros municipios, marcando estas para o frontend avisar quem escolher.
+	 * Cada item: { sigla, codIbge, outroMunicipio, municipio }.
+	 */
+	private List<Map<String, Object>> unidadesComMunicipio() {
+		String atual = municipios == null ? null : municipios.atual();
+		java.util.Map<String, String> codPorSigla = new java.util.LinkedHashMap<>();
+		for (Object o : configuracaoUnidadeService.filtarPorSiglaUnidadeHospitalar()) {
+			String sigla = o == null ? "" : String.valueOf(o).trim();
+			if (!sigla.isEmpty()) {
+				codPorSigla.putIfAbsent(sigla.toUpperCase(), null);
+			}
+		}
+		if (municipios != null) {
+			for (String[] u : municipios.unidadesDaPlataforma()) {
+				if (u[0] != null && !u[0].isBlank()) {
+					codPorSigla.put(u[0].trim().toUpperCase(), u[1]);
+				}
+			}
+		}
+		java.util.Map<String, String> nomeMunicipio = new java.util.HashMap<>();
+		List<Map<String, Object>> saida = new java.util.ArrayList<>();
+		for (java.util.Map.Entry<String, String> e : new java.util.TreeMap<>(codPorSigla).entrySet()) {
+			String cod = e.getValue();
+			if (cod == null && municipios != null) {
+				cod = municipios.municipioDaUnidade(e.getKey());
+			}
+			boolean outro = atual != null && cod != null && !cod.isBlank() && !cod.trim().equals(atual);
+			Map<String, Object> item = new java.util.LinkedHashMap<>();
+			item.put("sigla", e.getKey());
+			item.put("codIbge", cod);
+			item.put("outroMunicipio", outro);
+			if (outro) {
+				String codFinal = cod.trim();
+				item.put("municipio", nomeMunicipio.computeIfAbsent(codFinal, c -> {
+					try {
+						return municipios.nomeMunicipio(c);
+					} catch (RuntimeException ex) {
+						return c;
+					}
+				}));
+			}
+			saida.add(item);
+		}
+		return saida;
+	}
+
 	@GET
 	@Path("/hospitalDistintos")
-	public Response listarHospitaisDistintos(@jakarta.ws.rs.QueryParam("principais") boolean principais) {
+	public Response listarHospitaisDistintos(@jakarta.ws.rs.QueryParam("principais") boolean principais,
+			@jakarta.ws.rs.QueryParam("todosMunicipios") boolean todosMunicipios) {
 		if (principais) {
 			return Response.ok(principaisPorMunicipio()).build();
+		}
+		if (todosMunicipios) {
+			return Response.ok(unidadesComMunicipio()).build();
 		}
 		List<ConfiguracaoUnidade> configuracaoUnidade = configuracaoUnidadeService.filtarPorSiglaUnidadeHospitalar();
 		return Response.ok(semOutrosMunicipios(configuracaoUnidade)).build();
