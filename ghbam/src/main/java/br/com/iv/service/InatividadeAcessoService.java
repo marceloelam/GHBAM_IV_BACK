@@ -40,10 +40,15 @@ public class InatividadeAcessoService {
 
 	private volatile boolean tabelaPronta;
 
-	/** Servidores ativos, exceto super usuário, com o último acesso (login, atividade, cadastro ou reativação). */
+	/**
+	 * Servidores ativos, exceto super usuário, com o último acesso: login/atividade real; sem login, a liberação
+	 * da conta (cadastrado_em); a reativação reinicia a contagem. cadastrado_em NÃO entra quando há login, porque
+	 * na implantação (V265) todos receberam a mesma data e ela escondia logins antigos (ex.: login em 25/07
+	 * aparecendo como "37 dias" em 29/12).
+	 */
 	private static final String BASE = "SELECT s.idservidor, s.matricula, s.nome, s.unidade, c.afastado_ate, c.suspenso_em, "
-			+ "GREATEST(c.cadastrado_em, c.reativado_em, (SELECT max(coalesce(sa.ultima_atividade, sa.data_login)) "
-			+ "  FROM sessoes_ativas sa WHERE sa.matricula = s.matricula)) AS ultimo, "
+			+ "GREATEST(c.reativado_em, coalesce((SELECT max(coalesce(sa.ultima_atividade, sa.data_login)) "
+			+ "  FROM sessoes_ativas sa WHERE sa.matricula = s.matricula), c.cadastrado_em)) AS ultimo, "
 			+ "NOT EXISTS (SELECT 1 FROM sessoes_ativas sa WHERE sa.matricula = s.matricula) AS nunca_acessou "
 			+ "FROM public.servidor s JOIN servidor_acesso_controle c ON c.idservidor = s.idservidor "
 			+ "WHERE coalesce(s.ativo, true) "
