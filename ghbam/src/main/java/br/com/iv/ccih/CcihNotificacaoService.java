@@ -432,6 +432,23 @@ public class CcihNotificacaoService {
 
     @SuppressWarnings("unchecked")
     private Censo censo(String un, YearMonth ym) {
+        return censo(un, ym, false);
+    }
+
+    /** Paciente-dia do mes por setor, de todos os setores de internacao (higiene das maos). */
+    Map<String, Long> pacienteDiaPorSetor(String un, YearMonth ym) {
+        Map<String, Long> r = new TreeMap<>();
+        censo(un, ym, true).porDiaSetor().forEach((chave, t) -> r.merge(chave.substring(chave.indexOf('|') + 1), t[0], Long::sum));
+        return r;
+    }
+
+    /** Setores marcados como UTI (setor -> tipo). */
+    Map<String, String> setoresUti(String un) {
+        return tiposConfigurados(un);
+    }
+
+    /** todosSetores = false: so as UTIs configuradas (notificacao da ANVISA). */
+    private Censo censo(String un, YearMonth ym, boolean todosSetores) {
         LocalDate hoje = LocalDate.now();
         LocalDate de = ym.atDay(1);
         LocalDate fimMes = ym.atEndOfMonth();
@@ -451,7 +468,7 @@ public class CcihNotificacaoService {
         List<Linha> usadas = new ArrayList<>(reais);
         estimadas.stream().filter(l -> !diasComFoto.contains(l.dia())).forEach(usadas::add);
         for (Linha l : usadas) {
-            if (l.setor() == null || !tipoDoSetor.containsKey(l.setor())) continue;
+            if (l.setor() == null || (!todosSetores && !tipoDoSetor.containsKey(l.setor()))) continue;
             long[] t = porDiaSetor.computeIfAbsent(l.dia() + "|" + l.setor(), k -> new long[4]);
             t[0]++;
             if (l.cc()) t[1]++;

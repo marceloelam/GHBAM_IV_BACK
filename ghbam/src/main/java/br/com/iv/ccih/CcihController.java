@@ -50,6 +50,9 @@ public class CcihController {
     @Inject
     CcihProfilaxiaService profilaxia;
 
+    @Inject
+    CcihHigieneService higiene;
+
     private AuthenticatedUser user(List<String> permissoes) {
         Object u = context.getProperty("ghbam.user");
         if (!(u instanceof AuthenticatedUser a) || !a.hasAnyPermission(permissoes)) {
@@ -239,6 +242,36 @@ public class CcihController {
     public Response registrarEnvio(Map<String, Object> payload) {
         AuthenticatedUser u = user(GESTAO);
         return executar(Response.Status.CREATED, () -> notificacao.registrarEnvio(payload, u));
+    }
+
+    // ---- Higiene das maos ----
+
+    @GET
+    @Path("higiene")
+    public Response painelHigiene(@QueryParam("competencia") String competencia) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> higiene.painel(competencia, u));
+    }
+
+    @POST
+    @Path("higiene/observacao")
+    public Response observacaoHigiene(Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.CREATED, () -> higiene.registrarObservacao(payload, u));
+    }
+
+    @POST
+    @Path("higiene/observacao/{id}/excluir")
+    public Response excluirObservacaoHigiene(@PathParam("id") Long id, Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> higiene.excluirObservacao(id, payload, u));
+    }
+
+    @POST
+    @Path("higiene/consumo")
+    public Response consumoHigiene(Map<String, Object> payload) {
+        AuthenticatedUser u = user(GESTAO);
+        return executar(Response.Status.OK, () -> higiene.registrarConsumo(payload, u));
     }
 
     // ---- Profilaxia antimicrobiana cirurgica ----
