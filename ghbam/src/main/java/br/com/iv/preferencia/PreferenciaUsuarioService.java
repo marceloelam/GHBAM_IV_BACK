@@ -22,7 +22,9 @@ public class PreferenciaUsuarioService {
             "tela.zoom", Set.of("90", "100", "110", "125"));
 
     /** Chaves de valor livre (JSON curto, ex.: setor escolhido por unidade). Continuam sendo so filtro de tela. */
-    static final Set<String> CHAVES_JSON = Set.of("triagem.setor");
+    static final Set<String> CHAVES_JSON = Set.of("triagem.setor",
+            // contagens do aviso de cadastro/contas silenciado no login (o aviso volta se aumentarem)
+            "aviso.pendenciaCadastro");
 
     @Inject
     EntityManager em;
