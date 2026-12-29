@@ -43,7 +43,8 @@ public class InatividadeAcessoService {
 	/** Servidores ativos, exceto super usuário, com o último acesso (login, atividade, cadastro ou reativação). */
 	private static final String BASE = "SELECT s.idservidor, s.matricula, s.nome, s.unidade, c.afastado_ate, c.suspenso_em, "
 			+ "GREATEST(c.cadastrado_em, c.reativado_em, (SELECT max(coalesce(sa.ultima_atividade, sa.data_login)) "
-			+ "  FROM sessoes_ativas sa WHERE sa.matricula = s.matricula)) AS ultimo "
+			+ "  FROM sessoes_ativas sa WHERE sa.matricula = s.matricula)) AS ultimo, "
+			+ "NOT EXISTS (SELECT 1 FROM sessoes_ativas sa WHERE sa.matricula = s.matricula) AS nunca_acessou "
 			+ "FROM public.servidor s JOIN servidor_acesso_controle c ON c.idservidor = s.idservidor "
 			+ "WHERE coalesce(s.ativo, true) "
 			+ "AND NOT EXISTS (SELECT 1 FROM servidor2 s2 WHERE s2.matricula = s.matricula AND coalesce(s2.superusuario, false))";
@@ -124,7 +125,7 @@ public class InatividadeAcessoService {
 		if (u == null || !tabelaPronta()) {
 			return lista;
 		}
-		String sql = "SELECT b.idservidor, b.matricula, b.nome, b.unidade, b.ultimo, b.afastado_ate, b.suspenso_em FROM ("
+		String sql = "SELECT b.idservidor, b.matricula, b.nome, b.unidade, b.ultimo, b.afastado_ate, b.suspenso_em, b.nunca_acessou FROM ("
 				+ BASE + ") b WHERE b.ultimo < now() - interval '" + DIAS_ALERTA + " days'";
 		List<Object[]> r = escopo(sql, u).getResultList();
 		for (Object[] l : r) {
@@ -138,6 +139,8 @@ public class InatividadeAcessoService {
 			m.put("diasSemAcesso", ultimo == null ? null : ChronoUnit.DAYS.between(ultimo.toLocalDate(), LocalDate.now()));
 			m.put("afastadoAte", afastadoAte == null || afastadoAte.isBefore(LocalDate.now()) ? null : afastadoAte.toString());
 			m.put("suspensa", l[6] != null);
+			// Sem login registrado: os dias contam desde a liberação da conta (cadastro ou reativação).
+			m.put("nuncaAcessou", Boolean.TRUE.equals(l[7]));
 			lista.add(m);
 		}
 		lista.sort((a, b) -> Long.compare(
