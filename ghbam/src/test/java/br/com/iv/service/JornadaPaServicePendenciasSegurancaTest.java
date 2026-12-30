@@ -3,6 +3,7 @@ package br.com.iv.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,6 +14,7 @@ import br.com.iv.cdss.dto.ResultadoCriticoDto;
 import br.com.iv.cdss.service.ReconciliacaoMedicamentosService;
 import br.com.iv.cdss.service.ResultadoCriticoService;
 import br.com.iv.entity.Bam;
+import br.com.iv.entity.ConformidadePendenciaBaixa;
 import br.com.iv.entity.Pacientes;
 
 class JornadaPaServicePendenciasSegurancaTest {
@@ -80,5 +82,42 @@ class JornadaPaServicePendenciasSegurancaTest {
                 List.copyOf(contagem.keySet()));
         assertEquals(2, contagem.get("Evolucao medica"));
         assertEquals(1, contagem.get("Evolucao de enfermagem"));
+    }
+
+    private Map<String, ConformidadePendenciaBaixa> baixas(String chave, String status, String quando) {
+        ConformidadePendenciaBaixa baixa = new ConformidadePendenciaBaixa();
+        baixa.setChavePendencia(chave);
+        baixa.setStatus(status);
+        baixa.setCriadoEm(LocalDateTime.parse(quando));
+        return Map.of(chave, baixa);
+    }
+
+    private int restantes(Map<String, ConformidadePendenciaBaixa> baixas) {
+        JornadaPaService service = new JornadaPaService();
+        service.conformidadePendenciaBaixaService = new ConformidadePendenciaBaixaService();
+        List<Map<String, Object>> ativas = service.assinaturasAtivas(List.of(
+                Map.of("titulo", "Evolucao medica", "data", "2026-12-29", "hora", "9:5"),
+                Map.of("titulo", "Evolucao medica", "data", "2026-12-30", "hora", "15:00"),
+                Map.of("titulo", "Anamnese de internacao", "data", "2026-12-29", "hora", "")), baixas);
+        List<Map<String, Object>> total = service.operacionaisAtivas(
+                List.of("3 documento(s) pendente(s) de assinatura"), ativas.size(), baixas);
+        assertEquals(ativas.isEmpty() ? List.of() : List.of(ativas.size() + " documento(s) pendente(s) de assinatura"),
+                total.stream().map(item -> item.get("titulo")).toList());
+        return ativas.size();
+    }
+
+    @Test
+    void baixaDeAssinaturaTiraDaListaSoOQueJaExistia() {
+        assertEquals(3, restantes(Map.of()));
+        assertEquals(1, restantes(baixas("Assinatura:Evolucao medica", "TRATADA", "2026-12-30T16:00:00")));
+        assertEquals(1, restantes(baixas("Operacional:Evolucao medica", "RESOLVIDA", "2026-12-30T16:00:00")));
+        assertEquals(2, restantes(baixas("Assinatura:Evolucao medica", "TRATADA", "2026-12-30T10:00:00")));
+        assertEquals(3, restantes(baixas("Assinatura:Evolucao medica", "REABERTA", "2026-12-30T16:00:00")));
+    }
+
+    @Test
+    void baixaDoTotalDeAssinaturasValeParaTodosOsDocumentosAteAli() {
+        assertEquals(0, restantes(baixas("Assinatura:3 documento(s) pendente(s) de assinatura", "JUSTIFICADA", "2026-12-30T16:00:00")));
+        assertEquals(1, restantes(baixas("Operacional:7 documento(s) pendente(s) de assinatura", "JUSTIFICADA", "2026-12-30T10:00:00")));
     }
 }

@@ -267,7 +267,7 @@ public class TemposPaService {
             LocalDate dia = d.charAt(4) == '-' ? LocalDate.parse(d)
                     : LocalDate.parse(d, DateTimeFormatter.ofPattern("dd-MM-uuuu"));
             LocalTime horario = LocalTime.parse(h.length() > 8 ? h.substring(0, 8) : h,
-                    DateTimeFormatter.ofPattern("H:mm[:ss]"));
+                    DateTimeFormatter.ofPattern("H:m[:s]"));
             return LocalDateTime.of(dia, horario);
         } catch (DateTimeParseException e) {
             return null;

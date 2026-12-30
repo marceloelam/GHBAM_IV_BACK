@@ -208,21 +208,9 @@ public class JornadaPaService implements Serializable {
                 (List<Map<String, Object>>) conformidade.getOrDefault("pendencias", List.of());
         Map<String, ConformidadePendenciaBaixa> baixas =
                 conformidadePendenciaBaixaService.ultimasPorChave(idbam);
-        List<Map<String, Object>> pendenciasOperacionaisAtivas = pendenciasOperacionais.stream()
-                .map(item -> pendencia("Operacional", item))
-                .filter(item -> !conformidadePendenciaBaixaService.estaBaixada(baixas, String.valueOf(item.get("chavePendencia"))))
-                .toList();
-        List<Map<String, Object>> pendenciasAssinaturaAtivas = pendenciasAssinatura.stream()
-                .map(item -> {
-                    Map<String, Object> pendencia = new LinkedHashMap<>(item);
-                    String titulo = String.valueOf(item.getOrDefault("titulo", item.getOrDefault("tipo", "Documento clinico")));
-                    pendencia.put("titulo", titulo);
-                    pendencia.put("tipoPendencia", "Assinatura");
-                    pendencia.put("chavePendencia", chavePendencia("Assinatura", titulo));
-                    return pendencia;
-                })
-                .filter(item -> !conformidadePendenciaBaixaService.estaBaixada(baixas, String.valueOf(item.get("chavePendencia"))))
-                .toList();
+        List<Map<String, Object>> pendenciasAssinaturaAtivas = assinaturasAtivas(pendenciasAssinatura, baixas);
+        List<Map<String, Object>> pendenciasOperacionaisAtivas =
+                operacionaisAtivas(pendenciasOperacionais, pendenciasAssinaturaAtivas.size(), baixas);
         List<Map<String, Object>> pendenciasTratadas = baixas.values().stream()
                 .filter(baixa -> conformidadePendenciaBaixaService.estaBaixada(baixas, baixa.getChavePendencia()))
                 .map(conformidadePendenciaBaixaService::toMap)
@@ -324,6 +312,38 @@ public class JornadaPaService implements Serializable {
         return lista;
     }
 
+    List<Map<String, Object>> assinaturasAtivas(List<Map<String, Object>> documentos,
+            Map<String, ConformidadePendenciaBaixa> baixas) {
+        return documentos.stream()
+                .map(item -> {
+                    Map<String, Object> pendencia = new LinkedHashMap<>(item);
+                    String titulo = String.valueOf(item.getOrDefault("titulo", item.getOrDefault("tipo", "Documento clinico")));
+                    pendencia.put("titulo", titulo);
+                    pendencia.put("tipoPendencia", "Assinatura");
+                    pendencia.put("chavePendencia", chavePendencia("Assinatura", titulo));
+                    return pendencia;
+                })
+                .filter(item -> !conformidadePendenciaBaixaService.assinaturaBaixada(baixas, item))
+                .toList();
+    }
+
+    // O total de assinaturas conta so os documentos que continuam na lista depois das baixas.
+    List<Map<String, Object>> operacionaisAtivas(List<String> titulos, int assinaturasAtivas,
+            Map<String, ConformidadePendenciaBaixa> baixas) {
+        List<Map<String, Object>> ativas = new ArrayList<>();
+        for (String titulo : titulos) {
+            if (titulo != null && titulo.endsWith(TITULO_TOTAL_ASSINATURAS)) {
+                if (assinaturasAtivas > 0) ativas.add(pendencia("Operacional", assinaturasAtivas + TITULO_TOTAL_ASSINATURAS));
+                continue;
+            }
+            Map<String, Object> item = pendencia("Operacional", titulo);
+            if (!conformidadePendenciaBaixaService.estaBaixada(baixas, String.valueOf(item.get("chavePendencia")))) {
+                ativas.add(item);
+            }
+        }
+        return ativas;
+    }
+
     private Map<String, Object> pendenciaSeguranca(String titulo, String orientacao) {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("titulo", titulo);
@@ -346,21 +366,9 @@ public class JornadaPaService implements Serializable {
                 (List<Map<String, Object>>) conformidade.getOrDefault("pendencias", List.of());
         Map<String, ConformidadePendenciaBaixa> baixas =
                 conformidadePendenciaBaixaService.ultimasPorChave(idbam);
-        List<Map<String, Object>> pendenciasOperacionaisAtivas = pendenciasOperacionais.stream()
-                .map(item -> pendencia("Operacional", item))
-                .filter(item -> !conformidadePendenciaBaixaService.estaBaixada(baixas, String.valueOf(item.get("chavePendencia"))))
-                .toList();
-        List<Map<String, Object>> pendenciasAssinaturaAtivas = pendenciasAssinatura.stream()
-                .map(item -> {
-                    Map<String, Object> pendencia = new LinkedHashMap<>(item);
-                    String titulo = String.valueOf(item.getOrDefault("titulo", item.getOrDefault("tipo", "Documento clinico")));
-                    pendencia.put("titulo", titulo);
-                    pendencia.put("tipoPendencia", "Assinatura");
-                    pendencia.put("chavePendencia", chavePendencia("Assinatura", titulo));
-                    return pendencia;
-                })
-                .filter(item -> !conformidadePendenciaBaixaService.estaBaixada(baixas, String.valueOf(item.get("chavePendencia"))))
-                .toList();
+        List<Map<String, Object>> pendenciasAssinaturaAtivas = assinaturasAtivas(pendenciasAssinatura, baixas);
+        List<Map<String, Object>> pendenciasOperacionaisAtivas =
+                operacionaisAtivas(pendenciasOperacionais, pendenciasAssinaturaAtivas.size(), baixas);
 
         List<Map<String, Object>> cards = new ArrayList<>();
         cards.add(card("assinatura", "Assinaturas", numeroResumo(resumo, "assinaturasPendentes"),
@@ -1711,7 +1719,7 @@ public class JornadaPaService implements Serializable {
         if (pedidosPendentes > 0) pendencias.add(pedidosPendentes + " pedido(s) sem conclusao operacional");
         if (dosesPendentes > 0) pendencias.add(dosesPendentes + " dose(s) de medicacao pendente(s) de checagem");
         if (faturamentoPendentes > 0) pendencias.add("Atendimento sem procedimento real de faturamento localizado");
-        if (assinaturasPendentes > 0) pendencias.add(assinaturasPendentes + " documento(s) pendente(s) de assinatura");
+        if (assinaturasPendentes > 0) pendencias.add(assinaturasPendentes + TITULO_TOTAL_ASSINATURAS);
 
         Map<String, Object> resumo = new LinkedHashMap<>();
         resumo.put("alergias", prontuario.getOrDefault("ALERGIA", 0L));
@@ -1995,6 +2003,8 @@ public class JornadaPaService implements Serializable {
         card.put("detalhe", detalhe);
         return card;
     }
+
+    private static final String TITULO_TOTAL_ASSINATURAS = " documento(s) pendente(s) de assinatura";
 
     private Map<String, Object> pendencia(String tipo, String titulo) {
         Map<String, Object> item = new LinkedHashMap<>();

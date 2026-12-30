@@ -3,9 +3,11 @@ package br.com.iv.service;
 import java.io.Serializable;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.jboss.logging.Logger;
@@ -61,8 +63,38 @@ public class ConformidadePendenciaBaixaService implements Serializable {
         return porBam;
     }
 
+    private static final Pattern TOTAL_ASSINATURAS =
+            Pattern.compile("^(Operacional|Assinatura):\\d+ documento\\(s\\) pendente\\(s\\) de assinatura$");
+
+    /**
+     * Baixa de documento sem assinatura: vale para o titulo ou para o total do BAM, a mais recente decide.
+     * So cobre o que ja existia na hora da baixa; documento novo sem assinatura volta para a lista.
+     * Aceita os dois tipos na chave porque a fila da PA ja gravou "Operacional" para documento.
+     */
+    public boolean assinaturaBaixada(Map<String, ConformidadePendenciaBaixa> baixas, Map<String, Object> documento) {
+        String titulo = String.valueOf(documento.get("titulo"));
+        ConformidadePendenciaBaixa ultima = baixas.values().stream()
+                .filter(baixa -> baixa.getCriadoEm() != null && baixa.getChavePendencia() != null)
+                .filter(baixa -> baixa.getChavePendencia().equals("Assinatura:" + titulo)
+                        || baixa.getChavePendencia().equals("Operacional:" + titulo)
+                        || TOTAL_ASSINATURAS.matcher(baixa.getChavePendencia()).matches())
+                .max(Comparator.comparing(ConformidadePendenciaBaixa::getCriadoEm))
+                .orElse(null);
+        if (!baixada(ultima)) return false;
+
+        Object data = documento.get("data");
+        LocalDateTime criado = TemposPaService.dataHora(data, documento.get("hora"));
+        // A hora do documento so vai ate o minuto; a da baixa tem segundos.
+        if (criado != null) return !criado.isAfter(ultima.getCriadoEm());
+        LocalDateTime dia = TemposPaService.dataHora(data, "00:00");
+        return dia == null || !dia.isAfter(ultima.getCriadoEm());
+    }
+
     public boolean estaBaixada(Map<String, ConformidadePendenciaBaixa> baixas, String chave) {
-        ConformidadePendenciaBaixa baixa = baixas.get(chave);
+        return baixada(baixas.get(chave));
+    }
+
+    private static boolean baixada(ConformidadePendenciaBaixa baixa) {
         if (baixa == null) return false;
         String status = String.valueOf(baixa.getStatus()).toUpperCase();
         return "RESOLVIDA".equals(status)
