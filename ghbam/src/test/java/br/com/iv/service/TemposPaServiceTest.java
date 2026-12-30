@@ -57,6 +57,17 @@ class TemposPaServiceTest {
     }
 
     @Test
+    void baixaDeQuemFoiEmboraNaoEAtoMedico() {
+        for (String destino : List.of("desistencia", "Triagem cancelou")) {
+            assertNull(TemposPaService.calcular(1, new Marcos(h(10, 8, 37), h(10, 8, 50), null,
+                    List.of(h(11, 2, 9)), null, null, null, null, destino)).portaMedico());
+            // Foi atendido e desistiu depois: o pedido prova o atendimento.
+            assertEquals(23, TemposPaService.calcular(1, new Marcos(h(10, 8, 37), null, null,
+                    List.of(h(11, 2, 9)), List.of(h(10, 9, 0)), null, null, null, destino)).portaMedico());
+        }
+    }
+
+    @Test
     void medianaNaoEPuxadaPorUmBamEsquecidoAberto() {
         TemposPaService.Resumo r = TemposPaService.resumir(List.of(20L, 5000L, 10L, 30L));
         assertEquals(25, r.mediana());

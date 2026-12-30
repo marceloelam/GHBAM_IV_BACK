@@ -333,12 +333,12 @@ public class JornadaPaService implements Serializable {
     }
 
     @SuppressWarnings("unchecked")
-    private Map<String, Object> montarConformidadeAtendimentoFila(Bam bam, long totalEventos) {
+    private Map<String, Object> montarConformidadeAtendimentoFila(Bam bam, long totalEventos,
+            List<Map<String, Object>> faturamentoItens) {
         int idbam = bam.getIdbam();
         List<PrescricaoItemEstruturado> prescricaoItens = prescricaoItemEstruturadoService.listarPorBam(idbam, false);
         List<PedidoMedico2> pedidosMedicos = pedidoMedico2Service.filtarBam(idbam);
         Map<String, Object> conformidade = assinaturaConformidadeService.conformidadePorBam(idbam);
-        List<Map<String, Object>> faturamentoItens = listarFaturamentoBam(idbam);
         Map<String, Object> resumo = montarResumoOperacional(bam, prescricaoItens, pedidosMedicos, conformidade, faturamentoItens);
 
         List<String> pendenciasOperacionais = (List<String>) resumo.getOrDefault("pendencias", List.of());
@@ -437,70 +437,84 @@ public class JornadaPaService implements Serializable {
         boolean filtrarRisco = !"TODOS".equalsIgnoreCase(filtroRisco);
 
         List<Map<String, Object>> itens = new ArrayList<>();
-        List<Bam> bams = listarBamsLimitados(dataInicio, dataFim, unidade, limite);
-        Map<Integer, Long> eventosPorBam = contarEventosEmLote(
-                bams.stream().map(Bam::getIdbam).toList());
+        // Pendencia se procura no periodo inteiro; olhar so os ultimos BAMs escondia as mais antigas.
+        int maximo = normalizarLimite(limite);
+        List<Integer> ids = "PENDENTE".equals(filtroStatus) || "ATENCAO".equals(filtroStatus)
+                ? listarBamsComPossivelPendencia(dataInicio, dataFim, unidade)
+                : listarBamsLimitados(dataInicio, dataFim, unidade, limite).stream().map(Bam::getIdbam).toList();
+        int examinados = 0;
         int conformes = 0;
         int pendentes = 0;
         int atencao = 0;
 
-        for (Bam bam : bams) {
-            try {
-                if (filtrarRisco && !riscoCorresponde(bam, filtroRisco)) continue;
+        for (int pos = 0; pos < ids.size() && itens.size() < maximo; pos += LOTE_FILA) {
+            List<Integer> bamIds = ids.subList(pos, Math.min(ids.size(), pos + LOTE_FILA));
+            List<Bam> bams = carregarBams(bamIds);
+            Map<Integer, Long> eventosPorBam = contarEventosEmLote(bamIds);
+            // Uma leitura para a fila toda: "afaturar" tem milhoes de linhas.
+            Map<Integer, List<Map<String, Object>>> faturamentoPorBam = listarFaturamentoBams(bamIds).stream()
+                    .collect(java.util.stream.Collectors.groupingBy(item -> (int) numero(item.get("bam"))));
+            for (Bam bam : bams) {
+                if (itens.size() >= maximo) break;
+                examinados++;
+                try {
+                    if (filtrarRisco && !riscoCorresponde(bam, filtroRisco)) continue;
 
-                Map<String, Object> conformidade = montarConformidadeAtendimentoFila(
-                        bam,
-                        eventosPorBam.getOrDefault(bam.getIdbam(), 0L));
-                if (Boolean.FALSE.equals(conformidade.get("encontrado"))) continue;
+                    Map<String, Object> conformidade = montarConformidadeAtendimentoFila(
+                            bam,
+                            eventosPorBam.getOrDefault(bam.getIdbam(), 0L),
+                            faturamentoPorBam.getOrDefault(bam.getIdbam(), List.of()));
+                    if (Boolean.FALSE.equals(conformidade.get("encontrado"))) continue;
 
-                String statusBam = String.valueOf(conformidade.getOrDefault("status", "PENDENTE")).toUpperCase();
-                int score = (int) numero(conformidade.get("score"));
-                if ("CONFORME".equals(statusBam)) conformes++;
-                else if (score >= 75) atencao++;
-                else pendentes++;
+                    String statusBam = String.valueOf(conformidade.getOrDefault("status", "PENDENTE")).toUpperCase();
+                    int score = (int) numero(conformidade.get("score"));
+                    if ("CONFORME".equals(statusBam)) conformes++;
+                    else if (score >= 75) atencao++;
+                    else pendentes++;
 
-                if (!"TODOS".equals(filtroStatus)) {
-                    boolean manter = filtroStatus.equals(statusBam)
-                            || ("ATENCAO".equals(filtroStatus) && score >= 75 && !"CONFORME".equals(statusBam))
-                            || ("PENDENTE".equals(filtroStatus) && !"CONFORME".equals(statusBam));
-                    if (!manter) continue;
+                    if (!"TODOS".equals(filtroStatus)) {
+                        boolean manter = filtroStatus.equals(statusBam)
+                                || ("ATENCAO".equals(filtroStatus) && score >= 75 && !"CONFORME".equals(statusBam))
+                                || ("PENDENTE".equals(filtroStatus) && !"CONFORME".equals(statusBam));
+                        if (!manter) continue;
+                    }
+
+                    Map<String, Object> atendimento = (Map<String, Object>) conformidade.getOrDefault("atendimento", Map.of());
+                    Map<String, Object> paciente = (Map<String, Object>) conformidade.getOrDefault("paciente", Map.of());
+                    List<?> pendenciasOperacionais = (List<?>) conformidade.getOrDefault("pendencias", List.of());
+                    List<?> pendenciasAssinatura = (List<?>) conformidade.getOrDefault("pendenciasAssinatura", List.of());
+
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("idbam", bam.getIdbam());
+                    item.put("paciente", paciente.getOrDefault("nome", ""));
+                    item.put("idpaciente", paciente.get("idpaciente"));
+                    item.put("data", atendimento.get("data"));
+                    item.put("hora", atendimento.get("hora"));
+                    item.put("unidade", atendimento.get("unidade"));
+                    item.put("risco", atendimento.get("risco"));
+                    item.put("status", statusBam);
+                    item.put("score", score);
+                    item.put("pendencias", pendenciasOperacionais.size() + pendenciasAssinatura.size());
+                    item.put("pendenciasOperacionais", pendenciasOperacionais.size());
+                    item.put("pendenciasAssinatura", pendenciasAssinatura.size());
+                    item.put("resumoPendencias", resumoPendenciasFila(pendenciasOperacionais, pendenciasAssinatura));
+                    item.put("links", conformidade.getOrDefault("links", List.of()));
+                    itens.add(item);
+                } catch (Exception e) {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("idbam", bam.getIdbam());
+                    item.put("paciente", bam.getPaciente() == null ? "" : bam.getPaciente().getNome());
+                    item.put("data", bam.getData());
+                    item.put("hora", bam.getHora());
+                    item.put("unidade", bam.getUnidade());
+                    item.put("risco", rotuloRisco(bam));
+                    item.put("status", "ATENCAO");
+                    item.put("score", 0);
+                    item.put("pendencias", 1);
+                    item.put("resumoPendencias", List.of("Falha ao consolidar conformidade do BAM"));
+                    itens.add(item);
+                    atencao++;
                 }
-
-                Map<String, Object> atendimento = (Map<String, Object>) conformidade.getOrDefault("atendimento", Map.of());
-                Map<String, Object> paciente = (Map<String, Object>) conformidade.getOrDefault("paciente", Map.of());
-                List<?> pendenciasOperacionais = (List<?>) conformidade.getOrDefault("pendencias", List.of());
-                List<?> pendenciasAssinatura = (List<?>) conformidade.getOrDefault("pendenciasAssinatura", List.of());
-
-                Map<String, Object> item = new LinkedHashMap<>();
-                item.put("idbam", bam.getIdbam());
-                item.put("paciente", paciente.getOrDefault("nome", ""));
-                item.put("idpaciente", paciente.get("idpaciente"));
-                item.put("data", atendimento.get("data"));
-                item.put("hora", atendimento.get("hora"));
-                item.put("unidade", atendimento.get("unidade"));
-                item.put("risco", atendimento.get("risco"));
-                item.put("status", statusBam);
-                item.put("score", score);
-                item.put("pendencias", pendenciasOperacionais.size() + pendenciasAssinatura.size());
-                item.put("pendenciasOperacionais", pendenciasOperacionais.size());
-                item.put("pendenciasAssinatura", pendenciasAssinatura.size());
-                item.put("resumoPendencias", resumoPendenciasFila(pendenciasOperacionais, pendenciasAssinatura));
-                item.put("links", conformidade.getOrDefault("links", List.of()));
-                itens.add(item);
-            } catch (Exception e) {
-                Map<String, Object> item = new LinkedHashMap<>();
-                item.put("idbam", bam.getIdbam());
-                item.put("paciente", bam.getPaciente() == null ? "" : bam.getPaciente().getNome());
-                item.put("data", bam.getData());
-                item.put("hora", bam.getHora());
-                item.put("unidade", bam.getUnidade());
-                item.put("risco", rotuloRisco(bam));
-                item.put("status", "ATENCAO");
-                item.put("score", 0);
-                item.put("pendencias", 1);
-                item.put("resumoPendencias", List.of("Falha ao consolidar conformidade do BAM"));
-                itens.add(item);
-                atencao++;
             }
         }
 
@@ -518,6 +532,7 @@ public class JornadaPaService implements Serializable {
         filtros.put("limite", normalizarLimite(limite));
 
         Map<String, Object> resumo = new LinkedHashMap<>();
+        resumo.put("temMais", examinados < ids.size());
         resumo.put("total", itens.size());
         resumo.put("conformes", conformes);
         resumo.put("pendentes", pendentes);
@@ -1198,6 +1213,39 @@ public class JornadaPaService implements Serializable {
         return response;
     }
     // Entidades completas, so os "limite" BAMs mais recentes (telas de conformidade).
+    private static final int LOTE_FILA = 50;
+
+    /** BAMs do periodo com algo a conferir, do mais recente para o mais antigo. O detalhe confirma se ha pendencia. */
+    private List<Integer> listarBamsComPossivelPendencia(LocalDate inicio, LocalDate fim, String unidade) {
+        boolean filtrarUnidade = unidade != null && !unidade.isBlank() && !"TODAS".equalsIgnoreCase(unidade);
+        Query query = entityManager.createNativeQuery("SELECT b.idbam FROM bam b WHERE b.data BETWEEN :inicio AND :fim"
+                + (filtrarUnidade ? " AND upper(b.unidade) = upper(:unidade)" : "")
+                + " AND (EXISTS (SELECT 1 FROM pedidomedico2 x WHERE x.bam = b.idbam AND x.efetuado = false AND COALESCE(x.confirmado, false) = false)"
+                + " OR EXISTS (SELECT 1 FROM prescricao_aprazamento_checagem x WHERE x.idbam = b.idbam)"
+                + " OR EXISTS (SELECT 1 FROM prescricao_item_estruturado x WHERE x.idbam = b.idbam)"
+                + " OR EXISTS (SELECT 1 FROM evolucaopaciente x WHERE x.nbam = b.idbam)"
+                + " OR EXISTS (SELECT 1 FROM evolucaopacienteenf x WHERE x.nbam = b.idbam)"
+                + " OR EXISTS (SELECT 1 FROM anamneseinternacao x WHERE x.nbam = b.idbam)"
+                + " OR EXISTS (SELECT 1 FROM resumodealta x WHERE x.bam = CAST(b.idbam AS text))"
+                + " OR b.idbam IN (SELECT x.bam FROM laudoautorizacao x)"
+                + " OR b.idbam IN (SELECT x.bam FROM listaanestesica x)"
+                + " OR EXISTS (SELECT 1 FROM prontuario_clinico_item x WHERE x.idpaciente = b.paciente_idpaciente AND x.tipo = 'ALERGIA' AND x.status = 'ATIVO')"
+                + " OR (b.tratamento_idtratamento IS NOT NULL AND NOT EXISTS (SELECT 1 FROM afaturar x WHERE x.bam = b.idbam)))"
+                + " ORDER BY b.data DESC, b.hora DESC, b.idbam DESC")
+                .setParameter("inicio", java.sql.Date.valueOf(inicio))
+                .setParameter("fim", java.sql.Date.valueOf(fim))
+                .setMaxResults(MAX_BAMS_EXECUTIVO);
+        if (filtrarUnidade) query.setParameter("unidade", unidade);
+        List<Integer> ids = new ArrayList<>();
+        for (Object id : query.getResultList()) ids.add((int) numero(id));
+        return ids;
+    }
+
+    private List<Bam> carregarBams(List<Integer> ids) {
+        return entityManager.createQuery("select b from Bam b where b.idbam in :ids order by b.data desc, b.hora desc, b.idbam desc", Bam.class)
+                .setParameter("ids", ids).getResultList();
+    }
+
     private List<Bam> listarBamsLimitados(LocalDate inicio, LocalDate fim, String unidade, int limite) {
         StringBuilder jpql = new StringBuilder("select b from Bam b where b.data between :inicio and :fim");
         if (unidade != null && !unidade.isBlank() && !"TODAS".equalsIgnoreCase(unidade)) {
@@ -2046,18 +2094,23 @@ public class JornadaPaService implements Serializable {
     }
 
     private List<Map<String, Object>> listarFaturamentoBam(int bam) {
+        return listarFaturamentoBams(List.of(bam));
+    }
+
+    private List<Map<String, Object>> listarFaturamentoBams(List<Integer> bams) {
+        if (bams.isEmpty()) return List.of();
         String sql = """
                 SELECT idafaturar, procedimento, descricao, local, localsolicitante,
                        matriculaservidor, nomeservidor, bam, data, dtatendimento,
                        cid10, cbo, obs, realizado, unidade, origeminfo, pa_tpreg
                 FROM afaturar
-                WHERE bam = :bam
+                WHERE bam IN (:bams)
                 ORDER BY COALESCE(dtatendimento, data) DESC, idafaturar DESC
                 """;
 
         try {
             List<Map<String, Object>> rows = rows(
-                    entityManager.createNativeQuery(sql).setParameter("bam", bam),
+                    entityManager.createNativeQuery(sql).setParameter("bams", bams),
                     "idafaturar", "procedimento", "descricao", "local", "localsolicitante",
                     "matriculaservidor", "nomeservidor", "bam", "data", "dtatendimento",
                     "cid10", "cbo", "obs", "realizado", "unidade", "origeminfo", "pa_tpreg");

@@ -331,27 +331,27 @@ public class BiExecutivoService {
 						+ "WHERE r.infeccao = true AND b.unidade = :unidade AND CAST(r.dataalta AS DATE) BETWEEN :inicio AND :fim",
 				unidade, inicio, fim);
 
-		painel.getIndicadores().add(indicador("ocupacao", "Ocupacao", porcentagem(internados, leitos), "%",
+		painel.getIndicadores().add(indicador("ocupacao", "Ocupação", porcentagem(internados, leitos), "%",
 				statusMaiorMelhor(porcentagem(internados, leitos), 85, 95), detalhe(internados, "internados de", leitos, "leitos")));
 		painel.getIndicadores().add(indicador("giro_leito", "Giro de leito", dividir(altas, leitos), "altas/leito",
-				"info", "Altas no periodo dividido pelos leitos em uso"));
-		painel.getIndicadores().add(indicador("permanencia_media", "Permanencia media", permanencia, "dias",
-				statusMenorMelhor(permanencia, 5, 8), "Dias de internacao de quem teve alta no periodo"
-						+ (diasInternadosAgora == null ? "" : ". Internados agora: " + virgula(diasInternadosAgora) + " dias em media")));
-		painel.getIndicadores().add(indicador("porta_medico", "Tempo porta-medico (BAM-medico)", mediana(portaMedico), "min",
+				"info", "Altas no período dividido pelos leitos em uso"));
+		painel.getIndicadores().add(indicador("permanencia_media", "Permanência média", permanencia, "dias",
+				statusMenorMelhor(permanencia, 5, 8), "Dias de internação de quem teve alta no período"
+						+ (diasInternadosAgora == null ? "" : ". Internados agora: " + virgula(diasInternadosAgora) + " dias em média")));
+		painel.getIndicadores().add(indicador("porta_medico", "Tempo porta-médico", mediana(portaMedico), "min",
 				statusTempo(portaMedico, tempos.size(), 30, 60), detalheTempo(portaMedico, tempos.size())));
-		painel.getIndicadores().add(indicador("taxa_retorno", "Retorno em ate 72 h", taxaRetorno, "%",
-				statusMenorMelhor(taxaRetorno, 5, 10), "Pacientes que voltaram a unidade entre 2 e 72 horas depois"));
+		painel.getIndicadores().add(indicador("taxa_retorno", "Retorno em até 72 h", taxaRetorno, "%",
+				statusMenorMelhor(taxaRetorno, 5, 10), "Pacientes que voltaram à unidade entre 2 e 72 horas depois"));
 		painel.getIndicadores().add(indicador("consumo_paciente", "Consumo por paciente", consumoPorPaciente, "itens",
-				"info", "Media de itens dispensados pela farmacia por paciente"));
-		painel.getIndicadores().add(indicador("sla_exames", "Tempo do laboratorio (pedido-resultado)", mediana(tempoExames), "min",
+				"info", "Média de itens dispensados pela farmácia por paciente"));
+		painel.getIndicadores().add(indicador("sla_exames", "Tempo do laboratório", mediana(tempoExames), "min",
 				statusTempo(tempoExames, tempos.size(), 120, 240), detalheTempo(tempoExames, tempos.size())));
-		painel.getIndicadores().add(indicador("ccih_infeccao", "CCIH infeccao", infeccaoCcih, "casos",
-				statusMenorMelhor(infeccaoCcih, 1, 3), "Resumo de alta com infeccao marcada"));
-		painel.getIndicadores().add(indicador("nir_admissoes", "Admissoes NIR", admissoes, "pacientes", "info",
-				"Novas internacoes no periodo"));
+		painel.getIndicadores().add(indicador("ccih_infeccao", "Infecção (CCIH)", infeccaoCcih, "casos",
+				statusMenorMelhor(infeccaoCcih, 1, 3), "Resumo de alta com infecção marcada"));
+		painel.getIndicadores().add(indicador("nir_admissoes", "Admissões NIR", admissoes, "pacientes", "info",
+				"Novas internações no período"));
 		painel.getIndicadores().add(indicador("exames_pendentes", "Exames pendentes", examesPendentes, "pacientes",
-				statusMenorMelhor(examesPendentes, 5, 15), "BAMs com laboratorio pedido e sem resultado"));
+				statusMenorMelhor(examesPendentes, 5, 15), "BAMs com laboratório pedido e sem resultado"));
 
 		painel.setOcupacaoPorSetor(series(
 				"SELECT COALESCE(s.setor, 'SEM SETOR') label, COUNT(n.idninternado) ocupados, COUNT(l.idsetorlocalcenso) leitos "
@@ -445,7 +445,7 @@ public class BiExecutivoService {
 			Map<Integer, TemposPaService.TempoPa> tempos) {
 		List<BiExecutivoDto.DetalheIndicador> lista = new java.util.ArrayList<>();
 		lista.addAll(detalhesGenericos(
-				"Ocupacao",
+				"Ocupação",
 				"SELECT n.nbam, p.nome, COALESCE(s.setor, ''), TO_CHAR(CAST(n.diainternacao AS DATE), 'DD/MM/YYYY'), "
 						+ "CAST((CURRENT_DATE - CAST(n.diainternacao AS DATE)) AS TEXT) || ' dia(s)', COALESCE(l.local, '') "
 						+ "FROM novointernado n JOIN pacientes p ON n.pacientes_idpaciente = p.idpaciente "
@@ -464,7 +464,7 @@ public class BiExecutivoService {
 						+ "ORDER BY CAST(n.datadaacao AS DATE) DESC, p.nome",
 				unidade, inicio, fim));
 		lista.addAll(detalhesGenericos(
-				"Admissoes NIR",
+				"Admissões NIR",
 				"SELECT n.nbam, p.nome, COALESCE(s.setor, ''), TO_CHAR(CAST(n.diainternacao AS DATE), 'DD/MM/YYYY'), "
 						+ "COALESCE(n.tipo_alocacao, ''), COALESCE(l.local, '') "
 						+ "FROM novointernado n JOIN pacientes p ON n.pacientes_idpaciente = p.idpaciente "
@@ -473,10 +473,10 @@ public class BiExecutivoService {
 						+ "WHERE n.unidade = :unidade AND " + ADMISSAO_VALIDA + " AND n.diainternacao BETWEEN :inicio AND :fim "
 						+ "ORDER BY CAST(n.diainternacao AS DATE) DESC, p.nome",
 				unidade, inicio, fim));
-		lista.addAll(detalhesTempo("Tempo porta-medico (BAM-medico)", tempos, TemposPaService.TempoPa::portaMedico,
-				t -> "BAM " + DIA_HORA.format(t.entrada()) + " / medico " + DIA_HORA.format(t.medico())));
+		lista.addAll(detalhesTempo("Tempo porta-médico", tempos, TemposPaService.TempoPa::portaMedico,
+				t -> "BAM " + DIA_HORA.format(t.entrada()) + " / médico " + DIA_HORA.format(t.medico())));
 		lista.addAll(detalhesGenericos(
-				"Retorno em ate 72 h",
+				"Retorno em até 72 h",
 				CTE_RETORNO + "SELECT CAST(s.idbam AS TEXT), p.nome, COALESCE(r.setor, ''), TO_CHAR(s.entrada, 'DD/MM/YYYY'), "
 						+ "CAST(ROUND(EXTRACT(EPOCH FROM s.intervalo) / 3600) AS TEXT) || ' h depois', 'BAM anterior ' || s.bam_anterior "
 						+ "FROM periodo s JOIN bam b ON b.idbam = s.idbam JOIN pacientes p ON p.idpaciente = s.idpaciente "
@@ -489,12 +489,12 @@ public class BiExecutivoService {
 						+ "FROM pharmacia_dispensacao WHERE unidade_sigla = :unidade AND ativo = true AND CAST(data_hora AS DATE) BETWEEN :inicio AND :fim "
 						+ "GROUP BY paciente_id, paciente_nome ORDER BY SUM(quantidade) DESC LIMIT 200",
 				unidade, inicio, fim));
-		lista.addAll(detalhesTempo("Tempo do laboratorio (pedido-resultado)", tempos, TemposPaService.TempoPa::pedidoResultado,
+		lista.addAll(detalhesTempo("Tempo do laboratório", tempos, TemposPaService.TempoPa::pedidoResultado,
 				t -> "pedido " + DIA_HORA.format(t.pedidoLaboratorio()) + " / resultado " + DIA_HORA.format(t.resultadoLaboratorio())));
 		lista.addAll(detalhesGenericos(
 				"Exames pendentes",
 				"SELECT b.idbam, p.nome, COALESCE(r.setor, ''), TO_CHAR(CAST(b.data AS DATE), 'DD/MM/YYYY'), "
-						+ "COALESCE(b.hora, ''), 'Laboratorio solicitado sem resultado' "
+						+ "COALESCE(b.hora, ''), 'Laboratório solicitado sem resultado' "
 						+ "FROM bam b JOIN registro r ON b.registro_idregistro = r.idregistro JOIN pacientes p ON b.paciente_idpaciente = p.idpaciente "
 						+ "WHERE b.unidade = :unidade AND b.data BETWEEN :inicio AND :fim AND " + LAB_PENDENTE + " "
 						+ "ORDER BY CAST(b.data AS DATE) DESC, b.hora DESC",
@@ -535,8 +535,8 @@ public class BiExecutivoService {
 	}
 
 	private static String detalheTempo(TemposPaService.Resumo resumo, int atendimentos) {
-		if (resumo.amostras() == 0) return "Nenhum atendimento do periodo com as duas horas registradas";
-		return "Tempo tipico (mediana). 9 em cada 10 em ate " + duracao(resumo.p90()) + "; media "
+		if (resumo.amostras() == 0) return "Nenhum atendimento do período com as duas horas registradas";
+		return "Tempo típico (mediana). 9 em cada 10 em até " + duracao(resumo.p90()) + "; média "
 				+ duracao(resumo.media()) + " (" + resumo.amostras() + " de " + atendimentos + " atendimentos)"
 				+ (TemposPaService.amostraPequena(resumo.amostras(), atendimentos) ? ". Amostra pequena" : "");
 	}
@@ -638,8 +638,8 @@ public class BiExecutivoService {
 			}
 		}
 		if (painel.getAlertas().isEmpty()) {
-			painel.getAlertas().add(new BiExecutivoDto.Alerta("bom", "Sem alertas criticos",
-					"Os indicadores disponiveis estao dentro das faixas configuradas."));
+			painel.getAlertas().add(new BiExecutivoDto.Alerta("bom", "Sem alertas críticos",
+					"Os indicadores disponíveis estão dentro das faixas configuradas."));
 		}
 	}
 }

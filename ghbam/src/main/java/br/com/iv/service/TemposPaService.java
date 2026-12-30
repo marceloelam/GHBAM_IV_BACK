@@ -88,8 +88,14 @@ public class TemposPaService {
         return Duration.between(inicio, fim).toMinutes();
     }
 
+    /** Paciente foi embora: o "atendimento" gravado e a baixa do BAM, feita em lote horas depois. */
+    private static boolean semConsulta(String destino) {
+        String d = destino == null ? "" : destino.trim().toLowerCase(java.util.Locale.ROOT);
+        return d.equals("desistencia") || d.equals("triagem cancelou");
+    }
+
     static TempoPa calcular(int idbam, Marcos m) {
-        LocalDateTime consulta = primeiroApos(m.consultas(), m.entrada());
+        LocalDateTime consulta = semConsulta(m.destino()) ? null : primeiroApos(m.consultas(), m.entrada());
         LocalDateTime abertura = m.abertura() != null && m.entrada() != null && !m.abertura().isBefore(m.entrada())
                 ? m.abertura() : null;
         LocalDateTime medico = menor(menor(abertura, consulta), primeiroApos(m.pedidos(), m.entrada()));
