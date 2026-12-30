@@ -13,7 +13,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 
 import org.jboss.logging.Logger;
@@ -44,6 +43,9 @@ public class JornadaPaService implements Serializable {
 
     @Inject
     BamService bamService;
+
+    @Inject
+    TemposPaService temposPaService;
 
     @Inject
     ConformidadePendenciaBaixaService pendenciaBaixaService;
@@ -115,8 +117,9 @@ public class JornadaPaService implements Serializable {
         response.put("timeline", eventos);
         response.put("resumoOperacional", montarResumoOperacional(bam, prescricaoItens, pedidosMedicos, conformidade, faturamentoItens));
         LocalDate dataBam = toLocalDate(bam.getData());
-        MarcosLog marcosLog = dataBam == null ? MarcosLog.VAZIO : carregarMarcosDoLog(dataBam, dataBam.plusDays(3), bam.getUnidade());
-        response.put("indicadoresTempo", montarIndicadoresTempo(bam, eventos, listarMarcosMedicos(List.of(bam.getIdbam()), marcosLog).get(bam.getIdbam())));
+        TemposPaService.TempoPa tempo = dataBam == null ? null
+                : temposPaService.carregar(List.of(bam.getIdbam()), dataBam, dataBam, bam.getUnidade()).get(bam.getIdbam());
+        response.put("indicadoresTempo", montarIndicadoresTempo(tempo));
         return response;
     }
 
@@ -563,7 +566,7 @@ public class JornadaPaService implements Serializable {
         List<Bam> bams = termoBusca.isEmpty()
                 ? listarBamsLimitados(dataInicio, dataFim, unidade, limite)
                 : listarBamsPorBusca(termoBusca, unidade, limite);
-        return montarFilaRapidaDeBams(bams, dataInicio, dataFim, unidade, filtroRisco, filtroStatus, limite, termoBusca, false);
+        return montarFilaRapidaDeBams(bams, dataInicio, dataFim, unidade, filtroRisco, filtroStatus, limite, termoBusca);
     }
 
     private Map<String, Object> montarFilaRapidaDeBams(
@@ -574,31 +577,40 @@ public class JornadaPaService implements Serializable {
             String filtroRisco,
             String filtroStatus,
             int limite,
-            String termoBusca,
-            boolean descontarBaixas) {
+            String termoBusca) {
         boolean filtrarRisco = !"TODOS".equalsIgnoreCase(filtroRisco);
         List<Integer> bamIds = bams.stream().map(Bam::getIdbam).toList();
-        Map<Integer, Map<String, ConformidadePendenciaBaixa>> baixasPorBam = descontarBaixas
-                ? conformidadePendenciaBaixaService.ultimasPorChaveEmLote(bamIds)
-                : Map.of();
-        Map<Integer, List<Map<String, Object>>> eventosPorBam = listarEventosEmLote(bamIds);
+        // Pendencia ja baixada nao volta para a fila (igual ao detalhe do BAM e ao painel executivo).
+        Map<Integer, Map<String, ConformidadePendenciaBaixa>> baixasPorBam = bamIds.isEmpty() ? Map.of()
+                : conformidadePendenciaBaixaService.ultimasPorChaveEmLote(bamIds);
+        Map<Integer, Long> eventosPorBam = contarEventosEmLote(bamIds);
+        Map<Integer, Long> pedidosPorBam = new LinkedHashMap<>();
+        Map<Integer, Long> dosesPorBam = new LinkedHashMap<>();
+        if (!bamIds.isEmpty()) {
+            somarEventos(SQL_PEDIDOS_PENDENTES, bamIds, pedidosPorBam);
+            somarEventos(SQL_DOSES_PENDENTES, bamIds, dosesPorBam);
+        }
         Map<Integer, Long> faturamentoPorBam = contarFaturamentoPorBam(bamIds);
 
         List<Map<String, Object>> itens = new ArrayList<>();
         int conformes = 0;
         int pendentes = 0;
         int atencao = 0;
+        long somaScore = 0;
 
         for (Bam bam : bams) {
             if (filtrarRisco && !riscoCorresponde(bam, filtroRisco)) continue;
 
-            List<Map<String, Object>> eventos = eventosPorBam.getOrDefault(bam.getIdbam(), List.of());
+            long eventos = eventosPorBam.getOrDefault(bam.getIdbam(), 0L);
             Map<String, ConformidadePendenciaBaixa> baixasDoBam = baixasPorBam.getOrDefault(bam.getIdbam(), Map.of());
-            List<String> resumoPendencias = resumoPendenciasRapido(bam, eventos, faturamentoPorBam.getOrDefault(bam.getIdbam(), 0L)).stream()
+            List<String> resumoPendencias = resumoPendenciasRapido(bam, eventos,
+                    pedidosPorBam.getOrDefault(bam.getIdbam(), 0L), dosesPorBam.getOrDefault(bam.getIdbam(), 0L),
+                    faturamentoPorBam.getOrDefault(bam.getIdbam(), 0L)).stream()
                     .filter(titulo -> !conformidadePendenciaBaixaService.estaBaixada(baixasDoBam, chavePendencia("Operacional", titulo)))
                     .toList();
             String statusBam = resumoPendencias.isEmpty() ? "CONFORME" : "PENDENTE";
-            int score = scoreRapido(resumoPendencias.size(), eventos.isEmpty());
+            int score = scoreRapido(resumoPendencias.size(), eventos == 0);
+            somaScore += score;
 
             if ("CONFORME".equals(statusBam)) conformes++;
             else if (score >= 75) atencao++;
@@ -650,7 +662,10 @@ public class JornadaPaService implements Serializable {
 
         Map<String, Object> resumo = new LinkedHashMap<>();
         resumo.put("total", itens.size());
-        resumo.put("analisados", conformes + pendentes + atencao);
+        int analisados = conformes + pendentes + atencao;
+        resumo.put("analisados", analisados);
+        // Media de TODOS os BAMs analisados (a lista traz so os pendentes). Arredonda para baixo: 100% so sem pendencia.
+        resumo.put("scoreMedio", analisados == 0 ? null : somaScore / analisados);
         resumo.put("conformes", conformes);
         resumo.put("pendentes", pendentes);
         resumo.put("atencao", atencao);
@@ -717,8 +732,7 @@ public class JornadaPaService implements Serializable {
                 "TODOS",
                 "PENDENTE",
                 limitePendenciasNormalizado,
-                "",
-                true);
+                "");
         desempenho.put("bamsAnalisados", numero(((Map<?, ?>) pendencias.getOrDefault("resumo", Map.of())).get("analisados")));
         desempenho.put("pendenciasMs", msDesde(inicioEtapa));
 
@@ -732,8 +746,8 @@ public class JornadaPaService implements Serializable {
         LocalDate hoje = LocalDate.now();
 
         long pendenciasAbertas = 0;
-        long somaScore = 0;
-        long somaIdade = 0;
+        List<Long> idades = new ArrayList<>();
+        Map<String, Map<String, Object>> regrasSla = new LinkedHashMap<>();
         long foraPrazo = 0;
         Map<String, Long> porCategoria = new LinkedHashMap<>();
         Map<String, Long> porResponsavelSla = new LinkedHashMap<>();
@@ -744,11 +758,10 @@ public class JornadaPaService implements Serializable {
             long totalPendencias = numero(item.get("pendencias"));
             long score = numero(item.get("score"));
             long idadeMinutos = idadeAbertaMinutos(item);
-            Map<String, Object> sla = slaAtendimento(item, idadeMinutos, unidade);
+            Map<String, Object> sla = slaAtendimento(item, idadeMinutos, unidade, regrasSla);
+            idades.add(idadeMinutos);
             item.put("sla", sla);
             pendenciasAbertas += totalPendencias;
-            somaScore += score;
-            somaIdade += idadeMinutos;
 
             if (Boolean.TRUE.equals(sla.get("foraPrazo"))) {
                 foraPrazo++;
@@ -804,12 +817,14 @@ public class JornadaPaService implements Serializable {
         Map<String, Long> porStatus = contarPorCampo(registrosBaixas, "status", "Sem status");
 
         Map<String, Object> kpis = new LinkedHashMap<>();
-        kpis.put("scoreMedio", fila.isEmpty() ? 100 : Math.round((double) somaScore / fila.size()));
+        kpis.put("scoreMedio", ((Map<?, ?>) pendencias.get("resumo")).get("scoreMedio"));
         kpis.put("pendenciasAbertas", pendenciasAbertas);
         kpis.put("casosCriticos", criticos.size());
         kpis.put("semBaixa", semBaixa.size());
         kpis.put("baixasHoje", baixasHoje.size());
-        kpis.put("tempoMedioAberto", fila.isEmpty() ? 0 : Math.round((double) somaIdade / fila.size()));
+        // Mediana: um unico BAM antigo puxava a media para varios dias.
+        Long idadeTipica = TemposPaService.resumir(idades).mediana();
+        kpis.put("tempoMedioAberto", idadeTipica == null ? 0 : idadeTipica);
         kpis.put("foraPrazo", foraPrazo);
 
         Map<String, Object> listas = new LinkedHashMap<>();
@@ -941,7 +956,8 @@ public class JornadaPaService implements Serializable {
         return "Operacional";
     }
 
-    private Map<String, Object> slaAtendimento(Map<String, Object> item, long idadeMinutos, String unidade) {
+    private Map<String, Object> slaAtendimento(Map<String, Object> item, long idadeMinutos, String unidade,
+            Map<String, Map<String, Object>> regrasSla) {
         List<?> pendencias = lista(item.get("resumoPendencias"));
         Map<String, Object> pior = null;
         long maiorAtraso = Long.MIN_VALUE;
@@ -951,7 +967,7 @@ public class JornadaPaService implements Serializable {
         }
 
         for (Object pendencia : pendencias) {
-            Map<String, Object> regra = regraSlaPendencia(String.valueOf(pendencia), unidade);
+            Map<String, Object> regra = regraSlaPendencia(String.valueOf(pendencia), unidade, regrasSla);
             long slaMinutos = numero(regra.get("slaMinutos"));
             long atraso = idadeMinutos - slaMinutos;
             if (pior == null || atraso > maiorAtraso) {
@@ -962,7 +978,7 @@ public class JornadaPaService implements Serializable {
         }
 
         if (pior == null) {
-            pior = regraSlaPendencia("Pendencia operacional", unidade);
+            pior = regraSlaPendencia("Pendencia operacional", unidade, regrasSla);
             pior.put("titulo", "Sem pendencia aberta");
         }
 
@@ -975,9 +991,10 @@ public class JornadaPaService implements Serializable {
         return pior;
     }
 
-    private Map<String, Object> regraSlaPendencia(String pendencia, String unidade) {
+    private Map<String, Object> regraSlaPendencia(String pendencia, String unidade, Map<String, Map<String, Object>> regrasSla) {
         String categoria = categoriaDaPendencia(pendencia);
-        Map<String, Object> regra = new LinkedHashMap<>(configuracaoConformidadeSlaService.regraPara(unidade, categoria));
+        Map<String, Object> regra = new LinkedHashMap<>(regrasSla.computeIfAbsent(categoria,
+                chave -> configuracaoConformidadeSlaService.regraPara(unidade, chave)));
         regra.put("categoria", categoria);
         return regra;
     }
@@ -1020,26 +1037,18 @@ public class JornadaPaService implements Serializable {
         return itens.stream().limit(Math.max(0, limite)).toList();
     }
 
-    private List<String> resumoPendenciasRapido(Bam bam, List<Map<String, Object>> eventos, long faturamentoReal) {
-        long pedidosPendentes = eventos.stream()
-                .filter(item -> "PEDIDO".equals(String.valueOf(item.get("tipo"))))
-                .filter(item -> {
-                    String status = String.valueOf(item.get("status")).toUpperCase();
-                    return !status.contains("FEITO") && !status.contains("COLETADO");
-                })
-                .count();
-        long prescricoesPendentes = eventos.stream()
-                .filter(item -> "PRESCRICAO".equals(String.valueOf(item.get("tipo"))))
-                .filter(item -> {
-                    String status = String.valueOf(item.get("status")).toUpperCase();
-                    return !status.contains("FEITO") && !status.contains("CANCEL");
-                })
-                .count();
+    // Mesmo criterio e mesmos textos do detalhe do BAM (montarResumoOperacional): a baixa e casada pelo titulo.
+    // prescricao.feito nao serve: nenhum fluxo grava a coluna, e toda prescricao virava pendencia para sempre.
+    private static final String SQL_PEDIDOS_PENDENTES = "SELECT bam, count(*) FROM pedidomedico2 WHERE bam IN (:bamIds) "
+            + "AND efetuado = false AND COALESCE(confirmado, false) = false GROUP BY bam";
+    private static final String SQL_DOSES_PENDENTES = "SELECT idbam, count(*) FROM prescricao_aprazamento_checagem "
+            + "WHERE idbam IN (:bamIds) AND checado = false GROUP BY idbam";
 
+    private List<String> resumoPendenciasRapido(Bam bam, long eventos, long pedidosPendentes, long dosesPendentes, long faturamentoReal) {
         List<String> pendencias = new ArrayList<>();
-        if (eventos.isEmpty()) pendencias.add("Atendimento sem eventos clinicos/operacionais localizados");
+        if (eventos == 0) pendencias.add("Atendimento sem eventos clinicos/operacionais localizados");
         if (pedidosPendentes > 0) pendencias.add(pedidosPendentes + " pedido(s) sem conclusao operacional");
-        if (prescricoesPendentes > 0) pendencias.add(prescricoesPendentes + " prescricao(oes) sem conclusao operacional");
+        if (dosesPendentes > 0) pendencias.add(dosesPendentes + " dose(s) de medicacao pendente(s) de checagem");
         if (bam.getTratamento() != null && faturamentoReal == 0) {
             pendencias.add("Atendimento sem procedimento real de faturamento localizado");
         }
@@ -1114,8 +1123,8 @@ public class JornadaPaService implements Serializable {
         // Todos os BAMs do periodo entram nos tempos medios; "limite" so corta a lista de
         // gargalos. Antes eram so os 50 BAMs mais recentes, e mudar a data nao mudava nada.
         List<Bam> bams = listarBamsBi(dataInicio, dataFim, unidade);
-        // Finalizacoes podem cair dias depois da entrada (observacao, BAM esquecido aberto).
-        MarcosLog marcosLog = carregarMarcosDoLog(dataInicio, dataFim.plusDays(3), unidade);
+        Map<Integer, TemposPaService.TempoPa> temposPorBam = temposPaService.carregar(
+                bams.stream().map(Bam::getIdbam).toList(), dataInicio, dataFim, unidade);
         Map<String, AcumuladorTempo> tempos = acumuladoresTempo();
         String filtroRisco = risco == null ? "" : risco.trim();
         boolean filtrarRisco = !filtroRisco.isBlank() && !"TODOS".equalsIgnoreCase(filtroRisco);
@@ -1125,12 +1134,7 @@ public class JornadaPaService implements Serializable {
         Map<String, Long> porUnidade = new LinkedHashMap<>();
         List<Map<String, Object>> gargalos = new ArrayList<>();
 
-        for (int lote = 0; lote < bams.size(); lote += LOTE_BI) {
-            List<Bam> bamsLote = bams.subList(lote, Math.min(bams.size(), lote + LOTE_BI));
-            List<Integer> idsLote = bamsLote.stream().map(Bam::getIdbam).toList();
-            Map<Integer, List<Map<String, Object>>> eventosPorBam = listarEventosEmLote(idsLote);
-            Map<Integer, Object[]> finalizacoes = listarMarcosMedicos(idsLote, marcosLog);
-          for (Bam bam : bamsLote) {
+        for (Bam bam : bams) {
             try {
                 String riscoBam = rotuloRisco(bam);
                 porRisco.merge(riscoBam, 1L, Long::sum);
@@ -1141,9 +1145,8 @@ public class JornadaPaService implements Serializable {
                 if (dataBam != null) porDia.merge(String.valueOf(dataBam), 1L, Long::sum);
                 porUnidade.merge(valorOuPadrao(bam.getUnidade(), "Sem unidade"), 1L, Long::sum);
 
-                List<Map<String, Object>> eventos = eventosPorBam.getOrDefault(bam.getIdbam(), List.of());
-                Object[] finalizacao = finalizacoes.get(bam.getIdbam());
-                List<Map<String, Object>> indicadores = montarIndicadoresTempo(bam, eventos, finalizacao);
+                TemposPaService.TempoPa tempo = temposPorBam.get(bam.getIdbam());
+                List<Map<String, Object>> indicadores = montarIndicadoresTempo(tempo);
                 for (Map<String, Object> indicador : indicadores) {
                     String key = String.valueOf(indicador.get("key"));
                     AcumuladorTempo acumulador = tempos.get(key);
@@ -1152,7 +1155,7 @@ public class JornadaPaService implements Serializable {
 
                 indicadores.stream()
                         .filter(item -> "warn".equals(String.valueOf(item.get("status"))))
-                        .forEach(item -> gargalos.add(gargalo(bam, item, finalizacao)));
+                        .forEach(item -> gargalos.add(gargalo(bam, item, tempo)));
             } catch (Exception e) {
                 Map<String, Object> item = new LinkedHashMap<>();
                 item.put("idbam", bam.getIdbam());
@@ -1165,10 +1168,14 @@ public class JornadaPaService implements Serializable {
                 item.put("tempo", "verificar registro");
                 gargalos.add(item);
             }
-          }
         }
 
         gargalos.sort(Comparator.comparingLong(item -> -numero(item.get("minutos"))));
+        // "limite" casos por indicador: com um corte geral, as etapas longas (finalizacao) ocupavam
+        // a lista inteira e os outros motivos sumiam ou apareciam com contagem menor que a real.
+        Map<String, Integer> listadosPorIndicador = new LinkedHashMap<>();
+        gargalos.removeIf(item -> listadosPorIndicador.merge(String.valueOf(item.get("indicador")), 1, Integer::sum)
+                > normalizarLimite(limite));
 
         Map<String, Object> filtros = new LinkedHashMap<>();
         filtros.put("inicio", dataInicio);
@@ -1177,16 +1184,17 @@ public class JornadaPaService implements Serializable {
         filtros.put("risco", risco == null || risco.isBlank() ? "TODOS" : risco);
         filtros.put("limite", normalizarLimite(limite));
 
+        long atendimentosNaBase = totalBamsFiltrados;
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("filtros", filtros);
         response.put("totalBams", bams.size());
         response.put("bamsTruncados", bams.size() >= MAX_BAMS_BI);
         response.put("totalBamsFiltrados", totalBamsFiltrados);
-        response.put("indicadoresTempo", tempos.values().stream().map(AcumuladorTempo::toMap).toList());
+        response.put("indicadoresTempo", tempos.values().stream().map(tempo -> tempo.toMap(atendimentosNaBase)).toList());
         response.put("porDia", mapaSerie(porDia, "data"));
         response.put("porRisco", mapaSerie(porRisco, "risco"));
         response.put("porUnidade", mapaSerie(porUnidade, "unidade"));
-        response.put("gargalos", gargalos.stream().limit(normalizarLimite(limite)).toList());
+        response.put("gargalos", gargalos);
         return response;
     }
     // Entidades completas, so os "limite" BAMs mais recentes (telas de conformidade).
@@ -1335,7 +1343,7 @@ public class JornadaPaService implements Serializable {
         return unidadeBam.isEmpty() || unidadeBam.equalsIgnoreCase(unidadeSessao);
     }
 
-    private static final int MAX_BAMS_EXECUTIVO = 2000;
+    private static final int MAX_BAMS_EXECUTIVO = 20000;
 
     // Como listarBamsBi, com o que a analise rapida precisa (tratamento e idpaciente).
     // Bam transitorio, nunca persistido.
@@ -1383,8 +1391,7 @@ public class JornadaPaService implements Serializable {
         return result;
     }
 
-    private static final int MAX_BAMS_BI = 5000;
-    private static final int LOTE_BI = 1000;
+    private static final int MAX_BAMS_BI = TemposPaService.MAX_BAMS;
 
     // Consulta nativa so com os campos do BI: carregar a entidade Bam (6 relacoes EAGER)
     // para milhares de BAMs dispararia centenas de selects. Os Bam montados aqui sao
@@ -1392,12 +1399,15 @@ public class JornadaPaService implements Serializable {
     private List<Bam> listarBamsBi(LocalDate inicio, LocalDate fim, String unidade) {
         boolean filtrarUnidade = unidade != null && !unidade.isBlank() && !"TODAS".equalsIgnoreCase(unidade);
         StringBuilder sql = new StringBuilder("""
-                SELECT b.idbam, b.data, b.hora, b.unidade, b.cor, b.internar, a.risco, p.nome
+                SELECT b.idbam, b.data, b.hora, b.unidade, b.cor, b.internar,
+                       CASE WHEN %s THEN a.risco ELSE '%s' END, p.nome
                 FROM bam b
+                LEFT JOIN registro r ON r.idregistro = b.registro_idregistro
                 LEFT JOIN avaliacao a ON a.idavaliacao = b.avaliacao_idavaliacao
                 LEFT JOIN pacientes p ON p.idpaciente = b.paciente_idpaciente
-                WHERE b.data BETWEEN :inicio AND :fim
-                """);
+                WHERE b.data BETWEEN :inicio AND :fim AND """.formatted(TemposPaService.SQL_TRIAGEM_FEITA, TemposPaService.SEM_TRIAGEM));
+        // Consulta marcada (ambulatorio) nao e pronto atendimento: distorcia volume e tempos do hospital.
+        sql.append(' ').append(TemposPaService.SQL_FORA_AMBULATORIO);
         if (filtrarUnidade) sql.append(" AND upper(b.unidade) = upper(:unidade)");
         sql.append(" ORDER BY b.data DESC, b.hora DESC, b.idbam DESC");
 
@@ -1462,104 +1472,14 @@ public class JornadaPaService implements Serializable {
         Map<String, AcumuladorTempo> result = new LinkedHashMap<>();
         result.put("porta-triagem", new AcumuladorTempo("porta-triagem", "Porta -> triagem"));
         result.put("triagem-medico", new AcumuladorTempo("triagem-medico", "Triagem -> medico"));
+        result.put("porta-medico", new AcumuladorTempo("porta-medico", "Entrada -> medico"));
         result.put("medico-pedido", new AcumuladorTempo("medico-pedido", "Medico -> pedido"));
         result.put("pedido-resultado", new AcumuladorTempo("pedido-resultado", "Pedido -> resultado"));
-        result.put("entrada-saida", new AcumuladorTempo("entrada-saida", "Entrada -> saida/NIR"));
         result.put("entrada-finalizacao", new AcumuladorTempo("entrada-finalizacao", "Entrada -> finalizacao medica"));
         return result;
     }
 
-    // Por BAM: { finalizacao medica, tipo_alta, abertura pelo medico }. As colunas V215/V216
-    // so existem para BAMs novos; para os antigos, os mesmos marcos saem do log de auditoria
-    // (PATCH /bam/{id}/em-atendimento/true e POST /tratamento/{id}/alta/...), que tem hora.
-    private Map<Integer, Object[]> listarMarcosMedicos(List<Integer> bamIds, MarcosLog marcosLog) {
-        Map<Integer, Object[]> result = new LinkedHashMap<>();
-        if (bamIds == null || bamIds.isEmpty()) return result;
-        try {
-            List<?> rows = entityManager.createNativeQuery("""
-                    SELECT b.idbam, t.finalizado_em, t.tipo_alta, b.atendimento_medico_em, b.tratamento_idtratamento
-                    FROM bam b
-                    LEFT JOIN tratamento t ON t.idtratamento = b.tratamento_idtratamento
-                    WHERE b.idbam IN (:bamIds)
-                    """)
-                    .setParameter("bamIds", bamIds)
-                    .getResultList();
-            for (Object row : rows) {
-                Object[] cols = (Object[]) row;
-                int idbam = (int) numero(cols[0]);
-                int idtratamento = (int) numero(cols[4]);
-                Object finalizado = cols[1];
-                Object tipo = cols[2];
-                Object aberto = cols[3];
-                if (finalizado == null && marcosLog.finalizacaoPorTratamento().containsKey(idtratamento)) {
-                    Object[] doLog = marcosLog.finalizacaoPorTratamento().get(idtratamento);
-                    finalizado = doLog[0];
-                    if (tipo == null || String.valueOf(tipo).isBlank()) tipo = doLog[1];
-                }
-                if (aberto == null) aberto = marcosLog.aberturaPorBam().get(idbam);
-                result.put(idbam, new Object[] { finalizado, tipo, aberto });
-            }
-        } catch (Exception e) {
-            LOG.warnf(e, "Falha ao carregar finalizacao medica dos BAMs no BI da PA");
-        }
-        return result;
-    }
-
-    private record MarcosLog(Map<Integer, LocalDateTime> aberturaPorBam, Map<Integer, Object[]> finalizacaoPorTratamento) {
-        static final MarcosLog VAZIO = new MarcosLog(Map.of(), Map.of());
-    }
-
-    private static final java.util.regex.Pattern LOG_ABERTURA = java.util.regex.Pattern.compile("PATCH /bam/(\\d+)/em-atendimento/true");
-    private static final java.util.regex.Pattern LOG_FINALIZACAO = java.util.regex.Pattern.compile("POST /tratamento/(\\d+)/alta/([a-z]+)");
-
-    // Primeira abertura por BAM e primeira finalizacao por tratamento no periodo. "nirfinalizou"
-    // fica de fora: e o NIR fechando (e o id da URL e o BAM, nao o tratamento).
-    private MarcosLog carregarMarcosDoLog(LocalDate inicio, LocalDate fim, String unidade) {
-        boolean filtrarUnidade = unidade != null && !unidade.isBlank() && !"TODAS".equalsIgnoreCase(unidade);
-        try {
-            Query query = entityManager.createNativeQuery("SELECT evento, data, hora FROM logs WHERE data BETWEEN :inicio AND :fim"
-                    + (filtrarUnidade ? " AND upper(unidade) = upper(:unidade)" : "")
-                    + " AND (evento LIKE '%/em-atendimento/true%' OR evento LIKE '%POST /tratamento/%/alta/%')")
-                    .setParameter("inicio", java.sql.Date.valueOf(inicio))
-                    .setParameter("fim", java.sql.Date.valueOf(fim));
-            if (filtrarUnidade) query.setParameter("unidade", unidade);
-
-            Map<Integer, LocalDateTime> abertura = new java.util.HashMap<>();
-            Map<Integer, Object[]> finalizacao = new java.util.HashMap<>();
-            for (Object row : query.getResultList()) {
-                Object[] cols = (Object[]) row;
-                String evento = cols[0] == null ? "" : String.valueOf(cols[0]);
-                LocalDateTime quando = dataHora(cols[1], cols[2]);
-                if (quando == null) continue;
-                java.util.regex.Matcher m = LOG_ABERTURA.matcher(evento);
-                if (m.find()) {
-                    abertura.merge(Integer.parseInt(m.group(1)), quando, (a, b) -> a.isBefore(b) ? a : b);
-                    continue;
-                }
-                m = LOG_FINALIZACAO.matcher(evento);
-                if (m.find() && !"nirfinalizou".equals(m.group(2))) {
-                    Object[] novo = new Object[] { quando, m.group(2) };
-                    finalizacao.merge(Integer.parseInt(m.group(1)), novo,
-                            (a, b) -> ((LocalDateTime) a[0]).isBefore((LocalDateTime) b[0]) ? a : b);
-                }
-            }
-            return new MarcosLog(abertura, finalizacao);
-        } catch (Exception e) {
-            LOG.warnf(e, "Falha ao ler marcos medicos do log no BI da PA");
-            return MarcosLog.VAZIO;
-        }
-    }
-
-    private LocalDateTime toLocalDateTime(Object value) {
-        if (value == null) return null;
-        if (value instanceof LocalDateTime localDateTime) return localDateTime;
-        if (value instanceof java.sql.Timestamp timestamp) return timestamp.toLocalDateTime();
-        if (value instanceof java.time.OffsetDateTime offset) return offset.toLocalDateTime();
-        if (value instanceof java.time.Instant instant) return LocalDateTime.ofInstant(instant, ZoneId.systemDefault());
-        return dataHora(String.valueOf(value), null);
-    }
-
-    private Map<String, Object> gargalo(Bam bam, Map<String, Object> indicador, Object[] finalizacao) {
+    private Map<String, Object> gargalo(Bam bam, Map<String, Object> indicador, TemposPaService.TempoPa tempo) {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("idbam", bam.getIdbam());
         item.put("paciente", bam.getPaciente() == null ? "" : bam.getPaciente().getNome());
@@ -1570,12 +1490,12 @@ public class JornadaPaService implements Serializable {
         item.put("indicador", indicador.get("label"));
         item.put("minutos", indicador.get("minutos"));
         item.put("tempo", indicador.get("value"));
-        LocalDateTime finalizadoEm = finalizacao == null ? null : toLocalDateTime(finalizacao[0]);
-        Long permanencia = minutosEntre(dataHora(bam.getData(), bam.getHora()), finalizadoEm);
+        Long permanencia = tempo == null ? null : tempo.entradaFinalizacao();
+        LocalDateTime finalizadoEm = permanencia == null ? null : tempo.finalizado();
         item.put("permanenciaMinutos", permanencia);
         item.put("permanencia", formatarDuracao(permanencia));
         item.put("finalizadoEm", finalizadoEm == null ? null : String.valueOf(finalizadoEm));
-        item.put("destino", finalizacao == null || finalizacao[1] == null ? "" : String.valueOf(finalizacao[1]));
+        item.put("destino", tempo == null || tempo.destino() == null ? "" : tempo.destino());
         return item;
     }
 
@@ -1612,8 +1532,7 @@ public class JornadaPaService implements Serializable {
     private static class AcumuladorTempo {
         private final String key;
         private final String label;
-        private long totalMinutos;
-        private long amostras;
+        private final List<Long> minutos = new ArrayList<>();
         private long ok;
         private long atencao;
         private long critico;
@@ -1625,9 +1544,7 @@ public class JornadaPaService implements Serializable {
 
         private void adicionar(Object minutosValue, Object statusValue) {
             if (!(minutosValue instanceof Number number)) return;
-            long minutos = number.longValue();
-            totalMinutos += minutos;
-            amostras++;
+            minutos.add(number.longValue());
 
             String status = String.valueOf(statusValue);
             if ("ok".equals(status)) ok++;
@@ -1635,187 +1552,72 @@ public class JornadaPaService implements Serializable {
             else atencao++;
         }
 
-        private Map<String, Object> toMap() {
-            long media = amostras == 0 ? 0 : Math.round((double) totalMinutos / amostras);
+        private Map<String, Object> toMap(long atendimentos) {
+            TemposPaService.Resumo resumo = TemposPaService.resumir(minutos);
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("key", key);
             item.put("label", label);
-            item.put("mediaMinutos", amostras == 0 ? null : media);
-            item.put("media", amostras == 0 ? "-" : formatarDuracaoStatic(media));
-            item.put("amostras", amostras);
+            item.put("mediana", formatarDuracao(resumo.mediana()));
+            item.put("medianaMinutos", resumo.mediana());
+            item.put("p90", formatarDuracao(resumo.p90()));
+            item.put("p90Minutos", resumo.p90());
+            item.put("mediaMinutos", resumo.media());
+            item.put("media", formatarDuracao(resumo.media()));
+            item.put("amostras", resumo.amostras());
             item.put("ok", ok);
             item.put("atencao", atencao);
             item.put("critico", critico);
-            item.put("status", critico > 0 ? "warn" : atencao > 0 ? "neutral" : amostras > 0 ? "ok" : "neutral");
+            // Cor pelo tempo tipico: antes, um unico caso critico em mil pintava o card de vermelho.
+            boolean pequena = TemposPaService.amostraPequena(resumo.amostras(), atendimentos);
+            item.put("amostraPequena", pequena);
+            item.put("status", pequena ? "neutral" : statusTempo(key, resumo.mediana()));
             return item;
         }
-
-        private static String formatarDuracaoStatic(long minutos) {
-            if (minutos < 60) return minutos + " min";
-            long horas = minutos / 60;
-            long resto = minutos % 60;
-            return resto > 0 ? horas + "h " + resto + "min" : horas + "h";
-        }
     }
 
-    private List<Map<String, Object>> montarIndicadoresTempo(Bam bam, List<Map<String, Object>> eventos, Object[] marcos) {
-        LocalDateTime entrada = dataHora(bam.getData(), bam.getHora());
-        List<Map<String, Object>> ordenados = eventos.stream()
-                .sorted(Comparator.comparing(this::dataHoraEvento, Comparator.nullsLast(Comparator.naturalOrder())))
-                .toList();
+    /** Limites em minutos: ate o primeiro = dentro da meta; acima do segundo = critico. */
+    private static final Map<String, long[]> LIMITES_TEMPO = Map.of(
+            "porta-triagem", new long[] { 10, 30 },
+            "triagem-medico", new long[] { 30, 90 },
+            "porta-medico", new long[] { 30, 60 },
+            "medico-pedido", new long[] { 20, 60 },
+            "pedido-resultado", new long[] { 60, 180 },
+            "entrada-finalizacao", new long[] { 240, 720 });
 
-        // Marcos escolhidos pelo TIPO do evento, nunca por texto livre: o relato da
-        // enfermagem com "medicacao" ou o rotulo "Pedido:" do detalhe faziam qualquer
-        // evento virar "medico"/"pedido". Eventos sem hora (caem em 00:00) tambem nao
-        // servem para medir minutos entre etapas.
-        Map<String, Object> triagem = primeiroEvento(ordenados, item -> tipoEvento(item, "TRIAGEM"));
-        LocalDateTime inicioMedico = dataHoraEvento(triagem) != null ? dataHoraEvento(triagem) : entrada;
-        // A recepcao cria um registro em "atendimento" vazio (sem relato/medico) no
-        // momento da entrada; so conta como medico quando o medico preencheu algo.
-        Map<String, Object> consulta = primeiroEventoApos(ordenados, inicioMedico, item -> tipoEvento(item, "EVOLUCAO_MEDICA")
-                || (tipoEvento(item, "ATENDIMENTO") && atendimentoPreenchido(item)));
-        Map<String, Object> pedido = primeiroEventoApos(ordenados, inicioMedico, item -> tipoEvento(item, "PEDIDO", "PRESCRICAO"));
-        // A hora em que o medico abriu o paciente (V216) e o marco preferido. Para BAMs
-        // anteriores a ela, sem registro proprio da consulta, o primeiro pedido/prescricao
-        // e o primeiro ato medico com hora — serve para triagem->medico, nao para medico->pedido.
-        LocalDateTime finalizadoEm = marcos == null ? null : toLocalDateTime(marcos[0]);
-        LocalDateTime abertoPeloMedico = marcos == null || marcos.length < 3 ? null : toLocalDateTime(marcos[2]);
-        if (abertoPeloMedico != null && inicioMedico != null && abertoPeloMedico.isBefore(inicioMedico)) abertoPeloMedico = null;
-        LocalDateTime fimTriagemMedico = abertoPeloMedico != null ? abertoPeloMedico
-                : dataHoraEvento(consulta != null ? consulta : pedido);
-        LocalDateTime inicioPedido = abertoPeloMedico != null ? abertoPeloMedico : dataHoraEvento(consulta);
-        Map<String, Object> pedidoAposConsulta = inicioPedido == null ? null
-                : primeiroEventoApos(ordenados, inicioPedido, item -> tipoEvento(item, "PEDIDO", "PRESCRICAO"));
-        Map<String, Object> resultado = primeiroEventoApos(ordenados, dataHoraEvento(pedido), item -> tipoEvento(item, "RESULTADO_LAB"));
-        // NIR/internacao/resumo de alta nao tem hora (so data); com hora, valem. Sem eles, a
-        // saida do fluxo da PA e a finalizacao do medico (alta, internacao ou observacao).
-        Map<String, Object> saidaEvento = primeiroEventoApos(ordenados, entrada, item -> tipoEvento(item, "NIR", "INTERNACAO", "RESUMO_ALTA"));
-        LocalDateTime saida = saidaEvento != null ? dataHoraEvento(saidaEvento) : finalizadoEm;
+    private static String statusTempo(String key, Long minutos) {
+        long[] limites = LIMITES_TEMPO.get(key);
+        if (minutos == null || limites == null) return "neutral";
+        return minutos <= limites[0] ? "ok" : minutos <= limites[1] ? "neutral" : "warn";
+    }
 
+    private List<Map<String, Object>> montarIndicadoresTempo(TemposPaService.TempoPa tempo) {
+        if (tempo == null) return List.of();
         return List.of(
-                indicadorTempo("porta-triagem", "Porta -> triagem", entrada, dataHoraEvento(triagem), "Entrada ate classificacao", 10, 30),
-                indicadorTempo("triagem-medico", "Triagem -> medico", inicioMedico, fimTriagemMedico, "Classificacao ate atendimento", 30, 90),
-                indicadorTempo("medico-pedido", "Medico -> pedido", inicioPedido, dataHoraEvento(pedidoAposConsulta), "Atendimento ate solicitacao", 20, 60),
-                indicadorTempo("pedido-resultado", "Pedido -> resultado", dataHoraEvento(pedido), dataHoraEvento(resultado), "Solicitacao ate resultado", 60, 180),
-                indicadorTempo("entrada-saida", "Entrada -> saida/NIR", entrada, saida, "Permanencia ate destino", 240, 720),
-                indicadorTempo("entrada-finalizacao", "Entrada -> finalizacao medica", entrada, finalizadoEm, "Permanencia ate o medico finalizar o BAM", 240, 720));
+                indicadorTempo("porta-triagem", "Porta -> triagem", tempo.portaTriagem(), "Entrada ate classificacao"),
+                indicadorTempo("triagem-medico", "Triagem -> medico", tempo.triagemMedico(), "Classificacao ate o primeiro ato medico"),
+                indicadorTempo("porta-medico", "Entrada -> medico", tempo.portaMedico(), "Entrada ate o primeiro ato medico"),
+                indicadorTempo("medico-pedido", "Medico -> pedido", tempo.medicoPedido(), "Atendimento ate solicitacao"),
+                indicadorTempo("pedido-resultado", "Pedido -> resultado", tempo.pedidoResultado(), "Laboratorio: solicitacao ate resultado"),
+                indicadorTempo("entrada-finalizacao", "Entrada -> finalizacao medica", tempo.entradaFinalizacao(), "Permanencia ate o medico finalizar o BAM"));
     }
 
-    private Map<String, Object> indicadorTempo(String key, String label, LocalDateTime inicio, LocalDateTime fim, String meta, long limiteBom, long limiteAtencao) {
-        Long minutos = minutosEntre(inicio, fim);
-        String status = minutos == null ? "neutral" : minutos <= limiteBom ? "ok" : minutos <= limiteAtencao ? "neutral" : "warn";
-
+    private Map<String, Object> indicadorTempo(String key, String label, Long minutos, String meta) {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("key", key);
         item.put("label", label);
         item.put("value", formatarDuracao(minutos));
         item.put("minutos", minutos);
         item.put("meta", minutos == null ? "Aguardando dado" : meta);
-        item.put("status", status);
+        item.put("status", statusTempo(key, minutos));
         return item;
     }
 
-    private Long minutosEntre(LocalDateTime inicio, LocalDateTime fim) {
-        if (inicio == null || fim == null || fim.isBefore(inicio)) return null;
-        return Duration.between(inicio, fim).toMinutes();
-    }
-
-    private String formatarDuracao(Long minutos) {
+    private static String formatarDuracao(Long minutos) {
         if (minutos == null) return "-";
         if (minutos < 60) return minutos + " min";
         long horas = minutos / 60;
         long resto = minutos % 60;
         return resto > 0 ? horas + "h " + resto + "min" : horas + "h";
-    }
-
-    private Map<String, Object> primeiroEvento(List<Map<String, Object>> eventos, java.util.function.Predicate<Map<String, Object>> predicate) {
-        return eventos.stream()
-                .filter(item -> dataHoraEvento(item) != null)
-                .filter(predicate)
-                .findFirst()
-                .orElse(null);
-    }
-
-    private Map<String, Object> primeiroEventoApos(List<Map<String, Object>> eventos, LocalDateTime inicio,
-                                                   java.util.function.Predicate<Map<String, Object>> predicate) {
-        if (inicio == null) return null;
-        return eventos.stream()
-                .filter(this::temHora)
-                .filter(item -> !dataHoraEvento(item).isBefore(inicio))
-                .filter(predicate)
-                .findFirst()
-                .orElse(null);
-    }
-
-    private boolean tipoEvento(Map<String, Object> item, String... tipos) {
-        String tipo = String.valueOf(item.get("tipo"));
-        for (String t : tipos) {
-            if (t.equals(tipo)) return true;
-        }
-        return false;
-    }
-
-    private boolean temHora(Map<String, Object> item) {
-        Object hora = item.get("hora");
-        String texto = hora == null ? "" : String.valueOf(hora).trim();
-        return dataHoraEvento(item) != null && !texto.isEmpty() && !"null".equalsIgnoreCase(texto);
-    }
-
-    private boolean atendimentoPreenchido(Map<String, Object> item) {
-        Object profissional = item.get("profissional");
-        boolean temMedico = profissional != null && !String.valueOf(profissional).isBlank();
-        Object detalhe = item.get("detalhe");
-        return temMedico || (detalhe != null && !String.valueOf(detalhe).isBlank());
-    }
-
-    private LocalDateTime dataHoraEvento(Map<String, Object> item) {
-        if (item == null) return null;
-        return dataHora(item.get("data"), item.get("hora"));
-    }
-
-    private LocalDateTime dataHora(Object data, Object hora) {
-        if (data == null || String.valueOf(data).isBlank()) return null;
-        String dataTexto = String.valueOf(data).trim();
-        String horaTexto = hora == null ? "" : String.valueOf(hora).trim();
-
-        try {
-            if (dataTexto.contains("T")) return LocalDateTime.parse(dataTexto.substring(0, Math.min(19, dataTexto.length())));
-            LocalDate localDate = parseData(dataTexto);
-            if (localDate == null) return null;
-            LocalTime localTime = parseHora(horaTexto);
-            return LocalDateTime.of(localDate, localTime);
-        } catch (RuntimeException e) {
-            return null;
-        }
-    }
-
-    private LocalDate parseData(String data) {
-        String valor = data.length() > 10 ? data.substring(0, 10) : data;
-        for (DateTimeFormatter formatter : List.of(
-                DateTimeFormatter.ISO_LOCAL_DATE,
-                DateTimeFormatter.ofPattern("yyyy/MM/dd"),
-                DateTimeFormatter.ofPattern("dd/MM/yyyy"),
-                DateTimeFormatter.ofPattern("dd-MM-yyyy"))) {
-            try {
-                return LocalDate.parse(valor, formatter);
-            } catch (DateTimeParseException ignored) {
-                // Tenta o proximo formato.
-            }
-        }
-        return null;
-    }
-
-    private LocalTime parseHora(String hora) {
-        if (hora == null || hora.isBlank() || "null".equalsIgnoreCase(hora)) return LocalTime.MIDNIGHT;
-        String valor = hora.length() >= 8 ? hora.substring(0, 8) : hora;
-        for (DateTimeFormatter formatter : List.of(DateTimeFormatter.ISO_LOCAL_TIME, DateTimeFormatter.ofPattern("H:mm"), DateTimeFormatter.ofPattern("H:mm:ss"))) {
-            try {
-                return LocalTime.parse(valor, formatter);
-            } catch (DateTimeParseException ignored) {
-                // Tenta o proximo formato.
-            }
-        }
-        return LocalTime.MIDNIGHT;
     }
 
     private Map<String, Object> montarResumoOperacional(
@@ -2362,52 +2164,7 @@ public class JornadaPaService implements Serializable {
         }
     }
 
-    private Map<Integer, List<Map<String, Object>>> listarEventosEmLote(List<Integer> bamIds) {
-        if (bamIds == null || bamIds.isEmpty()) return Map.of();
-        Map<Integer, List<Map<String, Object>>> agrupado = new LinkedHashMap<>();
-        for (int id : bamIds) agrupado.put(id, new ArrayList<>());
-
-        agrupar("SELECT a.idavaliacao, a.data, a.hora, NULL AS profissional, a.unidade AS local, a.risco, a.niveldor, a.glasgow, b.idbam AS bam "
-                        + "FROM bam b JOIN avaliacao a ON a.idavaliacao = b.avaliacao_idavaliacao WHERE b.idbam IN (:bamIds)",
-                bamIds, agrupado, "TRIAGEM", "Classificacao de risco",
-                "idavaliacao", "data", "hora", "profissional", "local", "risco", "niveldor", "glasgow");
-        agrupar("SELECT idatendimento, data, hora, nomedomedico, NULL AS local, relato, receita, bam FROM atendimento WHERE bam IN (:bamIds) ORDER BY data DESC, hora DESC",
-                bamIds, agrupado, "ATENDIMENTO", "Atendimento medico",
-                "idatendimento", "data", "hora", "nomedomedico", "local", "relato", "receita");
-        agrupar("SELECT idprescricao, data, hora, medicoq, localsolicitante, prescricao, medicacao, feito, inativo, bam FROM prescricao WHERE bam IN (:bamIds) ORDER BY data DESC, hora DESC",
-                bamIds, agrupado, "PRESCRICAO", "Prescricao/medicamentos",
-                "idprescricao", "data", "hora", "medicoq", "localsolicitante", "prescricao", "medicacao", "feito", "inativo");
-        agrupar("SELECT idpedidomedico, dt, hr, medico, local, pedido, obs, crm AS crm_solicitante, obs2 AS resposta_execucao, executado_por, to_char(executado_em, 'DD/MM/YYYY HH24:MI') AS executado_em, liberouexame, efetuado, coletar, confirmado, internado, emergencia, liberoucoleta, bam FROM pedidomedico2 WHERE bam IN (:bamIds) ORDER BY dt DESC, hr DESC",
-                bamIds, agrupado, "PEDIDO", "Pedido de exame/medicacao",
-                "idpedidomedico", "dt", "hr", "medico", "local", "pedido", "obs", "crm_solicitante", "resposta_execucao", "executado_por", "executado_em", "liberouexame", "efetuado", "coletar", "confirmado", "internado", "emergencia", "liberoucoleta");
-        agrupar("SELECT idpedidoresultado, dt, hr, medico, local, descricao, grupopedidos, arquivo, bam FROM pedidoresultadolaboratorio WHERE bam IN (:bamIds) ORDER BY dt DESC, hr DESC",
-                bamIds, agrupado, "RESULTADO_LAB", "Resultado de laboratorio",
-                "idpedidoresultado", "dt", "hr", "medico", "local", "descricao", "grupopedidos", "arquivo");
-        agrupar("SELECT idevolucao, data, horaev, medico, local, relato, pedido, pedidodomed, inativo, nbam AS bam FROM evolucaopaciente WHERE nbam IN (:bamIds) ORDER BY data DESC, horaev DESC",
-                bamIds, agrupado, "EVOLUCAO_MEDICA", "Evolucao medica",
-                "idevolucao", "data", "horaev", "medico", "local", "relato", "pedido", "pedidodomed", "inativo");
-        agrupar("SELECT idevolucao, data, hora, enfermeiro, local, relato, pedido, pedidodomed, nbam AS bam FROM evolucaopacienteenf WHERE nbam IN (:bamIds) ORDER BY data DESC, hora DESC",
-                bamIds, agrupado, "EVOLUCAO_ENF", "Evolucao de enfermagem",
-                "idevolucao", "data", "hora", "enfermeiro", "local", "relato", "pedido", "pedidodomed");
-        agrupar("SELECT idanamneseinternacao, data, NULL AS hora, medico, NULL AS local, frente, verso, crm, nbam AS bam FROM anamneseinternacao WHERE nbam IN (:bamIds) ORDER BY idanamneseinternacao DESC",
-                bamIds, agrupado, "ANAMNESE_INTERNACAO", "Anamnese de internacao",
-                "idanamneseinternacao", "data", "hora", "medico", "local", "frente", "verso", "crm");
-        List<String> bamIdsStr = bamIds.stream().map(String::valueOf).toList();
-        agrupar("SELECT idninternado, datainternacao, NULL AS hora, medicoqueinternou, local, obs, cid, datasaida, motivodaalta, medicodeualta, bam FROM internacao WHERE bam IN (:bamIds) ORDER BY datainternacao DESC",
-                bamIdsStr, agrupado, "INTERNACAO", "Internacao",
-                "idninternado", "datainternacao", "hora", "medicoqueinternou", "local", "obs", "cid", "datasaida", "motivodaalta", "medicodeualta");
-        agrupar("SELECT n.idninternado, n.diainternacao, NULL AS hora, n.quemalocou, COALESCE(s.setor, n.tipo) AS local, n.diagnostico, n.leitoocupado, n.alta, n.motivosaida, n.pendencia, n.nbam AS bam FROM novointernado n LEFT JOIN setorcenso s ON s.idsetorcenso = n.setor_idsetorcenso WHERE n.nbam IN (:bamIds) ORDER BY n.diainternacao DESC",
-                bamIds, agrupado, "NIR", "NIR/leito",
-                "idninternado", "diainternacao", "hora", "quemalocou", "local", "diagnostico", "leitoocupado", "alta", "motivosaida", "pendencia");
-        agrupar("SELECT idresumoalta, dataalta, horaobito, nome, NULL AS local, relato, diagfinal, cid2, bam FROM resumodealta WHERE bam IN (:bamIds) ORDER BY idresumoalta DESC",
-                bamIdsStr, agrupado, "RESUMO_ALTA", "Resumo de alta",
-                "idresumoalta", "dataalta", "horaobito", "nome", "local", "relato", "diagfinal", "cid2");
-
-        agrupado.values().forEach(lista -> lista.sort(Comparator.comparing(this::chaveOrdenacao).reversed()));
-        return agrupado;
-    }
-
-    // Mesmas fontes de listarEventosEmLote, sem trazer conteudo clinico nem arquivos:
+    // Mesmas fontes de listarEventos, sem trazer conteudo clinico nem arquivos:
     // a fila de pendencias so precisa saber quantos eventos o BAM tem.
     private Map<Integer, Long> contarEventosEmLote(List<Integer> bamIds) {
         if (bamIds == null || bamIds.isEmpty()) return Map.of();
@@ -2437,38 +2194,6 @@ public class JornadaPaService implements Serializable {
             }
         } catch (Exception e) {
             LOG.warnf(e, "Falha ao contar eventos na fila de pendencias da PA: %s", sql);
-        }
-    }
-
-    @SuppressWarnings("unchecked")
-    private void agrupar(String sql, Object bamIdsParam, Map<Integer, List<Map<String, Object>>> destino,
-                         String tipo, String titulo, String... fields) {
-        try {
-            Query query = entityManager.createNativeQuery(sql).setParameter("bamIds", bamIdsParam);
-            List<Object[]> records = query.getResultList();
-            for (Object[] values : records) {
-                int bamId = (int) numero(values[values.length - 1]);
-                Map<String, Object> row = new LinkedHashMap<>();
-                for (int i = 0; i < fields.length; i++) {
-                    row.put(fields[i], i < values.length - 1 ? normalizarValor(values[i]) : null);
-                }
-                Map<String, Object> event = new LinkedHashMap<>();
-                event.put("tipo", tipo);
-                event.put("titulo", titulo);
-                event.put("id", row.get(fields[0]));
-                event.put("bam", bamId);
-                event.put("data", row.get(fields.length > 1 ? fields[1] : fields[0]));
-                event.put("hora", row.get(fields.length > 2 ? fields[2] : fields[0]));
-                event.put("profissional", row.get(fields.length > 3 ? fields[3] : fields[0]));
-                event.put("local", fields.length > 4 ? row.get(fields[4]) : null);
-                event.put("detalhe", montarDetalhe(row, fields, 5));
-                event.put("conteudo", montarConteudo(row, fields, 5));
-                event.put("status", statusOperacional(tipo, row));
-                destino.get(bamId).add(event);
-            }
-        } catch (Exception e) {
-            // Nao interrompe a timeline, mas registra para nao virar "sem dados" silencioso.
-            LOG.warnf(e, "Falha ao carregar eventos do tipo %s na jornada da PA", tipo);
         }
     }
 
@@ -2582,11 +2307,16 @@ public class JornadaPaService implements Serializable {
         return builder.length() == 0 ? "<p>Sem detalhe registrado.</p>" : builder.toString();
     }
 
+    // As colunas de texto vem '' (nao null) quando ninguem preencheu.
+    private static boolean preenchido(Object value) {
+        return value != null && !String.valueOf(value).isBlank();
+    }
+
     private String statusOperacional(String tipo, Map<String, Object> row) {
         if (ativo(row.get("inativo"))) return "Cancelado";
-        if ("RESULTADO_LAB".equals(tipo) || row.get("arquivo") != null) return "Feito";
+        if ("RESULTADO_LAB".equals(tipo) || preenchido(row.get("arquivo"))) return "Feito";
         if (ativo(row.get("efetuado")) || ativo(row.get("feito")) || ativo(row.get("alta"))) return "Feito";
-        if (ativo(row.get("confirmado")) || row.get("liberoucoleta") != null) return "Coletado";
+        if (ativo(row.get("confirmado")) || preenchido(row.get("liberoucoleta"))) return "Coletado";
         if (ativo(row.get("coletar"))) return "Aguardando coleta";
         if (List.of("TRIAGEM", "ATENDIMENTO", "EVOLUCAO_MEDICA", "EVOLUCAO_ENF", "ANAMNESE_INTERNACAO", "INTERNACAO", "NIR", "RESUMO_ALTA").contains(tipo)) {
             return "Feito";

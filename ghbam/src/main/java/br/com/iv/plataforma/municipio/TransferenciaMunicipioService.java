@@ -332,7 +332,9 @@ public class TransferenciaMunicipioService {
         executar(origem, "UPDATE tratamento SET tratado = 1, tipo_alta = 'transferencia', obs_saida = ?, medicoecrm = ?, "
                 + "finalizado_em = COALESCE(finalizado_em, ?) WHERE idtratamento = ?",
                 TransferenciaMunicipioRules.limitar(resumo, 650),
-                TransferenciaMunicipioRules.limitar(nomeMedico + " " + texto(medico.crm()), 100), agora,
+                TransferenciaMunicipioRules.limitar(nomeMedico + " " + texto(medico.crm()), 100),
+                // Coluna em UTC, como o Hibernate grava nas outras altas; aqui e JDBC puro, sem conversao.
+                agora.atZone(java.time.ZoneId.systemDefault()).withZoneSameInstant(java.time.ZoneOffset.UTC).toLocalDateTime(),
                 bam.get("tratamento_idtratamento"));
         // transferido fica como estava: a marca verdadeira faria a recepcao DAQUI reaproveitar o BAM encerrado.
         executar(origem, "UPDATE bam SET ematendimento = false, comentariotranferencia = ? WHERE idbam = ?",

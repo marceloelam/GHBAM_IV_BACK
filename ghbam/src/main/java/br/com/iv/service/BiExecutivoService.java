@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.HashSet;
+import java.util.function.Function;
 
 import br.com.iv.dto.BiExecutivoDto;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -18,34 +19,41 @@ import br.com.iv.repository.ConfiguracaoUnidadeRepository;
 
 @ApplicationScoped
 public class BiExecutivoService {
-	// Uma linha por BAM: entrada e inicio do atendimento medico. O inicio e a primeira abertura pelo
-	// medico (bam.atendimento_medico_em, V216); sem ela, a reserva e o log de auditoria, igual ao BI da PA.
-	// A tabela atendimento nao serve: a recepcao cria a linha vazia na entrada do paciente.
-	// BAM sem inicio registrado, ou com inicio antes da entrada, fica fora.
-	static final String CTE_PORTA_MEDICO = "WITH entradas AS ("
-			+ "SELECT idbam, atendimento_medico_em, CAST(data AS DATE) + CAST(hora AS TIME) AS entrada FROM bam "
-			+ "WHERE unidade = :unidade AND CAST(data AS DATE) BETWEEN :inicio AND :fim "
-			+ "AND hora ~ '^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)*$'), "
-			+ "aberturas_log AS ("
-			+ "SELECT CAST(substring(evento FROM 'PATCH /bam/(\\d+)/em-atendimento/true') AS INTEGER) AS idbam, "
-			+ "MIN(CAST(data AS DATE) + CAST(TRIM(CAST(hora AS TEXT)) AS TIME)) AS quando FROM logs "
-			+ "WHERE unidade = :unidade AND data BETWEEN :inicio AND CAST(:fim AS DATE) + 1 "
-			+ "AND evento LIKE '%PATCH /bam/%/em-atendimento/true%' "
-			+ "AND TRIM(CAST(hora AS TEXT)) ~ '^([01]\\d|2[0-3]|\\d):[0-5]\\d(:[0-5]\\d)*$' GROUP BY 1), "
-			+ "porta_medico AS ("
-			+ "SELECT e.idbam, e.entrada, COALESCE(e.atendimento_medico_em, l.quando) AS medico "
-			+ "FROM entradas e LEFT JOIN aberturas_log l ON l.idbam = e.idbam "
-			+ "WHERE COALESCE(e.atendimento_medico_em, l.quando) >= e.entrada) ";
+	/** Leito em uso no calculo: cadastrado, nao excluido e livre para uso; bloqueado so conta se houver paciente nele. */
+	private static final String LEITO_OPERACIONAL = "COALESCE(l.excluido, false) = false AND (l.disponivel = true OR EXISTS "
+			+ "(SELECT 1 FROM novointernado o WHERE o.local_idsetorlocalcenso = l.idsetorlocalcenso AND o.alta = false))";
 
-	// Pacientes distintos com mais de um BAM no periodo / pacientes distintos atendidos.
-	static final String SQL_TAXA_RETORNO = "SELECT CASE WHEN COUNT(*) = 0 THEN 0 "
-			+ "ELSE ROUND(COUNT(*) FILTER (WHERE passagens > 1) * 100.0 / COUNT(*), 2) END "
-			+ "FROM (SELECT paciente_idpaciente, COUNT(*) AS passagens FROM bam "
-			+ "WHERE unidade = :unidade AND CAST(data AS DATE) BETWEEN :inicio AND :fim "
-			+ "AND paciente_idpaciente IS NOT NULL GROUP BY paciente_idpaciente) pacientes_periodo";
+	/** Saida de paciente de verdade: '-' e movimentacao desfeita e LEITO BLOQUEADO nao e paciente. */
+	private static final String SAIDA_VALIDA = "COALESCE(TRIM(n.motivosaida), '') NOT IN ('-', 'LEITO BLOQUEADO')";
+
+	/** Internacao em aberto tambem fica com motivo '-': o filtro de saida so vale para a encerrada. */
+	private static final String ADMISSAO_VALIDA = "(n.alta = false OR " + SAIDA_VALIDA + ")";
+
+	/** Laboratorio (SIGTAP 0202) pedido e nao concluido, sem resultado no BAM. registro.temlabo quase nunca e marcado. */
+	private static final String LAB_PENDENTE = "EXISTS (SELECT 1 FROM pedidomedico2 pm WHERE pm.bam = b.idbam "
+			+ "AND pm.efetuado = false AND TRIM(pm.cod) LIKE '0202%') "
+			+ "AND NOT EXISTS (SELECT 1 FROM pedidoresultadolaboratorio pr WHERE pr.bam = b.idbam)";
+
+	// Retorno = novo BAM de 2 a 72 horas depois do anterior, na mesma unidade. Antes contava qualquer segunda passagem,
+	// e o numero crescia so por aumentar o periodo. Menos de 2 h e BAM refeito ou troca de setor; ambulatorio e consulta
+	// marcada. Le 3 dias antes do inicio para nao perder o retorno dos primeiros dias.
+	static final String CTE_RETORNO = "WITH passagens AS (SELECT b.idbam, b.paciente_idpaciente AS idpaciente, "
+			+ "CAST(b.data AS DATE) AS dia, CAST(b.data AS DATE) + CAST(b.hora AS TIME) AS entrada "
+			+ "FROM bam b LEFT JOIN registro r ON r.idregistro = b.registro_idregistro "
+			+ "WHERE b.unidade = :unidade AND b.data BETWEEN CAST(:inicio AS DATE) - 3 AND :fim "
+			+ "AND b.hora ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' AND " + TemposPaService.SQL_FORA_AMBULATORIO + "), "
+			+ "sequencia AS (SELECT p.*, entrada - LAG(entrada) OVER (PARTITION BY idpaciente ORDER BY entrada, idbam) AS intervalo, "
+			+ "LAG(idbam) OVER (PARTITION BY idpaciente ORDER BY entrada, idbam) AS bam_anterior FROM passagens p), "
+			+ "periodo AS (SELECT s.*, (intervalo >= INTERVAL '2 hours' AND intervalo <= INTERVAL '72 hours') AS retorno "
+			+ "FROM sequencia s WHERE dia >= :inicio) ";
+
+	static final String SQL_TAXA_RETORNO = CTE_RETORNO + "SELECT CASE WHEN COUNT(*) = 0 THEN NULL "
+			+ "ELSE ROUND(COUNT(DISTINCT idpaciente) FILTER (WHERE retorno) * 100.0 / COUNT(DISTINCT idpaciente), 2) END FROM periodo";
 
 	@Inject
 	EntityManager entityManager;
+	@Inject
+	TemposPaService temposPaService;
 	@Inject
 	ConfiguracaoUnidadeRepository configuracaoUnidadeRepository;
 
@@ -136,10 +144,9 @@ public class BiExecutivoService {
 
 	private List<Map<String, Object>> agregadosPorUnidade(LocalDate inicio, LocalDate fim) {
 		String sql = "SELECT b.unidade, COUNT(b.idbam), COUNT(DISTINCT b.paciente_idpaciente), "
-				+ "COUNT(*) FILTER (WHERE r.temlabo = true AND COALESCE(r.resultadolabo, false) = false), "
+				+ "COUNT(*) FILTER (WHERE " + LAB_PENDENTE + "), "
 				+ "COALESCE((SELECT COUNT(*) FROM novointernado n WHERE n.unidade = b.unidade AND n.alta = false), 0) "
-				+ "FROM bam b LEFT JOIN registro r ON r.idregistro = b.registro_idregistro "
-				+ "WHERE CAST(b.data AS DATE) BETWEEN :inicio AND :fim "
+				+ "FROM bam b WHERE b.data BETWEEN :inicio AND :fim "
 				+ "GROUP BY b.unidade ORDER BY COUNT(b.idbam) DESC, b.unidade";
 		List<Map<String, Object>> resultado = linhas(sql, inicio, fim);
 		Map<String, Map<String, Object>> porUnidade = new LinkedHashMap<>();
@@ -262,24 +269,6 @@ public class BiExecutivoService {
 		return item;
 	}
 
-	private Map<String, Object> totaisMunicipais(LocalDate inicio, LocalDate fim) {
-		String sql = "SELECT COUNT(b.idbam), COUNT(DISTINCT b.paciente_idpaciente), "
-				+ "COUNT(*) FILTER (WHERE r.temlabo = true AND COALESCE(r.resultadolabo, false) = false), "
-				+ "(SELECT COUNT(*) FROM novointernado n WHERE n.alta = false) "
-				+ "FROM bam b LEFT JOIN registro r ON r.idregistro = b.registro_idregistro "
-				+ "WHERE CAST(b.data AS DATE) BETWEEN :inicio AND :fim";
-		@SuppressWarnings("unchecked")
-		List<Object[]> rows = entityManager.createNativeQuery(sql).setParameter("inicio", inicio)
-				.setParameter("fim", fim).getResultList();
-		Object[] row = rows.isEmpty() ? new Object[] { 0, 0, 0, 0 } : rows.get(0);
-		Map<String, Object> totais = new LinkedHashMap<>();
-		totais.put("atendimentos", numero(row[0]));
-		totais.put("pacientes", numero(row[1]));
-		totais.put("examesPendentes", numero(row[2]));
-		totais.put("internados", numero(row[3]));
-		return totais;
-	}
-
 	private List<Map<String, Object>> linhas(String sql, LocalDate inicio, LocalDate fim) {
 		@SuppressWarnings("unchecked")
 		List<Object[]> rows = entityManager.createNativeQuery(sql).setParameter("inicio", inicio)
@@ -303,36 +292,35 @@ public class BiExecutivoService {
 		painel.setInicio(inicio.toString());
 		painel.setFim(fim.toString());
 
-		BigDecimal leitos = scalar("SELECT COUNT(*) FROM localcenso WHERE unidade = :unidade AND excluido = false",
+		BigDecimal leitos = scalar("SELECT COUNT(*) FROM localcenso l WHERE l.unidade = :unidade AND " + LEITO_OPERACIONAL,
 				unidade, inicio, fim);
 		BigDecimal internados = scalar(
 				"SELECT COUNT(*) FROM novointernado WHERE unidade = :unidade AND alta = false", unidade, inicio, fim);
 		BigDecimal altas = scalar(
-				"SELECT COUNT(*) FROM novointernado WHERE unidade = :unidade AND alta = true AND CAST(datadaacao AS DATE) BETWEEN :inicio AND :fim",
+				"SELECT COUNT(*) FROM novointernado n WHERE n.unidade = :unidade AND n.alta = true AND " + SAIDA_VALIDA
+						+ " AND n.datadaacao BETWEEN :inicio AND :fim",
 				unidade, inicio, fim);
 		BigDecimal admissoes = scalar(
-				"SELECT COUNT(*) FROM novointernado WHERE unidade = :unidade AND CAST(diainternacao AS DATE) BETWEEN :inicio AND :fim",
+				"SELECT COUNT(*) FROM novointernado n WHERE n.unidade = :unidade AND " + ADMISSAO_VALIDA
+						+ " AND n.diainternacao BETWEEN :inicio AND :fim",
 				unidade, inicio, fim);
+		// Permanencia = dias de quem JA saiu. Contar so quem ainda esta internado mostra os casos longos e esconde
+		// as altas rapidas. As datas digitadas erradas (ano 1111, ano 20217) ficam fora.
 		BigDecimal permanencia = scalar(
-				"SELECT AVG(CURRENT_DATE - CAST(diainternacao AS DATE)) FROM novointernado WHERE unidade = :unidade AND alta = false AND diainternacao IS NOT NULL",
+				"SELECT AVG(n.datadaacao - n.diainternacao) FROM novointernado n WHERE n.unidade = :unidade AND n.alta = true AND "
+						+ SAIDA_VALIDA + " AND n.datadaacao BETWEEN :inicio AND :fim "
+						+ "AND n.diainternacao BETWEEN DATE '2000-01-01' AND n.datadaacao",
 				unidade, inicio, fim);
-		BigDecimal portaMedico = scalar(
-				CTE_PORTA_MEDICO + "SELECT AVG(EXTRACT(EPOCH FROM (medico - entrada)) / 60) FROM porta_medico",
+		BigDecimal diasInternadosAgora = scalar(
+				"SELECT AVG(CURRENT_DATE - diainternacao) FROM novointernado WHERE unidade = :unidade AND alta = false "
+						+ "AND diainternacao BETWEEN DATE '2000-01-01' AND CURRENT_DATE",
 				unidade, inicio, fim);
+		Map<Integer, TemposPaService.TempoPa> tempos = temposPaService.carregarPeriodo(inicio, fim, unidade);
+		TemposPaService.Resumo portaMedico = TemposPaService.resumir(tempos.values(), TemposPaService.TempoPa::portaMedico);
+		TemposPaService.Resumo tempoExames = TemposPaService.resumir(tempos.values(), TemposPaService.TempoPa::pedidoResultado);
 		BigDecimal taxaRetorno = scalar(SQL_TAXA_RETORNO, unidade, inicio, fim);
 		BigDecimal examesPendentes = scalar(
-				"SELECT COUNT(*) FROM bam b JOIN registro r ON b.registro_idregistro = r.idregistro "
-						+ "WHERE b.unidade = :unidade AND CAST(b.data AS DATE) BETWEEN :inicio AND :fim "
-						+ "AND r.temlabo = true AND COALESCE(r.resultadolabo, false) = false",
-				unidade, inicio, fim);
-		BigDecimal examesSla = scalar(
-				"SELECT AVG(EXTRACT(EPOCH FROM ((p.data_exame + CAST(p.hr AS TIME)) - (CAST(b.data AS DATE) + CAST(b.hora AS TIME)))) / 60) "
-						+ "FROM (SELECT pr.*, CASE "
-						+ "WHEN pr.dt ~ '^\\d{4}/\\d{2}/\\d{2}$' THEN TO_DATE(pr.dt, 'YYYY/MM/DD') "
-						+ "WHEN pr.dt ~ '^\\d{2}/\\d{2}/\\d{4}$' THEN TO_DATE(pr.dt, 'DD/MM/YYYY') "
-						+ "ELSE NULL END AS data_exame FROM pedidoresultadolaboratorio pr) p "
-						+ "JOIN bam b ON b.idbam = p.bam WHERE p.unidade = :unidade "
-						+ "AND p.data_exame BETWEEN :inicio AND :fim AND p.hr ~ '^\\d{2}:\\d{2}$' AND b.hora ~ '^\\d{2}:\\d{2}$'",
+				"SELECT COUNT(*) FROM bam b WHERE b.unidade = :unidade AND b.data BETWEEN :inicio AND :fim AND " + LAB_PENDENTE,
 				unidade, inicio, fim);
 		BigDecimal consumoPorPaciente = scalar(
 				"SELECT AVG(total_paciente) FROM (SELECT paciente_id, SUM(quantidade) total_paciente FROM pharmacia_dispensacao "
@@ -346,27 +334,28 @@ public class BiExecutivoService {
 		painel.getIndicadores().add(indicador("ocupacao", "Ocupacao", porcentagem(internados, leitos), "%",
 				statusMaiorMelhor(porcentagem(internados, leitos), 85, 95), detalhe(internados, "internados de", leitos, "leitos")));
 		painel.getIndicadores().add(indicador("giro_leito", "Giro de leito", dividir(altas, leitos), "altas/leito",
-				"info", "Altas no periodo dividido pelos leitos cadastrados"));
+				"info", "Altas no periodo dividido pelos leitos em uso"));
 		painel.getIndicadores().add(indicador("permanencia_media", "Permanencia media", permanencia, "dias",
-				statusMenorMelhor(permanencia, 5, 8), "Pacientes atualmente internados"));
-		painel.getIndicadores().add(indicador("porta_medico", "Tempo porta-medico (BAM-medico)", portaMedico, "min",
-				statusMenorMelhor(portaMedico, 30, 60), "Media entre abertura do BAM e inicio do atendimento medico"));
-		painel.getIndicadores().add(indicador("taxa_retorno", "Taxa de retorno", taxaRetorno, "%",
-				statusMenorMelhor(taxaRetorno, 10, 20), "Pacientes com mais de uma passagem no periodo"));
+				statusMenorMelhor(permanencia, 5, 8), "Dias de internacao de quem teve alta no periodo"
+						+ (diasInternadosAgora == null ? "" : ". Internados agora: " + virgula(diasInternadosAgora) + " dias em media")));
+		painel.getIndicadores().add(indicador("porta_medico", "Tempo porta-medico (BAM-medico)", mediana(portaMedico), "min",
+				statusTempo(portaMedico, tempos.size(), 30, 60), detalheTempo(portaMedico, tempos.size())));
+		painel.getIndicadores().add(indicador("taxa_retorno", "Retorno em ate 72 h", taxaRetorno, "%",
+				statusMenorMelhor(taxaRetorno, 5, 10), "Pacientes que voltaram a unidade entre 2 e 72 horas depois"));
 		painel.getIndicadores().add(indicador("consumo_paciente", "Consumo por paciente", consumoPorPaciente, "itens",
 				"info", "Media de itens dispensados pela farmacia por paciente"));
-		painel.getIndicadores().add(indicador("sla_exames", "SLA medio exames (BAM-resultado)", examesSla, "min",
-				statusMenorMelhor(examesSla, 120, 240), "Media entre BAM e resultado laboratorial"));
+		painel.getIndicadores().add(indicador("sla_exames", "Tempo do laboratorio (pedido-resultado)", mediana(tempoExames), "min",
+				statusTempo(tempoExames, tempos.size(), 120, 240), detalheTempo(tempoExames, tempos.size())));
 		painel.getIndicadores().add(indicador("ccih_infeccao", "CCIH infeccao", infeccaoCcih, "casos",
 				statusMenorMelhor(infeccaoCcih, 1, 3), "Resumo de alta com infeccao marcada"));
 		painel.getIndicadores().add(indicador("nir_admissoes", "Admissoes NIR", admissoes, "pacientes", "info",
 				"Novas internacoes no periodo"));
 		painel.getIndicadores().add(indicador("exames_pendentes", "Exames pendentes", examesPendentes, "pacientes",
-				statusMenorMelhor(examesPendentes, 5, 15), "BAMs com laboratorio solicitado e sem resultado"));
+				statusMenorMelhor(examesPendentes, 5, 15), "BAMs com laboratorio pedido e sem resultado"));
 
 		painel.setOcupacaoPorSetor(series(
 				"SELECT COALESCE(s.setor, 'SEM SETOR') label, COUNT(n.idninternado) ocupados, COUNT(l.idsetorlocalcenso) leitos "
-						+ "FROM setorcenso s LEFT JOIN localcenso l ON l.setorcenso_idsetorcenso = s.idsetorcenso AND l.excluido = false "
+						+ "FROM setorcenso s LEFT JOIN localcenso l ON l.setorcenso_idsetorcenso = s.idsetorcenso AND " + LEITO_OPERACIONAL + " "
 						+ "LEFT JOIN novointernado n ON n.local_idsetorlocalcenso = l.idsetorlocalcenso AND n.alta = false AND n.unidade = :unidade "
 						+ "WHERE s.unidade = :unidade AND s.excluido = false GROUP BY s.setor ORDER BY ocupados DESC, s.setor",
 				unidade, inicio, fim, true));
@@ -381,7 +370,7 @@ public class BiExecutivoService {
 						+ "GROUP BY CAST(b.data AS DATE) ORDER BY CAST(b.data AS DATE)",
 				unidade, inicio, fim, false));
 		painel.setDetalhesCcih(detalhesCcih(unidade, inicio, fim));
-		painel.setDetalhesIndicadores(detalhesIndicadores(unidade, inicio, fim));
+		painel.setDetalhesIndicadores(detalhesIndicadores(unidade, inicio, fim, tempos));
 
 		montarAlertas(painel);
 		return painel;
@@ -452,7 +441,8 @@ public class BiExecutivoService {
 		return lista;
 	}
 
-	private List<BiExecutivoDto.DetalheIndicador> detalhesIndicadores(String unidade, LocalDate inicio, LocalDate fim) {
+	private List<BiExecutivoDto.DetalheIndicador> detalhesIndicadores(String unidade, LocalDate inicio, LocalDate fim,
+			Map<Integer, TemposPaService.TempoPa> tempos) {
 		List<BiExecutivoDto.DetalheIndicador> lista = new java.util.ArrayList<>();
 		lista.addAll(detalhesGenericos(
 				"Ocupacao",
@@ -470,7 +460,7 @@ public class BiExecutivoService {
 						+ "FROM novointernado n JOIN pacientes p ON n.pacientes_idpaciente = p.idpaciente "
 						+ "LEFT JOIN setorcenso s ON n.setor_idsetorcenso = s.idsetorcenso "
 						+ "LEFT JOIN localcenso l ON n.local_idsetorlocalcenso = l.idsetorlocalcenso "
-						+ "WHERE n.unidade = :unidade AND n.alta = true AND CAST(n.datadaacao AS DATE) BETWEEN :inicio AND :fim "
+						+ "WHERE n.unidade = :unidade AND n.alta = true AND " + SAIDA_VALIDA + " AND n.datadaacao BETWEEN :inicio AND :fim "
 						+ "ORDER BY CAST(n.datadaacao AS DATE) DESC, p.nome",
 				unidade, inicio, fim));
 		lista.addAll(detalhesGenericos(
@@ -480,25 +470,17 @@ public class BiExecutivoService {
 						+ "FROM novointernado n JOIN pacientes p ON n.pacientes_idpaciente = p.idpaciente "
 						+ "LEFT JOIN setorcenso s ON n.setor_idsetorcenso = s.idsetorcenso "
 						+ "LEFT JOIN localcenso l ON n.local_idsetorlocalcenso = l.idsetorlocalcenso "
-						+ "WHERE n.unidade = :unidade AND CAST(n.diainternacao AS DATE) BETWEEN :inicio AND :fim "
+						+ "WHERE n.unidade = :unidade AND " + ADMISSAO_VALIDA + " AND n.diainternacao BETWEEN :inicio AND :fim "
 						+ "ORDER BY CAST(n.diainternacao AS DATE) DESC, p.nome",
 				unidade, inicio, fim));
+		lista.addAll(detalhesTempo("Tempo porta-medico (BAM-medico)", tempos, TemposPaService.TempoPa::portaMedico,
+				t -> "BAM " + DIA_HORA.format(t.entrada()) + " / medico " + DIA_HORA.format(t.medico())));
 		lista.addAll(detalhesGenericos(
-				"Tempo porta-medico (BAM-medico)",
-				CTE_PORTA_MEDICO + "SELECT b.idbam, p.nome, COALESCE(r.setor, ''), TO_CHAR(m.entrada, 'DD/MM/YYYY'), "
-						+ "CAST(ROUND(EXTRACT(EPOCH FROM (m.medico - m.entrada)) / 60) AS TEXT) || ' min', "
-						+ "'BAM ' || TO_CHAR(m.entrada, 'DD/MM HH24:MI') || ' / medico ' || TO_CHAR(m.medico, 'DD/MM HH24:MI') "
-						+ "FROM porta_medico m JOIN bam b ON b.idbam = m.idbam JOIN pacientes p ON b.paciente_idpaciente = p.idpaciente "
-						+ "LEFT JOIN registro r ON b.registro_idregistro = r.idregistro "
-						+ "ORDER BY m.entrada DESC LIMIT 200",
-				unidade, inicio, fim));
-		lista.addAll(detalhesGenericos(
-				"Taxa de retorno",
-				"SELECT STRING_AGG(CAST(b.idbam AS TEXT), ', ' ORDER BY b.data), p.nome, '', '', COUNT(b.idbam)::TEXT || ' passagens', "
-						+ "MIN(TO_CHAR(CAST(b.data AS DATE), 'DD/MM/YYYY')) || ' a ' || MAX(TO_CHAR(CAST(b.data AS DATE), 'DD/MM/YYYY')) "
-						+ "FROM bam b JOIN pacientes p ON b.paciente_idpaciente = p.idpaciente "
-						+ "WHERE b.unidade = :unidade AND CAST(b.data AS DATE) BETWEEN :inicio AND :fim "
-						+ "GROUP BY p.idpaciente, p.nome HAVING COUNT(b.idbam) > 1 ORDER BY COUNT(b.idbam) DESC, p.nome",
+				"Retorno em ate 72 h",
+				CTE_RETORNO + "SELECT CAST(s.idbam AS TEXT), p.nome, COALESCE(r.setor, ''), TO_CHAR(s.entrada, 'DD/MM/YYYY'), "
+						+ "CAST(ROUND(EXTRACT(EPOCH FROM s.intervalo) / 3600) AS TEXT) || ' h depois', 'BAM anterior ' || s.bam_anterior "
+						+ "FROM periodo s JOIN bam b ON b.idbam = s.idbam JOIN pacientes p ON p.idpaciente = s.idpaciente "
+						+ "LEFT JOIN registro r ON r.idregistro = b.registro_idregistro WHERE s.retorno ORDER BY s.entrada DESC",
 				unidade, inicio, fim));
 		lista.addAll(detalhesGenericos(
 				"Consumo por paciente",
@@ -507,30 +489,64 @@ public class BiExecutivoService {
 						+ "FROM pharmacia_dispensacao WHERE unidade_sigla = :unidade AND ativo = true AND CAST(data_hora AS DATE) BETWEEN :inicio AND :fim "
 						+ "GROUP BY paciente_id, paciente_nome ORDER BY SUM(quantidade) DESC LIMIT 200",
 				unidade, inicio, fim));
-		lista.addAll(detalhesGenericos(
-				"SLA medio exames (BAM-resultado)",
-				"SELECT b.idbam, p.nome, COALESCE(r.setor, ''), TO_CHAR(pr.data_exame, 'DD/MM/YYYY'), "
-						+ "ROUND(EXTRACT(EPOCH FROM ((pr.data_exame + CAST(pr.hr AS TIME)) - (CAST(b.data AS DATE) + CAST(b.hora AS TIME)))) / 60)::TEXT || ' min', "
-						+ "COALESCE(pr.descricao, '') "
-						+ "FROM (SELECT lab.*, CASE "
-						+ "WHEN lab.dt ~ '^\\d{4}/\\d{2}/\\d{2}$' THEN TO_DATE(lab.dt, 'YYYY/MM/DD') "
-						+ "WHEN lab.dt ~ '^\\d{2}/\\d{2}/\\d{4}$' THEN TO_DATE(lab.dt, 'DD/MM/YYYY') "
-						+ "ELSE NULL END AS data_exame FROM pedidoresultadolaboratorio lab) pr "
-						+ "JOIN bam b ON b.idbam = pr.bam JOIN pacientes p ON b.paciente_idpaciente = p.idpaciente "
-						+ "LEFT JOIN registro r ON b.registro_idregistro = r.idregistro "
-						+ "WHERE pr.unidade = :unidade AND pr.data_exame BETWEEN :inicio AND :fim "
-						+ "AND pr.hr ~ '^\\d{2}:\\d{2}$' AND b.hora ~ '^\\d{2}:\\d{2}$' "
-						+ "ORDER BY pr.data_exame DESC, pr.hr DESC LIMIT 200",
-				unidade, inicio, fim));
+		lista.addAll(detalhesTempo("Tempo do laboratorio (pedido-resultado)", tempos, TemposPaService.TempoPa::pedidoResultado,
+				t -> "pedido " + DIA_HORA.format(t.pedidoLaboratorio()) + " / resultado " + DIA_HORA.format(t.resultadoLaboratorio())));
 		lista.addAll(detalhesGenericos(
 				"Exames pendentes",
 				"SELECT b.idbam, p.nome, COALESCE(r.setor, ''), TO_CHAR(CAST(b.data AS DATE), 'DD/MM/YYYY'), "
 						+ "COALESCE(b.hora, ''), 'Laboratorio solicitado sem resultado' "
 						+ "FROM bam b JOIN registro r ON b.registro_idregistro = r.idregistro JOIN pacientes p ON b.paciente_idpaciente = p.idpaciente "
-						+ "WHERE b.unidade = :unidade AND CAST(b.data AS DATE) BETWEEN :inicio AND :fim AND r.temlabo = true AND COALESCE(r.resultadolabo, false) = false "
+						+ "WHERE b.unidade = :unidade AND b.data BETWEEN :inicio AND :fim AND " + LAB_PENDENTE + " "
 						+ "ORDER BY CAST(b.data AS DATE) DESC, b.hora DESC",
 				unidade, inicio, fim));
 		return lista;
+	}
+
+	private static final java.time.format.DateTimeFormatter DIA_HORA = java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm");
+	private static final java.time.format.DateTimeFormatter DIA = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
+
+	// Os 200 tempos mais longos: sao os que o gestor precisa conferir.
+	private List<BiExecutivoDto.DetalheIndicador> detalhesTempo(String indicador, Map<Integer, TemposPaService.TempoPa> tempos,
+			Function<TemposPaService.TempoPa, Long> etapa, Function<TemposPaService.TempoPa, String> detalhe) {
+		List<TemposPaService.TempoPa> maiores = tempos.values().stream().filter(t -> etapa.apply(t) != null)
+				.sorted(java.util.Comparator.comparing(etapa).reversed()).limit(200).toList();
+		if (maiores.isEmpty()) return List.of();
+		Map<Integer, Object[]> pacientes = new LinkedHashMap<>();
+		for (Object linha : entityManager.createNativeQuery("SELECT b.idbam, p.nome, r.setor FROM bam b "
+				+ "JOIN pacientes p ON p.idpaciente = b.paciente_idpaciente "
+				+ "LEFT JOIN registro r ON r.idregistro = b.registro_idregistro WHERE b.idbam IN (:ids)")
+				.setParameter("ids", maiores.stream().map(TemposPaService.TempoPa::idbam).toList()).getResultList()) {
+			pacientes.put(((Number) ((Object[]) linha)[0]).intValue(), (Object[]) linha);
+		}
+		return maiores.stream().map(t -> {
+			Object[] paciente = pacientes.getOrDefault(t.idbam(), new Object[] { null, null, null });
+			return new BiExecutivoDto.DetalheIndicador(indicador, String.valueOf(t.idbam()), texto(paciente[1]),
+					texto(paciente[2]), DIA.format(t.entrada()), etapa.apply(t) + " min", detalhe.apply(t));
+		}).toList();
+	}
+
+	private static BigDecimal mediana(TemposPaService.Resumo resumo) {
+		return resumo.mediana() == null ? null : BigDecimal.valueOf(resumo.mediana());
+	}
+
+	private String statusTempo(TemposPaService.Resumo resumo, int atendimentos, int atencao, int critico) {
+		return TemposPaService.amostraPequena(resumo.amostras(), atendimentos) ? "info"
+				: statusMenorMelhor(mediana(resumo), atencao, critico);
+	}
+
+	private static String detalheTempo(TemposPaService.Resumo resumo, int atendimentos) {
+		if (resumo.amostras() == 0) return "Nenhum atendimento do periodo com as duas horas registradas";
+		return "Tempo tipico (mediana). 9 em cada 10 em ate " + duracao(resumo.p90()) + "; media "
+				+ duracao(resumo.media()) + " (" + resumo.amostras() + " de " + atendimentos + " atendimentos)"
+				+ (TemposPaService.amostraPequena(resumo.amostras(), atendimentos) ? ". Amostra pequena" : "");
+	}
+
+	private static String duracao(long minutos) {
+		return minutos < 60 ? minutos + " min" : minutos / 60 + "h" + (minutos % 60 == 0 ? "" : " " + minutos % 60 + "min");
+	}
+
+	private static String virgula(BigDecimal valor) {
+		return valor.setScale(1, RoundingMode.HALF_UP).toPlainString().replace('.', ',');
 	}
 
 	private List<BiExecutivoDto.DetalheIndicador> detalhesGenericos(String indicador, String sql, String unidade,
