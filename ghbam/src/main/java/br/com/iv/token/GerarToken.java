@@ -239,26 +239,15 @@ public class GerarToken {
         if (unidades.isEmpty() && !atual.unidade().isBlank()) {
             unidades = List.of(atual.unidade());
         }
-        // Banco por municipio: o superusuario tambem ve as unidades dos outros municipios (com banco proprio)
-        // para trocar de municipio pela "Unidade ativa", no mesmo endereco.
-        if (municipioRoteamento.ativa() && ehSuperusuario(atual)
-                && municipioRoteamento.podeAcessarMunicipios(atual.matricula())) {
-            // So as unidades habilitadas para ele em cada OUTRO municipio (servidor_unidade de la); as do
-            // municipio atual ja vieram acima. Antes entravam todas as unidades da plataforma.
-            java.util.LinkedHashSet<String> todas = new java.util.LinkedHashSet<>(unidades);
+        // So as unidades do municipio logado (decisao Marcelo 30/12), inclusive para quem circula entre
+        // municipios: a troca de municipio fica na "Unidade ativa" do cabecalho. Unidade sem municipio
+        // cadastrado continua na lista.
+        if (municipioRoteamento.ativa()) {
             String daqui = municipioRoteamento.atual();
-            Map<String, List<String>> vinculadas = new java.util.HashMap<>();
-            for (String[] u : municipioRoteamento.unidadesDaPlataforma()) {
-                if (u[1].equals(daqui)) {
-                    continue;
-                }
-                String sigla = u[0].toUpperCase();
-                if (vinculadas.computeIfAbsent(u[1], cod -> municipioRoteamento.unidadesVinculadas(cod, atual.matricula()))
-                        .contains(sigla)) {
-                    todas.add(sigla);
-                }
-            }
-            unidades = new java.util.ArrayList<>(todas);
+            unidades = unidades.stream().filter(sigla -> {
+                String cod = municipioRoteamento.municipioDaUnidade(sigla);
+                return cod == null || cod.isBlank() || cod.equals(daqui);
+            }).toList();
         }
 
         Map<String, Object> body = new LinkedHashMap<>();
