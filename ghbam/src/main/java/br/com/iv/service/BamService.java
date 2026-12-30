@@ -21,6 +21,9 @@ public class BamService implements Serializable {
 	@Inject
 	BamRepository bamRepository;
 
+	@Inject
+	ObitoPacienteService obitoPacienteService;
+
 	public Bam filtarPorUnicoBam(int id) {
 		return bamRepository.filtrarPorUnicoBam(id);
 	}
@@ -144,6 +147,8 @@ public class BamService implements Serializable {
 		if (dto.getPaciente() != null) {
 			if (dto.getPaciente().getIdpaciente() > 0) {
 				recusarCadastroUnificado(dto.getPaciente().getIdpaciente());
+				obitoPacienteService.conferirNovoBam(dto.getPaciente().getIdpaciente(), dto.getJustificativaObito(),
+						dto.getUnidade(), dto.getNAtendente());
 				bam.setPaciente(br.com.iv.entity.Pacientes.findById(dto.getPaciente().getIdpaciente()));
 			} else {
 				if (dto.getPaciente().getNascimento() == null || dto.getPaciente().getNascimento().isBlank()) {

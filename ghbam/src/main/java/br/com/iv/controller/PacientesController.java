@@ -46,6 +46,9 @@ public class PacientesController {
 	@Inject
 	SecurityPermissionService securityPermissionService;
 
+	@Inject
+	br.com.iv.service.ObitoPacienteService obitoPacienteService;
+
 	@Context
 	ContainerRequestContext requestContext;
 
@@ -110,6 +113,13 @@ public class PacientesController {
 				+ "(evolucoes, prescricoes, exames) — solicitar via canal proprio se necessario.");
 
 		return Response.ok(resposta).build();
+	}
+
+	/** Quem, entre os ids informados, consta como falecido em qualquer ponto do sistema (sem dado clinico). */
+	@GET
+	@Path("obitos")
+	public Response obitosRegistrados(@QueryParam("ids") String ids) {
+		return Response.ok(obitoPacienteService.registrados(ids)).build();
 	}
 
 	@GET

@@ -219,6 +219,11 @@ public class RoutePermissionCatalog {
             // Mais especifico que "pacientes" abaixo (prefixo mais longo vence) Ã¢â‚¬â€
             // exportacao LGPD e acao administrativa, restrita a kadm, nao aberta
             // pros mesmos papeis clinicos que consultam paciente no dia a dia.
+            // Alerta de obito (so ids -> data/fonte): todas as telas que abrem, atendem ou reimprimem paciente.
+            entry("pacientes/obitos", "krecepcao", "ktriagem", "kmedico", "kdentista", "kenfermagem", "ktcenfermagem",
+                    "kfaturamento", "klaboratorio", "krx", "ktomografia", "kmedicacao", "kadm", "pnsp", "pnspgestao",
+                    "pbalancohidrico", "penfermariaseleitos", "pnir", "pccih", "pprontuariocompleto",
+                    "pcomoestaopaciente", "pevolucaomultidisciplinar", "kfarmaciacentral", "pciclomedicacao"),
             entry("pacientes/exportar", "kadm", "pexportardadoslgpd"),
             // Correcao de BAM (/base2/correcaodebam): mesclagem/cancelamentos
             // irreversiveis. Sem estas entradas caiam no generico "pacientes",

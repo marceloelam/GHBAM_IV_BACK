@@ -113,6 +113,9 @@ public class HistoricoPacienteController {
     br.com.iv.service.CirurgiaHistoricoService cirurgiaHistorico;
 
     @Inject
+    br.com.iv.service.ObitoPacienteService obitoPaciente;
+
+    @Inject
     br.com.iv.plataforma.municipio.MunicipioRoteamento municipios;
 
     @Inject
@@ -301,7 +304,12 @@ public class HistoricoPacienteController {
         resumo.put("totalInternacoes", contarTipos(eventos, List.of("INTERNACAO", "NIR", "RESUMO_ALTA")));
         resumo.put("totalCirurgias", contarTipos(eventos, List.of("CIRURGIA", "LISTA_ESPERA_CIRURGICA")));
         resumo.put("totalPlanoCuidadosGhbam", contarTipo(eventos, "PLANO_GHBAM"));
-        resumo.put("obito", obitoPrincipal(obitos));
+        Map<String, Object> obito = obitoPrincipal(obitos);
+        // Os BAMs acima podem ser so os da unidade: o obito registrado em outra unidade (ou so no
+        // cadastro) tambem precisa aparecer no prontuario.
+        Map<String, Object> obitoGeral = obitoPaciente.registrado(idpaciente);
+        resumo.put("obito", obito != null ? obito : obitoGeral);
+        resumo.put("obitoDivergente", obitoGeral != null && Boolean.TRUE.equals(obitoGeral.get("divergente")));
 
         historico.put("paciente", paciente);
         historico.put("ultimoBam", ultimoBam);

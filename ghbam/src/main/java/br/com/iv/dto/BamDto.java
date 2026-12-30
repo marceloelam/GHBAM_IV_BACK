@@ -64,5 +64,7 @@ public class BamDto implements Serializable {
 	private boolean transferido;
 	@Column(length = 800)
 	private String comentariotranferencia;
+	/** Motivo escrito pela recepcao para abrir BAM de quem consta como falecido (ObitoPacienteService). */
+	private String justificativaObito;
 
 }
