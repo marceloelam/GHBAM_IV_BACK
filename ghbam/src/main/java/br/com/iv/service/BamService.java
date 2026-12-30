@@ -81,8 +81,9 @@ public class BamService implements Serializable {
 	}
 
 	@Transactional
-	public void atualizarOrigemDestinoTransferencia(int idbam, String origem, String destino, String setor) {
-		bamRepository.atualizarOrigemDestinoTransferencia(idbam, origem, destino, setor);
+	public void atualizarOrigemDestinoTransferencia(int idbam, String origem, String destino, String setor,
+			String forma) {
+		bamRepository.atualizarOrigemDestinoTransferencia(idbam, origem, destino, setor, forma);
 	}
 	
 	

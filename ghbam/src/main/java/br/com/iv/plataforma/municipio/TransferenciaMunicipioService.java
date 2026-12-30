@@ -168,7 +168,7 @@ public class TransferenciaMunicipioService {
                     }
                     Object[] criado = criarNoDestino(origem, destino, bam, setor, controle, unidadeDestino,
                             cabecalho(idbam, unidadeOrigem, nomeOrigem, nomeMedico, medico, p, agora),
-                            p.anamnese(), nomeMedico, agora);
+                            p.anamnese(), nomeMedico, p.forma(), agora);
                     novo = (Integer) criado[0];
                     vaiParaTriagem = (Boolean) criado[1];
                     log(destino, unidadeDestino, agora, "recebeu por transferência de " + unidadeOrigem + " (" + nomeOrigem
@@ -209,7 +209,7 @@ public class TransferenciaMunicipioService {
     /** Copia ficha de entrada e avaliacao (sinais vitais, risco, alergia) e abre o BAM. [idbam, vaiParaTriagem] */
     private Object[] criarNoDestino(Connection origem, Connection destino, Map<String, Object> bam,
             Map<String, Object> setor, String controle, String unidade, String cabecalho, String anamnese,
-            String nomeMedico, LocalDateTime agora) throws SQLException {
+            String nomeMedico, String forma, LocalDateTime agora) throws SQLException {
         String hora = agora.format(HORA);
         String hoje = agora.toLocalDate().toString();
         boolean triar = Boolean.TRUE.equals(setor.get("triar"));
@@ -285,7 +285,7 @@ public class TransferenciaMunicipioService {
         novo.put("unidade", unidade);
         novo.put("transferido", true);
         novo.put("transorigem", TransferenciaMunicipioRules.limitar(texto(bam.get("unidade")), 35));
-        novo.put("comentariotranferencia", "");
+        novo.put("comentariotranferencia", br.com.iv.repository.BamRepository.textoForma(forma));
         novo.put("registro_idregistro", idregistro);
         novo.put("avaliacao_idavaliacao", idavaliacao);
         novo.put("tratamento_idtratamento", idtratamento);

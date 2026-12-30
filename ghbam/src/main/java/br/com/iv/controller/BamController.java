@@ -276,8 +276,9 @@ public class BamController {
 	@GET
 	@Path("/idbamOrigem/{idbam}/origem/{origem}/destino/{destino}")
 	public void atualizarOrigemDestinoTransferencia(@PathParam("idbam") int idbam, @PathParam("origem") String origem,
-			@PathParam("destino") String destino, @jakarta.ws.rs.QueryParam("setor") String setor) {
-		bamService.atualizarOrigemDestinoTransferencia(idbam, origem, destino, setor);
+			@PathParam("destino") String destino, @jakarta.ws.rs.QueryParam("setor") String setor,
+			@jakarta.ws.rs.QueryParam("forma") String forma) {
+		bamService.atualizarOrigemDestinoTransferencia(idbam, origem, destino, setor, forma);
 		// A origem ja e' registrada pela tela; aqui fica o registro para quem recebe.
 		logTransferencia(destino, idbam, "transferiu o paciente de " + origem + " para " + destino
 				+ (setor == null || setor.isBlank() ? "" : ", setor " + setor));

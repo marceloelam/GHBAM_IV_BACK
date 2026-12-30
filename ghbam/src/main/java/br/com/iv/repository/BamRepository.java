@@ -82,6 +82,14 @@ public class BamRepository implements PanacheRepository<Bam> {
 	/** Marca em bam.comentariotranferencia: o transferido ja deu entrada na recepcao do destino. */
 	private static final String RECEBIDA = "RECEBIDA";
 
+	/** Forma de transporte gravada em bam.comentariotranferencia; a tela do medico le este texto. */
+	public static String textoForma(String forma) {
+		if ("ambulancia".equals(forma)) {
+			return "Forma: ambulância";
+		}
+		return "meios".equals(forma) ? "Forma: meios próprios" : "";
+	}
+
 	/** Transferidos para a unidade nos ultimos dias, em aberto e sem entrada confirmada na recepcao. */
 	@SuppressWarnings("unchecked")
 	public List<java.util.Map<String, Object>> transferenciasAguardando(String unidade) {
@@ -90,7 +98,9 @@ public class BamRepository implements PanacheRepository<Bam> {
 				+ "JOIN tratamento t ON t.idtratamento = b.tratamento_idtratamento "
 				+ "WHERE b.transferido = true AND COALESCE(TRIM(b.transorigem), '') <> '' AND b.unidade = :unidade "
 				+ "AND b.data >= CURRENT_DATE - 2 AND t.tratado = 0 "
-				+ "AND COALESCE(b.comentariotranferencia, '') NOT LIKE '" + RECEBIDA + "%' ORDER BY b.cor DESC, b.idbam")
+				+ "AND COALESCE(b.comentariotranferencia, '') NOT LIKE '" + RECEBIDA + "%' "
+				// Sem classificacao pode esconder caso grave: antes do Amarelo, como na fila do medico.
+				+ "ORDER BY CASE WHEN COALESCE(b.cor, 0) = 0 THEN 3.5 ELSE b.cor END DESC, b.idbam")
 				.setParameter("unidade", unidade).getResultList();
 		List<java.util.Map<String, Object>> saida = new java.util.ArrayList<>();
 		for (Object[] l : linhas) {
@@ -110,6 +120,7 @@ public class BamRepository implements PanacheRepository<Bam> {
 				+ java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
 				+ " por " + (quem == null ? "" : quem.trim());
 		int n = entityManager.createNativeQuery("UPDATE bam SET comentariotranferencia = :marca "
+				+ "|| COALESCE(' | ' || substring(comentariotranferencia from 'Forma. [^|]+'), '') "
 				+ "WHERE idbam = :idbam AND unidade = :unidade AND transferido = true")
 				.setParameter("marca", marca).setParameter("idbam", idbam).setParameter("unidade", unidade).executeUpdate();
 		if (n == 0) {
@@ -128,10 +139,11 @@ public class BamRepository implements PanacheRepository<Bam> {
 				.setParameter("idbam", idbam).executeUpdate();
 	}
 
-	public void atualizarOrigemDestinoTransferencia(int idbam, String origem, String destino, String setor) {
-		String sql = "UPDATE bam set transorigem = :origem, unidade = :destino, transferido = true, comentariotranferencia = '' where idbam = :idbam";
+	public void atualizarOrigemDestinoTransferencia(int idbam, String origem, String destino, String setor,
+			String forma) {
+		String sql = "UPDATE bam set transorigem = :origem, unidade = :destino, transferido = true, comentariotranferencia = :forma where idbam = :idbam";
 		entityManager.createNativeQuery(sql).setParameter("origem", origem).setParameter("destino", destino)
-				.setParameter("idbam", idbam).executeUpdate();
+				.setParameter("idbam", idbam).setParameter("forma", textoForma(forma)).executeUpdate();
 		atualizarUnidadeAvaliacao(idbam, destino);
 		atualizarPedidosPendentesUnidade(idbam, destino);
 		if (setor != null && !setor.isBlank()) {

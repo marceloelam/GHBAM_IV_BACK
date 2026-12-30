@@ -43,13 +43,16 @@ class BamRepositoryTransferenciaTest {
         field.set(repository, entityManager);
 
         Method method = BamRepository.class.getDeclaredMethod("atualizarOrigemDestinoTransferencia", int.class,
-                String.class, String.class, String.class);
-        method.invoke(repository, 123, "ORIGEM", "DESTINO", "PEDIATRIA");
+                String.class, String.class, String.class, String.class);
+        method.invoke(repository, 123, "ORIGEM", "DESTINO", "PEDIATRIA", "ambulancia");
 
         assertTrue(sqls.stream().anyMatch(sql -> sql.contains("UPDATE pedidomedico2")
                 && sql.contains("efetuado = false")));
         assertTrue(sqls.stream().anyMatch(sql -> sql.contains("UPDATE bam")
                 && sql.contains("transferido = true")));
+        // A classificacao de risco da origem nao muda na transferencia; a forma vai como informacao.
+        assertTrue(sqls.stream().noneMatch(sql -> sql.matches("(?s).*\\bcor\\s*=.*")));
+        assertTrue(parametros.contains("forma=Forma: ambulância"));
         assertTrue(parametros.contains("idbam=123"));
         assertTrue(parametros.contains("destino=DESTINO"));
         // Setor escolhido pelo medico: so grava se existir na unidade de destino.
