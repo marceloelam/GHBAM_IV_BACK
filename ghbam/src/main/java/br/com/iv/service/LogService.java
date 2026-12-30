@@ -41,6 +41,9 @@ public class LogService implements Serializable {
 	@Inject
 	AuditPacienteResolver auditPacienteResolver;
 
+	@Inject
+	br.com.iv.plataforma.municipio.MunicipioRoteamento municipioRoteamento;
+
 	private ExecutorService logExecutor;
 	private final AtomicLong deadLetterSequence = new AtomicLong();
 
@@ -124,7 +127,10 @@ public class LogService implements Serializable {
 		log.setDados(dto.getDados());
 		log.setUnidade(dto.getUnidade());
 
-		logExecutor.submit(() -> {
+		// Banco por municipio: no executor nao ha requisicao, entao o municipio e' capturado aqui. Sem isso
+		// o Hibernate nao sabia em qual banco gravar e o log caia no deadletter-logs.txt.
+		final String municipio = municipioRoteamento == null ? null : municipioRoteamento.atual();
+		Runnable gravar = () -> {
 			anexarPaciente(dto);
 			try {
 				logAsyncProcessor.persistLog(dto);
@@ -142,6 +148,13 @@ public class LogService implements Serializable {
 				} catch (Exception ex) {
 					System.err.println("Failed to write dead-letter log: " + ex.getMessage());
 				}
+			}
+		};
+		logExecutor.submit(() -> {
+			if (municipioRoteamento == null) {
+				gravar.run();
+			} else {
+				municipioRoteamento.executarEm(municipio, gravar);
 			}
 		});
 

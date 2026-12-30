@@ -171,11 +171,116 @@ public class BamController {
 		return Response.noContent().build();
 	}
 
+	// ---------------------------------------------------------------- transferencia entre unidades
+
+	@Inject
+	br.com.iv.plataforma.municipio.TransferenciaMunicipioService transferenciaMunicipioService;
+
+	@Inject
+	br.com.iv.security.SecurityPermissionService securityPermissionService;
+
+	private br.com.iv.security.AuthenticatedUser usuario() {
+		Object u = requestContext.getProperty("ghbam.user");
+		return u instanceof br.com.iv.security.AuthenticatedUser user && user.matricula() != null
+				&& !user.matricula().isBlank() ? user : null;
+	}
+
+	/** Unidade do token; sem token (modo legado de dev), a do cadastro. */
+	private String unidadeSessao(br.com.iv.security.AuthenticatedUser user) {
+		String unidade = securityPermissionService.unidadeDaSessao(requestContext);
+		return unidade == null || unidade.isBlank() ? user.unidade() : unidade;
+	}
+
+	@Inject
+	br.com.iv.service.LogService logService;
+
+	/** Log da transferencia: usuario e nome do paciente sao anexados pelo LogService. */
+	private void logTransferencia(String unidade, int idbam, String evento) {
+		br.com.iv.dto.LogDto log = new br.com.iv.dto.LogDto();
+		log.setData(LocalDate.now());
+		log.setHora(java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")));
+		log.setUnidade(unidade);
+		log.setEvento(evento);
+		log.setPacienteTipo(br.com.iv.security.AuditPacienteResolver.TIPO_BAM);
+		log.setPacienteValor(String.valueOf(idbam));
+		logService.salvarLogAsync(log);
+	}
+
+	private static Response recusa(int status, String mensagem) {
+		return Response.status(status).entity(Map.of("message", mensagem)).build();
+	}
+
+	/** Bandeira da recepcao: transferidos para a unidade da sessao que ainda nao deram entrada. */
+	@GET
+	@Path("/transferencias/aguardando")
+	public Response listarTransferenciasAguardando() {
+		br.com.iv.security.AuthenticatedUser user = usuario();
+		if (user == null) {
+			return recusa(401, "Usuário não autenticado.");
+		}
+		return Response.ok(bamService.transferenciasAguardando(unidadeSessao(user))).build();
+	}
+
+	/** Recepcao confirmou a entrada do transferido: sai da bandeira. */
+	@PATCH
+	@Path("/{idbam}/transferencia-recebida")
+	public Response receberTransferencia(@PathParam("idbam") int idbam) {
+		br.com.iv.security.AuthenticatedUser user = usuario();
+		if (user == null) {
+			return recusa(401, "Usuário não autenticado.");
+		}
+		String unidade = unidadeSessao(user);
+		if (!bamService.receberTransferencia(idbam, unidade, user.nome())) {
+			logTransferencia(unidade, idbam, "não conseguiu confirmar a entrada do paciente transferido: transferência não localizada na unidade " + unidade);
+			return recusa(404, "Transferência não localizada nesta unidade.");
+		}
+		logTransferencia(unidade, idbam, "confirmou na recepção a entrada do paciente transferido para " + unidade);
+		return Response.noContent().build();
+	}
+
+	/** Setores da unidade de destino, com o padrao dela marcado, para o medico escolher a fila. */
+	@GET
+	@Path("/transferencias/setores")
+	public Response listarSetoresDoDestino(@jakarta.ws.rs.QueryParam("destino") String destino) {
+		if (usuario() == null) {
+			return recusa(401, "Usuário não autenticado.");
+		}
+		try {
+			return Response.ok(transferenciaMunicipioService.setores(destino)).build();
+		} catch (br.com.iv.plataforma.municipio.TransferenciaMunicipioService.Recusa e) {
+			return recusa(e.status(), e.getMessage());
+		}
+	}
+
+	@POST
+	@Path("/{idbam}/transferencia-municipio")
+	public Response transferirParaOutroMunicipio(@PathParam("idbam") int idbam,
+			br.com.iv.plataforma.municipio.TransferenciaMunicipioService.Pedido pedido) {
+		br.com.iv.security.AuthenticatedUser user = usuario();
+		if (user == null) {
+			return recusa(401, "Usuário não autenticado.");
+		}
+		String destino = pedido == null ? "" : String.valueOf(pedido.destino());
+		if (!user.hasPermission("kmedico")) {
+			logTransferencia(unidadeSessao(user), idbam, "teve recusada a transferência para " + destino + ": não é médico");
+			return recusa(403, "Somente o médico pode transferir o paciente para outro município.");
+		}
+		try {
+			return Response.ok(transferenciaMunicipioService.transferir(idbam, unidadeSessao(user), user, pedido)).build();
+		} catch (br.com.iv.plataforma.municipio.TransferenciaMunicipioService.Recusa e) {
+			logTransferencia(unidadeSessao(user), idbam, "não concluiu a transferência para " + destino + ": " + e.getMessage());
+			return recusa(e.status(), e.getMessage());
+		}
+	}
+
 	@GET
 	@Path("/idbamOrigem/{idbam}/origem/{origem}/destino/{destino}")
 	public void atualizarOrigemDestinoTransferencia(@PathParam("idbam") int idbam, @PathParam("origem") String origem,
-			@PathParam("destino") String destino) {
-		bamService.atualizarOrigemDestinoTransferencia(idbam, origem, destino);
+			@PathParam("destino") String destino, @jakarta.ws.rs.QueryParam("setor") String setor) {
+		bamService.atualizarOrigemDestinoTransferencia(idbam, origem, destino, setor);
+		// A origem ja e' registrada pela tela; aqui fica o registro para quem recebe.
+		logTransferencia(destino, idbam, "transferiu o paciente de " + origem + " para " + destino
+				+ (setor == null || setor.isBlank() ? "" : ", setor " + setor));
 	}
 
 	@GET

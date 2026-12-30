@@ -179,6 +179,8 @@ public class ConfiguracaoUnidadeController {
 			item.put("sigla", e.getKey());
 			item.put("codIbge", cod);
 			item.put("outroMunicipio", outro);
+			// Banco proprio: a transferencia cria um BAM novo la (POST bam/{idbam}/transferencia-municipio).
+			item.put("bancoSeparado", outro && municipios.ativa());
 			if (outro) {
 				String codFinal = cod.trim();
 				item.put("municipio", nomeMunicipio.computeIfAbsent(codFinal, c -> {

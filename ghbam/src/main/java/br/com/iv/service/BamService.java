@@ -71,9 +71,18 @@ public class BamService implements Serializable {
 		bamRepository.atualizarEmAtendimento(idbam, ematendimento);
 	}
 
+	public java.util.List<java.util.Map<String, Object>> transferenciasAguardando(String unidade) {
+		return bamRepository.transferenciasAguardando(unidade);
+	}
+
 	@Transactional
-	public void atualizarOrigemDestinoTransferencia(int idbam, String origem, String destino) {
-		bamRepository.atualizarOrigemDestinoTransferencia(idbam, origem, destino);
+	public boolean receberTransferencia(int idbam, String unidade, String quem) {
+		return bamRepository.receberTransferencia(idbam, unidade, quem);
+	}
+
+	@Transactional
+	public void atualizarOrigemDestinoTransferencia(int idbam, String origem, String destino, String setor) {
+		bamRepository.atualizarOrigemDestinoTransferencia(idbam, origem, destino, setor);
 	}
 	
 	

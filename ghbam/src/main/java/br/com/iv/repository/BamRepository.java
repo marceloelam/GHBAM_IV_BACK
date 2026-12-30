@@ -79,12 +79,71 @@ public class BamRepository implements PanacheRepository<Bam> {
 		}
 	}
 
-	public void atualizarOrigemDestinoTransferencia(int idbam, String origem, String destino) {
-		String sql = "UPDATE bam set transorigem = :origem, unidade = :destino, transferido = true where idbam = :idbam";
+	/** Marca em bam.comentariotranferencia: o transferido ja deu entrada na recepcao do destino. */
+	private static final String RECEBIDA = "RECEBIDA";
+
+	/** Transferidos para a unidade nos ultimos dias, em aberto e sem entrada confirmada na recepcao. */
+	@SuppressWarnings("unchecked")
+	public List<java.util.Map<String, Object>> transferenciasAguardando(String unidade) {
+		List<Object[]> linhas = entityManager.createNativeQuery("SELECT b.idbam, p.idpaciente, p.nome, b.transorigem, b.cor "
+				+ "FROM bam b JOIN pacientes p ON p.idpaciente = b.paciente_idpaciente "
+				+ "JOIN tratamento t ON t.idtratamento = b.tratamento_idtratamento "
+				+ "WHERE b.transferido = true AND COALESCE(TRIM(b.transorigem), '') <> '' AND b.unidade = :unidade "
+				+ "AND b.data >= CURRENT_DATE - 2 AND t.tratado = 0 "
+				+ "AND COALESCE(b.comentariotranferencia, '') NOT LIKE '" + RECEBIDA + "%' ORDER BY b.cor DESC, b.idbam")
+				.setParameter("unidade", unidade).getResultList();
+		List<java.util.Map<String, Object>> saida = new java.util.ArrayList<>();
+		for (Object[] l : linhas) {
+			java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+			m.put("idbam", l[0]);
+			m.put("idpaciente", l[1]);
+			m.put("nome", l[2]);
+			m.put("origem", l[3]);
+			m.put("cor", l[4]);
+			saida.add(m);
+		}
+		return saida;
+	}
+
+	public boolean receberTransferencia(int idbam, String unidade, String quem) {
+		String marca = RECEBIDA + " em "
+				+ java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
+				+ " por " + (quem == null ? "" : quem.trim());
+		int n = entityManager.createNativeQuery("UPDATE bam SET comentariotranferencia = :marca "
+				+ "WHERE idbam = :idbam AND unidade = :unidade AND transferido = true")
+				.setParameter("marca", marca).setParameter("idbam", idbam).setParameter("unidade", unidade).executeUpdate();
+		if (n == 0) {
+			return false;
+		}
+		ajustarAvaliadoAoSetor(idbam);
+		return true;
+	}
+
+	/** Setor sem triagem so mostra avaliado=0 na fila do medico; com avaliado=1 o paciente sumiria. */
+	private void ajustarAvaliadoAoSetor(int idbam) {
+		entityManager.createNativeQuery("UPDATE avaliacao a SET avaliado = 0 FROM bam b, registro r "
+				+ "WHERE b.idbam = :idbam AND a.idavaliacao = b.avaliacao_idavaliacao AND r.idregistro = b.registro_idregistro "
+				+ "AND NOT EXISTS (SELECT 1 FROM setoresunidade s WHERE s.siglaunidade = b.unidade "
+				+ "AND s.setor = r.setor AND s.triar = true)")
+				.setParameter("idbam", idbam).executeUpdate();
+	}
+
+	public void atualizarOrigemDestinoTransferencia(int idbam, String origem, String destino, String setor) {
+		String sql = "UPDATE bam set transorigem = :origem, unidade = :destino, transferido = true, comentariotranferencia = '' where idbam = :idbam";
 		entityManager.createNativeQuery(sql).setParameter("origem", origem).setParameter("destino", destino)
 				.setParameter("idbam", idbam).executeUpdate();
 		atualizarUnidadeAvaliacao(idbam, destino);
 		atualizarPedidosPendentesUnidade(idbam, destino);
+		if (setor != null && !setor.isBlank()) {
+			// So grava setor que existe na unidade de destino.
+			int n = entityManager.createNativeQuery("UPDATE registro r SET setor = s.setor FROM bam b, setoresunidade s "
+					+ "WHERE b.idbam = :idbam AND r.idregistro = b.registro_idregistro "
+					+ "AND s.siglaunidade = b.unidade AND trim(s.setor) = :setor")
+					.setParameter("idbam", idbam).setParameter("setor", setor.trim()).executeUpdate();
+			if (n > 0) {
+				ajustarAvaliadoAoSetor(idbam);
+			}
+		}
 	}
 
     
