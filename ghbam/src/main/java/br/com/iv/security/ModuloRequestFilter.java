@@ -55,6 +55,10 @@ public class ModuloRequestFilter implements ContainerRequestFilter {
                 "backend_resumo_balanco", "escalapaciente", "resumodealta", "resumo-alta", "sumario-obito",
                 "cautela", "visitantes", "controle-assistencial", "documentos-assistenciais");
         modulo("MULTI", "atendimentomultidisciplinar", "multidisciplinarencaminhamento", "multidisciplinarpts");
+        modulo("CCIH", "ccih");
+        // Seguranca do paciente: precaucoes, multirresistentes e pedido de antimicrobiano aparecem na
+        // prescricao, NIR e recepcao; nunca sao travados, mesmo com a CCIH desligada.
+        modulo("NUCLEO", "ccih/assistencia", "ccih/alerta", "ccih/catalogos");
         modulo("CIRURGIA", "centro-cirurgico", "listaanestesica");
         modulo("CME", "cme");
         modulo("LAB", "pedidoResultadoLaboratorio");
@@ -167,12 +171,13 @@ public class ModuloRequestFilter implements ContainerRequestFilter {
         Cache c = CACHE.get(sigla);
         if (c != null && agora - c.em() < CACHE_MS) return c.desligados();
         @SuppressWarnings("unchecked")
-        List<Object> linhas = em.createNativeQuery("SELECT modulo FROM unidade_modulo WHERE sigla = ?1 AND ativo = FALSE")
+        List<Object[]> linhas = em.createNativeQuery("SELECT modulo, ativo FROM unidade_modulo WHERE sigla = ?1")
                 .setParameter(1, sigla)
                 .getResultList();
         Set<String> set = new HashSet<>();
-        linhas.forEach(l -> set.add(String.valueOf(l)));
-        set.removeAll(br.com.iv.controller.UnidadeModuloController.FIXOS);
+        br.com.iv.controller.UnidadeModuloController.completar(linhas).forEach((codigo, ativo) -> {
+            if (!ativo) set.add(codigo);
+        });
         CACHE.put(sigla, new Cache(agora, set));
         return set;
     }

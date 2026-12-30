@@ -38,6 +38,7 @@ public class UnidadeModuloController {
         CATALOGO.put("PA", List.of());
         CATALOGO.put("INTERNACAO", List.of("PA"));
         CATALOGO.put("MULTI", List.of("INTERNACAO"));
+        CATALOGO.put("CCIH", List.of("INTERNACAO"));
         CATALOGO.put("CIRURGIA", List.of("INTERNACAO"));
         CATALOGO.put("CME", List.of("CIRURGIA"));
         CATALOGO.put("APOIO", List.of("INTERNACAO"));
@@ -135,16 +136,24 @@ public class UnidadeModuloController {
 
     /** Estado completo: todos os códigos do catálogo, ligados quando não há linha gravada. */
     private Map<String, Boolean> estado(String sigla) {
-        Map<String, Boolean> mapa = new LinkedHashMap<>();
-        CATALOGO.keySet().forEach(codigo -> mapa.put(codigo, true));
         @SuppressWarnings("unchecked")
         List<Object[]> linhas = em.createNativeQuery("SELECT modulo, ativo FROM unidade_modulo WHERE sigla = ?1")
                 .setParameter(1, sigla)
                 .getResultList();
-        for (Object[] linha : linhas) {
-            String codigo = String.valueOf(linha[0]);
-            if (mapa.containsKey(codigo) && !FIXOS.contains(codigo)) mapa.put(codigo, Boolean.TRUE.equals(linha[1]));
-        }
+        return completar(linhas);
+    }
+
+    /**
+     * Completa as linhas gravadas (modulo, ativo) com o resto do catalogo. Modulo sem linha (novo no
+     * catalogo) nasce ligado, salvo se algum de que ele depende estiver desligado na unidade.
+     */
+    public static Map<String, Boolean> completar(List<Object[]> linhas) {
+        Map<String, Boolean> gravados = new LinkedHashMap<>();
+        for (Object[] linha : linhas) gravados.put(String.valueOf(linha[0]), Boolean.TRUE.equals(linha[1]));
+        Map<String, Boolean> mapa = new LinkedHashMap<>();
+        // No CATALOGO as dependencias vem sempre antes de quem depende delas.
+        CATALOGO.forEach((codigo, dependencias) -> mapa.put(codigo, FIXOS.contains(codigo)
+                || gravados.getOrDefault(codigo, dependencias.stream().allMatch(mapa::get))));
         return mapa;
     }
 

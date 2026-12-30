@@ -510,17 +510,14 @@ public class CdssResource {
         }
     }
 
-    private void preencherUsuarioAutenticado(CdssOverrideRequest request, ContainerRequestContext context) {
+    /** Quem decidiu vem sempre da sessao; o que a tela mandar de nome, matricula e unidade e ignorado. */
+    static void preencherUsuarioAutenticado(CdssOverrideRequest request, ContainerRequestContext context) {
         if (request == null || context == null) return;
         Object value = context.getProperty("ghbam.user");
         if (!(value instanceof AuthenticatedUser user) || user.matricula().isBlank()) return;
-        if (request.getUsuarioMatricula() == null || request.getUsuarioMatricula().isBlank()) {
-            request.setUsuarioMatricula(user.matricula());
-        }
-        if (request.getUsuarioNome() == null || request.getUsuarioNome().isBlank()) {
-            request.setUsuarioNome(user.nome());
-        }
-        if (request.getUnidade() == null || request.getUnidade().isBlank()) {
+        request.setUsuarioMatricula(user.matricula());
+        request.setUsuarioNome(user.nome());
+        if (user.unidade() != null && !user.unidade().isBlank()) {
             request.setUnidade(user.unidade());
         }
     }

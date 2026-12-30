@@ -128,6 +128,11 @@ public class RoutePermissionCatalog {
                     "kfonoaudiologia", "kpsicologia", "kassistencia", "pevolucaomultidisciplinar", "kfarmaciacentral",
                     "pfarmaciaavaliacao", "pregrasdose", "pnsp", "pccih", "kadm"),
             entry("cdss/regras-dose/sugestoes/decidir", "pregrasdose", "kadm"),
+            // Tecnico de enfermagem le o valor critico do exame (decisao 30/12/2026), mas nao registra ciencia:
+            // "cdss/resultado-critico/ciencia" segue a regra geral "cdss" abaixo.
+            entry("cdss/resultado-critico/bam", "ktcenfermagem", "kmedico", "kenfermagem", "ktriagem", "kfarmaciacentral",
+                    "kfarmcentral", "kfarmhmsfx", "pauditoriaclinica", "presumopaciente", "pcomoestaopaciente",
+                    "pprontuariocompleto", "penfermariaseleitos", "pnir", "pccih", "kadm"),
             entry("cdss", "kmedico", "kenfermagem", "ktriagem", "kfarmaciacentral", "kfarmcentral", "kfarmhmsfx",
                     "pauditoriaclinica", "presumopaciente", "pcomoestaopaciente", "pprontuariocompleto",
                     "penfermariaseleitos", "pnir", "pccih", "kadm"),

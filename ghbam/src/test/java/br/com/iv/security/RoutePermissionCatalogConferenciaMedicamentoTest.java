@@ -20,4 +20,15 @@ class RoutePermissionCatalogConferenciaMedicamentoTest {
         List<String> override = catalog.requiredPermissionsFor("cdss/alertas/override").orElseThrow();
         assertFalse(override.contains("ktcenfermagem"));
     }
+
+    @Test
+    void tecnicoDeEnfermagemLeAlergiaEExameCriticoSemRegistrarCiencia() {
+        assertTrue(catalog.requiredPermissionsFor("prontuario-clinico/alergias-ativas/1").orElseThrow().contains("ktcenfermagem"));
+        List<String> leitura = catalog.requiredPermissionsFor("cdss/resultado-critico/bam/1").orElseThrow();
+        List<String> ciencia = catalog.requiredPermissionsFor("cdss/resultado-critico/ciencia").orElseThrow();
+        assertTrue(leitura.contains("ktcenfermagem"));
+        assertTrue(leitura.containsAll(ciencia));
+        assertFalse(ciencia.contains("ktcenfermagem"));
+        assertFalse(catalog.requiredPermissionsFor("prontuario-clinico/paciente/1").orElseThrow().contains("ktcenfermagem"));
+    }
 }
