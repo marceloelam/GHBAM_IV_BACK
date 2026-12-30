@@ -68,4 +68,17 @@ class JornadaPaServicePendenciasSegurancaTest {
         };
         assertTrue(service.pendenciasSegurancaPaciente(bam()).isEmpty());
     }
+
+    @Test
+    void documentosComMesmoTituloViramUmaEntradaComQuantidade() {
+        Map<String, Integer> contagem = JornadaPaService.contarPendenciasPorTitulo(
+                List.of(Map.of("titulo", "3 documento(s) pendente(s) de assinatura")),
+                List.of(Map.of("titulo", "Evolucao medica"), Map.of("titulo", "Evolucao de enfermagem"),
+                        Map.of("titulo", "Evolucao medica")));
+
+        assertEquals(List.of("3 documento(s) pendente(s) de assinatura", "Evolucao medica", "Evolucao de enfermagem"),
+                List.copyOf(contagem.keySet()));
+        assertEquals(2, contagem.get("Evolucao medica"));
+        assertEquals(1, contagem.get("Evolucao de enfermagem"));
+    }
 }

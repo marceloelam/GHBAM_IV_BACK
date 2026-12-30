@@ -497,7 +497,9 @@ public class JornadaPaService implements Serializable {
                     item.put("pendencias", pendenciasOperacionais.size() + pendenciasAssinatura.size());
                     item.put("pendenciasOperacionais", pendenciasOperacionais.size());
                     item.put("pendenciasAssinatura", pendenciasAssinatura.size());
-                    item.put("resumoPendencias", resumoPendenciasFila(pendenciasOperacionais, pendenciasAssinatura));
+                    Map<String, Integer> contagem = contarPendenciasPorTitulo(pendenciasOperacionais, pendenciasAssinatura);
+                    item.put("resumoPendencias", contagem.keySet().stream().limit(4).toList());
+                    item.put("contagemPendencias", contagem);
                     item.put("links", conformidade.getOrDefault("links", List.of()));
                     itens.add(item);
                 } catch (Exception e) {
@@ -1097,27 +1099,20 @@ public class JornadaPaService implements Serializable {
         }
     }
 
-    private List<String> resumoPendenciasFila(List<?> operacionais, List<?> assinaturas) {
-        List<String> result = new ArrayList<>();
-        for (Object item : operacionais) {
-            if (result.size() >= 4) break;
-            if (item instanceof Map<?, ?> map) {
-                Object titulo = map.get("titulo");
-                result.add(titulo == null ? "Pendencia operacional" : String.valueOf(titulo));
-            } else if (item != null) {
-                result.add(String.valueOf(item));
-            }
+    // Varios documentos sem assinatura tem o mesmo titulo: uma entrada por titulo, com a quantidade.
+    static Map<String, Integer> contarPendenciasPorTitulo(List<?> operacionais, List<?> assinaturas) {
+        Map<String, Integer> contagem = new LinkedHashMap<>();
+        somarTitulos(contagem, operacionais, "Pendencia operacional");
+        somarTitulos(contagem, assinaturas, "Documento clinico sem assinatura");
+        return contagem;
+    }
+
+    private static void somarTitulos(Map<String, Integer> contagem, List<?> itens, String padrao) {
+        for (Object item : itens) {
+            Object titulo = item instanceof Map<?, ?> map ? map.get("titulo") : item;
+            if (titulo == null && !(item instanceof Map<?, ?>)) continue;
+            contagem.merge(titulo == null ? padrao : String.valueOf(titulo), 1, Integer::sum);
         }
-        for (Object item : assinaturas) {
-            if (result.size() >= 4) break;
-            if (item instanceof Map<?, ?> map) {
-                Object titulo = map.get("titulo");
-                result.add(titulo == null ? "Documento clinico sem assinatura" : String.valueOf(titulo));
-            } else if (item != null) {
-                result.add(String.valueOf(item));
-            }
-        }
-        return result;
     }
 
     private long prioridadeConformidade(Map<String, Object> item) {
