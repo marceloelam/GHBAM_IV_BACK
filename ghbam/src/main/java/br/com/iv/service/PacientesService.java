@@ -271,6 +271,7 @@ public class PacientesService implements Serializable {
 		if (dto == null) {
 			return;
 		}
+		pacientesRepository.travarDocumentos(dto.getCpf(), dto.getCns());
 
 		Pacientes porCpf = pacientesRepository.buscarPorCpfNormalizado(dto.getCpf());
 		if (porCpf != null) {
@@ -291,6 +292,9 @@ public class PacientesService implements Serializable {
 	private void validarDuplicidadeNaEdicao(Pacientes atual, PacientesDto dto) {
 		if (dto == null) {
 			return;
+		}
+		if (!digitos(atual.getCpf()).equals(digitos(dto.getCpf())) || !digitos(atual.getCns()).equals(digitos(dto.getCns()))) {
+			pacientesRepository.travarDocumentos(dto.getCpf(), dto.getCns());
 		}
 		if (!digitos(atual.getCpf()).equals(digitos(dto.getCpf()))) {
 			Pacientes porCpf = pacientesRepository.buscarPorCpfNormalizado(dto.getCpf());

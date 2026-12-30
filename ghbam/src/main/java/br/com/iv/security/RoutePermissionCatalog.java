@@ -234,6 +234,8 @@ public class RoutePermissionCatalog {
             entry("pacientes/correcao-registros-antigos", "kadm"),
             // Unificacao de cadastros duplicados (Correcao de BAM): move o historico entre pacientes.
             entry("paciente-unificacao", "kadm", "pcorrecaobam"),
+            // Recepcao: so junta o que a regra do servidor (DuplicidadeRecepcaoRules) autoriza.
+            entry("paciente-unificacao/recepcao", "krecepcao", "kadm", "pcorrecaobam"),
             entry("pacientes/correcaobam", "kadm", "pcorrecaobam"),
             entry("pacientes/correcaobam2", "kadm", "pcorrecaobam"),
             entry("pacientes/opcao1", "kadm", "pcorrecaobam"),

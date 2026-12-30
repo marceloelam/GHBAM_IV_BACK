@@ -29,6 +29,7 @@ import java.util.function.Supplier;
 public class PacienteUnificacaoController {
 
     private static final List<String> PERMITIDOS = List.of("kadm", "pcorrecaobam");
+    private static final List<String> RECEPCAO = List.of("krecepcao", "kadm", "pcorrecaobam");
 
     @Context
     ContainerRequestContext context;
@@ -37,11 +38,15 @@ public class PacienteUnificacaoController {
     PacienteUnificacaoService service;
 
     private AuthenticatedUser autorizado() {
+        return autorizado(PERMITIDOS);
+    }
+
+    private AuthenticatedUser autorizado(List<String> permitidos) {
         Object u = context.getProperty("ghbam.user");
         if (!(u instanceof AuthenticatedUser a) || a.matricula() == null || a.matricula().isBlank()) {
             throw new NotAuthorizedException("Bearer");
         }
-        if (!a.hasAnyPermission(PERMITIDOS)) throw new ForbiddenException();
+        if (!a.hasAnyPermission(permitidos)) throw new ForbiddenException();
         return a;
     }
 
@@ -67,6 +72,23 @@ public class PacienteUnificacaoController {
         int destino = numero(corpo, "destino");
         String motivo = corpo == null || corpo.get("motivo") == null ? null : String.valueOf(corpo.get("motivo"));
         return executar(() -> service.unificar(origem, destino, motivo, u.matricula(), u.unidade()));
+    }
+
+    /** Paciente aberto na recepcao: junta sozinho o que e certo e devolve o que precisa ser perguntado. */
+    @POST
+    @Path("recepcao/{idpaciente}")
+    public Response resolverNaRecepcao(@PathParam("idpaciente") int idpaciente) {
+        AuthenticatedUser u = autorizado(RECEPCAO);
+        return executar(() -> service.resolverNaRecepcao(idpaciente, u.matricula(), u.unidade()));
+    }
+
+    /** O atendente confirmou, com a pessoa presente, que os dois cadastros sao dela. */
+    @POST
+    @Path("recepcao/confirmar")
+    public Response confirmarNaRecepcao(Map<String, Object> corpo) {
+        AuthenticatedUser u = autorizado(RECEPCAO);
+        return executar(() -> service.confirmarNaRecepcao(numero(corpo, "idpaciente"), numero(corpo, "outro"),
+                u.matricula(), u.unidade()));
     }
 
     private static int numero(Map<String, Object> corpo, String chave) {

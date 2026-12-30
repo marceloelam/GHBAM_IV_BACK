@@ -252,6 +252,25 @@ public class PacientesRepository implements PanacheRepository<Pacientes> {
 		return l.isEmpty() ? null : l.get(0);
 	}
 
+	/**
+	 * Dois guiches gravando o mesmo CPF/CNS no mesmo instante passavam os dois pela
+	 * conferencia de duplicidade. O segundo espera o primeiro terminar e ja encontra o cadastro.
+	 * Sempre CPF antes de CNS, para uma gravacao nao travar a outra.
+	 */
+	public void travarDocumentos(String cpf, String cns) {
+		travarDocumento("paciente-cpf:", cpf, 11);
+		travarDocumento("paciente-cns:", cns, 15);
+	}
+
+	private void travarDocumento(String prefixo, String valor, int tamanho) {
+		String digitos = valor == null ? "" : valor.replaceAll("\\D", "");
+		if (digitos.length() != tamanho || digitos.chars().distinct().count() == 1) {
+			return;
+		}
+		entityManager.createNativeQuery("SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(:chave))) trava")
+				.setParameter("chave", prefixo + digitos).getSingleResult();
+	}
+
 	public Pacientes buscarPorCpfNormalizado(String cpf) {
 		String digitos = cpf == null ? "" : cpf.replaceAll("\\D", "");
 		if (digitos.length() != 11 || digitos.chars().distinct().count() == 1) {

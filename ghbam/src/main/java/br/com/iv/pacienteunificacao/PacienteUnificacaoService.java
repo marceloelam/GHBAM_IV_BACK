@@ -1,7 +1,10 @@
 package br.com.iv.pacienteunificacao;
 
 import br.com.iv.dto.LogDto;
+import br.com.iv.pacienteunificacao.DuplicidadeRecepcaoRules.Cadastro;
+import br.com.iv.pacienteunificacao.DuplicidadeRecepcaoRules.Decisao;
 import br.com.iv.service.LogService;
+import br.com.iv.service.ObitoPacienteService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
@@ -36,6 +39,8 @@ public class PacienteUnificacaoService {
     /** Trilhas de auditoria e acesso guardam o id que existia na hora: nao sao reescritas. */
     private static final String TABELAS_PRESERVADAS = "(^|_)(log|logs|audit|auditoria|shadow)($|_)|lgpd|unificacao";
 
+    private static final int MAX_PASSADAS = 5;
+
     private static final DateTimeFormatter HORA = DateTimeFormatter.ofPattern("HH:mm:ss");
 
     @Inject
@@ -43,6 +48,9 @@ public class PacienteUnificacaoService {
 
     @Inject
     LogService logService;
+
+    @Inject
+    ObitoPacienteService obitoService;
 
     // ---- Candidatos ----
 
@@ -61,26 +69,45 @@ public class PacienteUnificacaoService {
         String norm = "upper(regexp_replace(translate(coalesce(%s,''), "
                 + "'áàâãäéèêëíìîïóòôõöúùûüçÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇ', "
                 + "'aaaaaeeeeiiiiooooouuuucAAAAAEEEEIIIIOOOOOUUUUC'), '[^A-Za-z]', '', 'g'))";
-        String sql = "SELECT p.idpaciente, p.nome, p.mae, p.nascimento, p.cpf, p.cns, p.prontuario, "
-                + " (SELECT count(*) FROM bam b WHERE b.paciente_idpaciente = p.idpaciente), "
-                + " (SELECT max(b.data) FROM bam b WHERE b.paciente_idpaciente = p.idpaciente) "
-                + "FROM pacientes p WHERE p.idpaciente <> :id AND p.unificado_em IS NULL AND ("
-                + "   (:cpf <> '' AND regexp_replace(coalesce(p.cpf,''), '\\D', '', 'g') = :cpf)"
-                + "   OR (:cns <> '' AND regexp_replace(coalesce(p.cns,''), '\\D', '', 'g') = :cns)"
-                + "   OR (" + String.format(norm, "p.nome") + " = :nome AND ("
-                + "        (:mae <> '' AND " + String.format(norm, "p.mae") + " = :mae)"
-                + "        OR (:nasc1 <> '' AND regexp_replace(coalesce(p.nascimento,''), '\\D', '', 'g') IN (:nasc1, :nasc2))))"
-                + ") ORDER BY p.idpaciente LIMIT 20";
-        @SuppressWarnings("unchecked")
-        List<Object[]> linhas = em.createNativeQuery(sql)
-                .setParameter("id", idpaciente)
-                .setParameter("cpf", cpf)
-                .setParameter("cns", cns)
-                .setParameter("nome", nome)
-                .setParameter("mae", mae)
-                .setParameter("nasc1", nasc[0])
-                .setParameter("nasc2", nasc[1])
-                .getResultList();
+        // Uma busca por criterio (e nao um OR so): cada uma usa o seu indice da V321.
+        List<String> buscas = new ArrayList<>();
+        Map<String, Object> parametros = new LinkedHashMap<>();
+        if (!cpf.isEmpty()) {
+            buscas.add("SELECT idpaciente FROM pacientes WHERE regexp_replace(coalesce(cpf,''), '\\D', '', 'g') = :cpf");
+            parametros.put("cpf", cpf);
+        }
+        if (!cns.isEmpty()) {
+            buscas.add("SELECT idpaciente FROM pacientes WHERE regexp_replace(coalesce(cns,''), '\\D', '', 'g') = :cns");
+            parametros.put("cns", cns);
+        }
+        List<String> confirmacoes = new ArrayList<>();
+        if (!mae.isEmpty()) {
+            confirmacoes.add(String.format(norm, "mae") + " = :mae");
+            parametros.put("mae", mae);
+        }
+        if (!nasc[0].isEmpty()) {
+            confirmacoes.add("regexp_replace(coalesce(nascimento,''), '\\D', '', 'g') IN (:nasc1, :nasc2)");
+            parametros.put("nasc1", nasc[0]);
+            parametros.put("nasc2", nasc[1]);
+        }
+        if (!confirmacoes.isEmpty()) {
+            buscas.add("SELECT idpaciente FROM pacientes WHERE " + String.format(norm, "nome") + " = :nome AND ("
+                    + String.join(" OR ", confirmacoes) + ")");
+            parametros.put("nome", nome);
+        }
+        List<Object[]> linhas = List.of();
+        if (!buscas.isEmpty()) {
+            Query q = em.createNativeQuery("SELECT p.idpaciente, p.nome, p.mae, p.nascimento, p.cpf, p.cns, p.prontuario, "
+                    + " (SELECT count(*) FROM bam b WHERE b.paciente_idpaciente = p.idpaciente), "
+                    + " (SELECT max(b.data) FROM bam b WHERE b.paciente_idpaciente = p.idpaciente) "
+                    + "FROM pacientes p WHERE p.idpaciente <> :id AND p.unificado_em IS NULL "
+                    + "AND p.idpaciente IN (" + String.join(" UNION ", buscas) + ") ORDER BY p.idpaciente LIMIT 20");
+            q.setParameter("id", idpaciente);
+            parametros.forEach(q::setParameter);
+            @SuppressWarnings("unchecked")
+            List<Object[]> encontradas = q.getResultList();
+            linhas = encontradas;
+        }
 
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("atual", cadastro(p, contagemBam(idpaciente)));
@@ -106,15 +133,13 @@ public class PacienteUnificacaoService {
     public Map<String, Object> previa(int origem, int destino) {
         validarPar(origem, destino);
         List<Map<String, Object>> movidas = new ArrayList<>();
-        for (String[] col : colunas()) {
-            long n = contar(col, origem);
-            if (n == 0) continue;
+        contarRegistros(colunas(), List.of(origem)).getOrDefault(origem, Map.of()).forEach((col, n) -> {
             Map<String, Object> l = new LinkedHashMap<>();
-            l.put("tabela", col[0]);
-            l.put("coluna", col[1]);
+            l.put("tabela", col.substring(0, col.indexOf('.')));
+            l.put("coluna", col.substring(col.indexOf('.') + 1));
             l.put("registros", n);
             movidas.add(l);
-        }
+        });
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("origem", cadastro(paciente(origem), contagemBam(origem)));
         r.put("destino", cadastro(paciente(destino), contagemBam(destino)));
@@ -130,26 +155,49 @@ public class PacienteUnificacaoService {
         if (motivo == null || motivo.trim().length() < 10) {
             throw new IllegalArgumentException("Descreva o motivo da unificação (mínimo 10 caracteres).");
         }
-        // Trava os dois cadastros: ninguem altera nem unifica no meio da operacao.
-        em.createNativeQuery("SELECT idpaciente FROM pacientes WHERE idpaciente IN (:a, :b) ORDER BY idpaciente FOR UPDATE")
-                .setParameter("a", origem).setParameter("b", destino).getResultList();
-        validarPar(origem, destino);
+        Map<String, Long> movidos = mover(Map.of(origem, motivo.trim()), destino, matricula, unidade);
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("origem", origem);
+        r.put("destino", destino);
+        r.put("movidos", movidos);
+        r.put("total", movidos.values().stream().mapToLong(Long::longValue).sum());
+        return r;
+    }
 
+    /** Passa tudo dos cadastros de origem (id e motivo de cada um) para o destino, numa passada so pelas tabelas. */
+    private Map<String, Long> mover(Map<Integer, String> origens, int destino, String matricula, String unidade) {
+        List<Integer> ids = new ArrayList<>(origens.keySet());
+        List<Integer> todos = new ArrayList<>(ids);
+        todos.add(destino);
+        // Trava os cadastros: ninguem altera nem unifica no meio da operacao.
+        em.createNativeQuery("SELECT idpaciente FROM pacientes WHERE idpaciente IN (:ids) ORDER BY idpaciente FOR UPDATE")
+                .setParameter("ids", todos).getResultList();
+        for (int origem : ids) validarPar(origem, destino);
+
+        List<String[]> colunas = colunas();
+        Map<Integer, Map<String, Long>> porOrigem = contarRegistros(colunas, ids);
         Map<String, Long> movidos = new LinkedHashMap<>();
-        for (String[] col : colunas()) {
-            String sql = "UPDATE " + ident(col[0]) + " SET " + ident(col[1]) + " = :destino WHERE " + ident(col[1]) + " = :origem";
-            Query q = em.createNativeQuery(sql);
-            vincular(q, col[2], destino, origem);
-            int n = q.executeUpdate();
-            if (n > 0) movidos.put(col[0] + "." + col[1], (long) n);
+        for (String[] col : colunas) {
+            String chave = col[0] + "." + col[1];
+            if (porOrigem.values().stream().noneMatch(m -> m.containsKey(chave))) continue;
+            Query q = em.createNativeQuery("UPDATE " + ident(col[0]) + " SET " + ident(col[1]) + " = :destino WHERE "
+                    + ident(col[1]) + " IN (:origens)");
+            q.setParameter("destino", valor(col[2], destino));
+            q.setParameter("origens", ids.stream().map(i -> valor(col[2], i)).toList());
+            movidos.put(chave, (long) q.executeUpdate());
         }
+        for (int origem : ids) {
+            registrarUnificacao(origem, destino, origens.get(origem), porOrigem.getOrDefault(origem, Map.of()), matricula, unidade);
+        }
+        return movidos;
+    }
 
+    private void registrarUnificacao(int origem, int destino, String motivo, Map<String, Long> movidos,
+            String matricula, String unidade) {
         // Identificadores que faltam no cadastro que fica sao herdados do duplicado.
-        for (String campo : List.of("prontuario", "cpf", "cns")) {
+        for (String campo : camposHerdados(paciente(origem), paciente(destino))) {
             em.createNativeQuery("UPDATE pacientes d SET " + campo + " = o." + campo
-                    + " FROM pacientes o WHERE d.idpaciente = :destino AND o.idpaciente = :origem"
-                    + " AND (d." + campo + " IS NULL OR btrim(d." + campo + ") IN ('', '0'))"
-                    + " AND o." + campo + " IS NOT NULL AND btrim(o." + campo + ") NOT IN ('', '0')")
+                    + " FROM pacientes o WHERE d.idpaciente = :destino AND o.idpaciente = :origem")
                     .setParameter("destino", destino).setParameter("origem", origem).executeUpdate();
         }
         em.createNativeQuery("UPDATE pacientes SET unificado_em = :destino WHERE idpaciente = :origem")
@@ -161,7 +209,7 @@ public class PacienteUnificacaoService {
         em.createNativeQuery("INSERT INTO paciente_unificacao (id_origem, id_destino, motivo, unidade, matricula, registros_movidos) "
                         + "VALUES (:o, :d, :m, :u, :mat, :r)")
                 .setParameter("o", origem).setParameter("d", destino)
-                .setParameter("m", motivo.trim().length() > 500 ? motivo.trim().substring(0, 500) : motivo.trim())
+                .setParameter("m", motivo.length() > 500 ? motivo.substring(0, 500) : motivo)
                 .setParameter("u", unidade).setParameter("mat", matricula).setParameter("r", registros)
                 .executeUpdate();
 
@@ -170,19 +218,134 @@ public class PacienteUnificacaoService {
         log.setData(LocalDate.now());
         log.setHora(LocalTime.now().format(HORA));
         log.setEvento("UNIFICACAO DE CADASTRO: matricula " + matricula + " unificou o paciente " + origem + " no paciente " + destino
-                + " (" + total + " registros movidos). Motivo: " + motivo.trim());
+                + " (" + total + " registros movidos). Motivo: " + motivo);
         log.setUnidade(unidade == null ? null : unidade.length() > 20 ? unidade.substring(0, 20) : unidade);
         logService.salvarLog(log);
+    }
 
+    // ---- Recepcao ----
+
+    /**
+     * Junta sem perguntar os cadastros que sao com certeza da mesma pessoa. Devolve o
+     * cadastro a usar (idpaciente) e as duvidas, para a tela perguntar ao atendente.
+     */
+    @Transactional
+    public Map<String, Object> resolverNaRecepcao(int idpaciente, String matricula, String unidade) {
+        int atual = cadastroAtivo(idpaciente);
+        int unidos = 0;
+        List<Map<String, Object>> duvidas = new ArrayList<>();
+        // Quem fica pode herdar CPF/CNS e revelar outro repetido: confere de novo ate nao sobrar certeza.
+        for (int passada = 0; passada < MAX_PASSADAS; passada++) {
+            duvidas.clear();
+            Cadastro a = paraRegra(atual);
+            Map<Integer, String> certos = new LinkedHashMap<>();
+            for (Map<String, Object> c : lista(candidatos(atual))) {
+                List<String> motivos = motivos(c);
+                Cadastro b = paraRegra(idDe(c));
+                Decisao decisao = DuplicidadeRecepcaoRules.decidir(a, b, motivos);
+                if (decisao == Decisao.CERTEZA) {
+                    String motivo = "Automática na recepção: " + String.join(", ", motivos);
+                    Cadastro juntos = DuplicidadeRecepcaoRules.combinar(a, b);
+                    certos.put(juntos.id() == a.id() ? b.id() : a.id(), motivo);
+                    a = juntos;
+                } else if (decisao == Decisao.PERGUNTAR || motivos.contains("mesmo CPF")) {
+                    c.put("podeJuntar", decisao == Decisao.PERGUNTAR);
+                    duvidas.add(c);
+                }
+            }
+            if (certos.isEmpty()) break;
+            mover(certos, a.id(), matricula, unidade);
+            atual = a.id();
+            unidos += certos.size();
+        }
         Map<String, Object> r = new LinkedHashMap<>();
-        r.put("origem", origem);
-        r.put("destino", destino);
-        r.put("movidos", movidos);
-        r.put("total", total);
+        r.put("idpaciente", atual);
+        r.put("unidos", unidos);
+        r.put("atual", cadastro(paciente(atual), contagemBam(atual)));
+        r.put("duvidas", duvidas);
         return r;
     }
 
+    /** A regra e conferida de novo aqui: a tela nao decide o que pode ser unido. */
+    @Transactional
+    public Map<String, Object> confirmarNaRecepcao(int idpaciente, int outro, String matricula, String unidade) {
+        List<String> motivos = lista(candidatos(idpaciente)).stream()
+                .filter(c -> idDe(c) == outro).findFirst().map(PacienteUnificacaoService::motivos)
+                .orElseThrow(() -> new IllegalStateException("Este cadastro mudou. Procure o paciente de novo."));
+        Cadastro a = paraRegra(idpaciente);
+        Cadastro b = paraRegra(outro);
+        if (DuplicidadeRecepcaoRules.decidir(a, b, motivos) == Decisao.NAO_JUNTAR) {
+            throw new IllegalStateException("Estes cadastros precisam ser conferidos pela Correção de BAM.");
+        }
+        int fica = juntar(a, b, "Confirmada na recepção com o paciente: " + String.join(", ", motivos), matricula, unidade);
+        return Map.of("idpaciente", fica);
+    }
+
+    private int juntar(Cadastro a, Cadastro b, String motivo, String matricula, String unidade) {
+        int fica = DuplicidadeRecepcaoRules.qualFica(a, b).id();
+        mover(Map.of(fica == a.id() ? b.id() : a.id(), motivo), fica, matricula, unidade);
+        return fica;
+    }
+
+    /** Segue unificacoes anteriores ate o cadastro que esta valendo. */
+    private int cadastroAtivo(int id) {
+        for (int i = 0; i < 10; i++) {
+            Object[] p = paciente(id);
+            if (p == null) throw new IllegalArgumentException("Paciente não encontrado.");
+            if (p[7] == null) return id;
+            id = ((Number) p[7]).intValue();
+        }
+        throw new IllegalStateException("Cadastro unificado em sequência inválida.");
+    }
+
+    private Cadastro paraRegra(int id) {
+        Object[] p = paciente(id);
+        if (p == null) throw new IllegalStateException("Cadastro não encontrado.");
+        Object ultimo = contagemBam(id)[1];
+        String ultimoBam = ultimo == null ? null : String.valueOf(ultimo).substring(0, 10);
+        boolean ocupado = ultimoBam != null && ultimoBam.compareTo(LocalDate.now().minusDays(1).toString()) >= 0;
+        if (!ocupado) {
+            ocupado = ((Number) em.createNativeQuery(
+                    "SELECT count(*) FROM novointernado WHERE pacientes_idpaciente = :id AND COALESCE(alta, false) = false AND nbam > 0")
+                    .setParameter("id", id).getSingleResult()).longValue() > 0;
+        }
+        return new Cadastro(id, texto(p[1]), texto(p[4]), texto(p[6]), ultimoBam, obitoService.registrado(id) != null, ocupado);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> lista(Map<String, Object> busca) {
+        return (List<Map<String, Object>>) busca.get("candidatos");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> motivos(Map<String, Object> candidato) {
+        return (List<String>) candidato.get("motivos");
+    }
+
+    private static int idDe(Map<String, Object> candidato) {
+        return ((Number) candidato.get("idpaciente")).intValue();
+    }
+
+    private static String texto(Object v) {
+        return v == null ? null : String.valueOf(v);
+    }
+
     // ---- Apoio ----
+
+    /** Identificadores que o cadastro que fica nao tem e o duplicado tem. */
+    static List<String> camposHerdados(Object[] origem, Object[] destino) {
+        List<String> campos = new ArrayList<>();
+        if (!prontuarioInformado(destino[6]) && prontuarioInformado(origem[6])) campos.add("prontuario");
+        if (!DuplicidadeRecepcaoRules.documentoInformado(destino[4], 11)
+                && DuplicidadeRecepcaoRules.documentoInformado(origem[4], 11)) campos.add("cpf");
+        if (!DuplicidadeRecepcaoRules.documentoInformado(destino[5], 15)
+                && DuplicidadeRecepcaoRules.documentoInformado(origem[5], 15)) campos.add("cns");
+        return campos;
+    }
+
+    private static boolean prontuarioInformado(Object v) {
+        return v != null && !String.valueOf(v).trim().isEmpty() && !"0".equals(String.valueOf(v).trim());
+    }
 
     private void validarPar(int origem, int destino) {
         if (origem == destino) throw new IllegalArgumentException("Escolha dois cadastros diferentes.");
@@ -227,18 +390,16 @@ public class PacienteUnificacaoService {
      * estrangeira para pacientes. [tabela, coluna, tipo]
      */
     private List<String[]> colunas() {
-        String sql = "SELECT c.table_name, c.column_name, c.data_type FROM information_schema.columns c "
-                + "JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE' "
-                + "WHERE c.table_schema = current_schema() AND c.table_name <> 'pacientes' "
-                + "AND c.data_type IN ('integer', 'bigint', 'smallint', 'character varying', 'text') "
-                + "AND c.table_name !~* :preservadas "
-                + "AND (lower(c.column_name) IN (:nomes) OR EXISTS ("
-                + "   SELECT 1 FROM information_schema.table_constraints tc "
-                + "   JOIN information_schema.key_column_usage k ON k.constraint_name = tc.constraint_name AND k.table_schema = tc.table_schema "
-                + "   JOIN information_schema.constraint_column_usage u ON u.constraint_name = tc.constraint_name AND u.table_schema = tc.table_schema "
-                + "   WHERE tc.constraint_type = 'FOREIGN KEY' AND u.table_name = 'pacientes' "
-                + "     AND k.table_name = c.table_name AND k.column_name = c.column_name)) "
-                + "ORDER BY c.table_name, c.column_name";
+        // pg_catalog direto: a mesma consulta pelo information_schema levava segundos.
+        String sql = "SELECT c.relname, a.attname, format_type(a.atttypid, NULL) FROM pg_attribute a "
+                + "JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace "
+                + "WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p') AND c.relname <> 'pacientes' "
+                + "AND a.attnum > 0 AND NOT a.attisdropped "
+                + "AND format_type(a.atttypid, NULL) IN ('integer', 'bigint', 'smallint', 'character varying', 'text') "
+                + "AND c.relname !~* :preservadas "
+                + "AND (lower(a.attname) IN (:nomes) OR EXISTS (SELECT 1 FROM pg_constraint k WHERE k.contype = 'f' "
+                + "   AND k.conrelid = c.oid AND k.confrelid = to_regclass('pacientes') AND a.attnum = ANY (k.conkey))) "
+                + "ORDER BY c.relname, a.attname";
         @SuppressWarnings("unchecked")
         List<Object[]> l = em.createNativeQuery(sql)
                 .setParameter("preservadas", TABELAS_PRESERVADAS)
@@ -249,19 +410,37 @@ public class PacienteUnificacaoService {
         return r;
     }
 
-    private long contar(String[] col, int id) {
-        Query q = em.createNativeQuery("SELECT count(*) FROM " + ident(col[0]) + " WHERE " + ident(col[1]) + " = :origem");
-        vincular(q, col[2], null, id);
-        return ((Number) q.getSingleResult()).longValue();
+    /** Quantos registros cada paciente tem por "tabela.coluna", numa consulta so. */
+    private Map<Integer, Map<String, Long>> contarRegistros(List<String[]> colunas, List<Integer> ids) {
+        Map<Integer, Map<String, Long>> r = new LinkedHashMap<>();
+        if (colunas.isEmpty()) return r;
+        StringBuilder sql = new StringBuilder();
+        for (int i = 0; i < colunas.size(); i++) {
+            String[] col = colunas.get(i);
+            sql.append(i == 0 ? "" : " UNION ALL ").append("SELECT ").append(i).append(" AS i, CAST(").append(ident(col[1]))
+                    .append(" AS text) AS pid, count(*) AS n FROM ").append(ident(col[0])).append(" WHERE ").append(ident(col[1]))
+                    .append(" IN (").append(ehTexto(col[2]) ? ":textos" : ":numeros").append(") GROUP BY 2");
+        }
+        Query q = em.createNativeQuery(sql.toString());
+        if (colunas.stream().anyMatch(c -> ehTexto(c[2]))) q.setParameter("textos", ids.stream().map(String::valueOf).toList());
+        if (colunas.stream().anyMatch(c -> !ehTexto(c[2]))) q.setParameter("numeros", ids);
+        @SuppressWarnings("unchecked")
+        List<Object[]> linhas = q.getResultList();
+        for (Object[] l : linhas) {
+            String[] col = colunas.get(((Number) l[0]).intValue());
+            r.computeIfAbsent(Integer.valueOf(String.valueOf(l[1])), k -> new LinkedHashMap<>())
+                    .put(col[0] + "." + col[1], ((Number) l[2]).longValue());
+        }
+        return r;
     }
 
-    private static void vincular(Query q, String tipo, Integer destino, int origem) {
-        boolean texto = tipo.startsWith("character") || tipo.equals("text");
-        boolean longo = tipo.equals("bigint");
-        q.setParameter("origem", texto ? String.valueOf(origem) : longo ? (Object) (long) origem : (Object) origem);
-        if (destino != null) {
-            q.setParameter("destino", texto ? String.valueOf(destino) : longo ? (Object) (long) destino : (Object) destino);
-        }
+    private static boolean ehTexto(String tipo) {
+        return tipo.startsWith("character") || tipo.equals("text");
+    }
+
+    private static Object valor(String tipo, int id) {
+        if (ehTexto(tipo)) return String.valueOf(id);
+        return tipo.equals("bigint") ? (Object) (long) id : (Object) id;
     }
 
     /** Nome vindo do catalogo do banco, entre aspas (nunca de entrada do usuario). */
@@ -269,15 +448,17 @@ public class PacienteUnificacaoService {
         return "\"" + nome.replace("\"", "\"\"") + "\"";
     }
 
-    /** Mais cadastros que isso com o mesmo numero: e numero generico, nao identifica ninguem. */
-    private static final int MAX_REPETICOES_DOCUMENTO = 5;
+    /** Mais nomes diferentes que isso com o mesmo numero: e numero generico, nao identifica ninguem. */
+    private static final int MAX_NOMES_DOCUMENTO = 5;
 
+    /** A mesma pessoa repetida muitas vezes nao torna o documento generico; por isso conta nomes, nao cadastros. */
     private String documentoConfiavel(String coluna, String numero, int tamanho) {
-        if (numero.length() != tamanho || numero.chars().distinct().count() == 1) return "";
-        long repeticoes = ((Number) em.createNativeQuery(
-                "SELECT count(*) FROM pacientes WHERE regexp_replace(coalesce(" + coluna + ",''), '\\D', '', 'g') = :n")
+        if (!DuplicidadeRecepcaoRules.documentoInformado(numero, tamanho)) return "";
+        long nomes = ((Number) em.createNativeQuery(
+                "SELECT count(DISTINCT upper(regexp_replace(coalesce(nome,''), '\\s', '', 'g'))) FROM pacientes "
+                        + "WHERE regexp_replace(coalesce(" + coluna + ",''), '\\D', '', 'g') = :n AND unificado_em IS NULL")
                 .setParameter("n", numero).getSingleResult()).longValue();
-        return repeticoes > MAX_REPETICOES_DOCUMENTO ? "" : numero;
+        return nomes > MAX_NOMES_DOCUMENTO ? "" : numero;
     }
 
     private static String digitos(Object v) {
