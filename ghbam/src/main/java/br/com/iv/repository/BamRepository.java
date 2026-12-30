@@ -189,7 +189,7 @@ public class BamRepository implements PanacheRepository<Bam> {
 				+ "INNER JOIN pacientes p ON b.paciente_idpaciente = p.idpaciente "
 				+ "INNER JOIN avaliacao a ON b.avaliacao_idavaliacao = a.idavaliacao "
 				+ "INNER JOIN registro r ON b.registro_idregistro = r.idregistro "
-				+ "WHERE to_date(a.data, 'YYYY/MM/DD') BETWEEN :dataInicio AND :dataFim "
+				+ "WHERE " + br.com.iv.util.DataTextoSql.entre("a.data", "cast(:dataInicio as date)", "cast(:dataFim as date)") + " "
 				+ "AND b.unidade = :unidade";
 		return getEntityManager().createNativeQuery(sql, Bam.class)
 				.setParameter("dataInicio", d1)

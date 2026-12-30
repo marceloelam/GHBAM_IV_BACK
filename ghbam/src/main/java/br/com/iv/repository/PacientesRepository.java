@@ -547,7 +547,7 @@ public class PacientesRepository implements PanacheRepository<Pacientes> {
 				+ "JOIN registro r ON b.registro_idregistro = r.idregistro "
 				+ "WHERE a.avaliado = 0 AND r.eletivo = false "
 				+ "AND " + nascimentoValidoSql + " "
-				+ "AND to_date(a.data, 'YYYY/MM/DD') = CURRENT_DATE "
+				+ "AND " + br.com.iv.util.DataTextoSql.igual("a.data", "CURRENT_DATE") + " "
 				+ "AND r.setor IN (select setor from setoresunidade where triar = true and siglaunidade = :unidade) "
 				+ "AND b.unidade = :unidade "
 				+ "ORDER BY p.idpaciente";
@@ -602,14 +602,15 @@ public class PacientesRepository implements PanacheRepository<Pacientes> {
 		String datas = data.format(formatador).toString();
 		datas = datas.replaceAll("-", "/");
 
-		String subConsulta = "(select distinct registro.setor from setoresunidade inner join registro on registro.setor = setoresunidade.setor where setoresunidade.triar = true and setoresunidade.siglaunidade = :unidade)";
+		// Sem JOIN com registro: ele varria a tabela inteira só para repetir os setores da unidade.
+		String subConsulta = "(select setor from setoresunidade where triar = true and siglaunidade = :unidade)";
 
 		// Só p.* no SELECT externo: com "p.*, a.*, b.*, r.*" colunas repetidas (idpaciente, data)
 		// fazem o Hibernate falhar na auto-descoberta (NonUniqueDiscoveredSqlAliasException).
 		String sql = "SELECT p.* FROM pacientes p JOIN (SELECT DISTINCT b.idbam, b.prioridade, b.hora, b.paciente_idpaciente FROM bam b "
 				+ "JOIN avaliacao a ON b.avaliacao_idavaliacao = a.idavaliacao "
 				+ "JOIN registro r ON b.registro_idregistro = r.idregistro "
-				+ "WHERE a.avaliado = 0 AND r.eletivo = false AND to_date(a.data, 'YYYY/MM/DD') = '" + datas + "' "
+				+ "WHERE a.avaliado = 0 AND r.eletivo = false AND " + br.com.iv.util.DataTextoSql.igual("a.data", "DATE '" + datas + "'") + " "
 				+ "AND r.setor IN " + subConsulta + " AND b.unidade = :unidade) x ON x.paciente_idpaciente = p.idpaciente "
 				+ "ORDER BY x.idbam, x.prioridade DESC, x.hora";
 
@@ -656,7 +657,7 @@ public class PacientesRepository implements PanacheRepository<Pacientes> {
 				+ "JOIN avaliacao a ON b.avaliacao_idavaliacao = a.idavaliacao "
 				+ "JOIN registro r ON b.registro_idregistro = r.idregistro "
 				+ "JOIN tratamento t ON b.tratamento_idtratamento = t.idtratamento "
-				+ "WHERE a.avaliado = 0 AND r.eletivo = false AND to_date(a.data, 'YYYY/MM/DD') = '" + datas + "' "
+				+ "WHERE a.avaliado = 0 AND r.eletivo = false AND " + br.com.iv.util.DataTextoSql.igual("a.data", "DATE '" + datas + "'") + " "
 				+ "AND r.setor IN " + subConsulta + " AND b.unidade = :unidade AND r.setor like :ksetor "
 				+ "AND t.tratado = 0  ORDER BY r.setor, b.idbam, b.prioridade DESC, a.hora";
 

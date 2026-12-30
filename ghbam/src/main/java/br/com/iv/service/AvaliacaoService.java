@@ -250,7 +250,7 @@ public class AvaliacaoService implements Serializable {
 		return avaliacaoRepository.contagemDeAtendimentosHoje(unidade, data);
 	}
 
-	// Contadores de painel por setor: to_date(a.data) nao usa indice (~1,4 s por chamada) e o
+	// Contadores de painel por setor: consulta de periodo (mes, ano) le muitas avaliacoes e o
 	// painel repete a consulta a cada poucos segundos; segundos de atraso nao mudam a leitura.
 	private static final long SETOR_CACHE_CURTO_MS = 60 * 1000L;
 	private static final long SETOR_CACHE_LONGO_MS = 5 * 60 * 1000L;

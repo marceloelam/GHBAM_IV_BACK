@@ -20,6 +20,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceException;
 import jakarta.persistence.Query;
 import jakarta.transaction.Transactional;
+import br.com.iv.util.DataTextoSql;
 
 @ApplicationScoped
 public class AvaliacaoRepository implements PanacheRepository<Avaliacao> {
@@ -144,7 +145,7 @@ public class AvaliacaoRepository implements PanacheRepository<Avaliacao> {
 
 	        // Consulta para o dia
 	        resultado.put("dia", consultarClassificacao(unidade,
-	            "cast(data as date) = cast(:data as date)",
+	            DataTextoSql.igual("data", "cast(:data as date)"),
 	            Map.of("data", data.toString())
 	        ));
 
@@ -153,7 +154,7 @@ public class AvaliacaoRepository implements PanacheRepository<Avaliacao> {
 	        LocalDate fimSemana = inicioSemana.plusDays(6);
 
 	        resultado.put("semana", consultarClassificacao(unidade,
-	            "cast(data as date) between cast(:inicioSemana as date) and cast(:fimSemana as date)",
+	            DataTextoSql.entre("data", "cast(:inicioSemana as date)", "cast(:fimSemana as date)"),
 	            Map.of("inicioSemana", inicioSemana.toString(), "fimSemana", fimSemana.toString())
 	        ));
 
@@ -162,13 +163,14 @@ public class AvaliacaoRepository implements PanacheRepository<Avaliacao> {
 	        int ano = data.getYear();
 
 	        resultado.put("mes", consultarClassificacao(unidade,
-	            "extract(month from cast(data as date)) = cast(:mes as int) and extract(year from cast(data as date)) = cast(:ano as int)",
+	            DataTextoSql.entre("data", "make_date(cast(:ano as int), cast(:mes as int), 1)",
+	                "make_date(cast(:ano as int), cast(:mes as int), 1) + interval '1 month' - interval '1 day'"),
 	            Map.of("mes", mes, "ano", ano)
 	        ));
 
 	        // Consulta para o ano
 	        resultado.put("ano", consultarClassificacao(unidade,
-	            "extract(year from cast(data as date)) = cast(:ano as int)",
+	            DataTextoSql.entre("data", "make_date(cast(:ano as int), 1, 1)", "make_date(cast(:ano as int), 12, 31)"),
 	            Map.of("ano", ano)
 	        ));
 
@@ -216,8 +218,8 @@ public class AvaliacaoRepository implements PanacheRepository<Avaliacao> {
 	public long contagemDeAtendimentos(String unidade, String data) {
 		String sql = "";
 
-		sql = "SELECT COUNT(*) FROM avaliacao WHERE unidade = :unidade and to_date(data, 'YYYY/MM/DD') between (cast(:dt as date) - interval '30 day') and cast("
-				+ ":dt as date)";
+		sql = "SELECT COUNT(*) FROM avaliacao WHERE unidade = :unidade and "
+				+ DataTextoSql.entre("data", "cast(:dt as date) - interval '30 day'", "cast(:dt as date)");
 		return ((Number) entityManager.createNativeQuery(sql).setParameter("unidade", unidade).setParameter("dt", data).getSingleResult())
 				.longValue();
 	}
@@ -226,8 +228,8 @@ public class AvaliacaoRepository implements PanacheRepository<Avaliacao> {
 	public long contagemDeAtendimentosHoje(String unidade, String data) {
 		String sql = "";
 
-		sql = "SELECT COUNT(*) FROM avaliacao WHERE unidade = :unidade and to_date(data, 'YYYY/MM/DD') = cast("
-				+ ":dt as date)";
+		sql = "SELECT COUNT(*) FROM avaliacao WHERE unidade = :unidade and "
+				+ DataTextoSql.igual("data", "cast(:dt as date)");
 		return ((Number) entityManager.createNativeQuery(sql).setParameter("unidade", unidade).setParameter("dt", data).getSingleResult())
 				.longValue();
 	}
@@ -239,7 +241,7 @@ public class AvaliacaoRepository implements PanacheRepository<Avaliacao> {
 				+ "INNER JOIN bam b ON b.avaliacao_idavaliacao = a.idavaliacao "
 				+ "INNER JOIN registro r ON b.registro_idregistro = r.idregistro "
 				+ "WHERE a.unidade = :unidade "
-				+ "AND to_date(a.data, 'YYYY/MM/DD') = cast(:dt as date) "
+				+ "AND " + DataTextoSql.igual("a.data", "cast(:dt as date)") + " "
 				+ "AND NULLIF(TRIM(r.setor), '') IS NOT NULL "
 				+ "AND UPPER(TRIM(r.setor)) <> 'SEM SETOR' "
 				+ "GROUP BY TRIM(r.setor) "
@@ -254,8 +256,7 @@ public class AvaliacaoRepository implements PanacheRepository<Avaliacao> {
 				+ "INNER JOIN bam b ON b.avaliacao_idavaliacao = a.idavaliacao "
 				+ "INNER JOIN registro r ON b.registro_idregistro = r.idregistro "
 				+ "WHERE a.unidade = :unidade "
-				+ "AND to_date(a.data, 'YYYY/MM/DD') BETWEEN cast(:dt as date) - interval '6 day' "
-				+ "AND cast(:dt as date) "
+				+ "AND " + DataTextoSql.entre("a.data", "cast(:dt as date) - interval '6 day'", "cast(:dt as date)") + " "
 				+ "AND NULLIF(TRIM(r.setor), '') IS NOT NULL "
 				+ "AND UPPER(TRIM(r.setor)) <> 'SEM SETOR' "
 				+ "GROUP BY TRIM(r.setor) "
@@ -270,8 +271,8 @@ public class AvaliacaoRepository implements PanacheRepository<Avaliacao> {
 				+ "INNER JOIN bam b ON b.avaliacao_idavaliacao = a.idavaliacao "
 				+ "INNER JOIN registro r ON b.registro_idregistro = r.idregistro "
 				+ "WHERE a.unidade = :unidade "
-				+ "AND to_date(a.data, 'YYYY/MM/DD') >= date_trunc('month', cast(:dt as date))::date "
-				+ "AND to_date(a.data, 'YYYY/MM/DD') < (date_trunc('month', cast(:dt as date))::date + interval '1 month') "
+				+ "AND " + DataTextoSql.entre("a.data", "date_trunc('month', cast(:dt as date))",
+						"date_trunc('month', cast(:dt as date)) + interval '1 month' - interval '1 day'") + " "
 				+ "AND NULLIF(TRIM(r.setor), '') IS NOT NULL "
 				+ "AND UPPER(TRIM(r.setor)) <> 'SEM SETOR' "
 				+ "GROUP BY TRIM(r.setor) "
@@ -286,8 +287,8 @@ public class AvaliacaoRepository implements PanacheRepository<Avaliacao> {
 				+ "INNER JOIN bam b ON b.avaliacao_idavaliacao = a.idavaliacao "
 				+ "INNER JOIN registro r ON b.registro_idregistro = r.idregistro "
 				+ "WHERE a.unidade = :unidade "
-				+ "AND to_date(a.data, 'YYYY/MM/DD') >= date_trunc('year', cast(:dt as date))::date "
-				+ "AND to_date(a.data, 'YYYY/MM/DD') < (date_trunc('year', cast(:dt as date))::date + interval '1 year') "
+				+ "AND " + DataTextoSql.entre("a.data", "date_trunc('year', cast(:dt as date))",
+						"date_trunc('year', cast(:dt as date)) + interval '1 year' - interval '1 day'") + " "
 				+ "AND NULLIF(TRIM(r.setor), '') IS NOT NULL "
 				+ "AND UPPER(TRIM(r.setor)) <> 'SEM SETOR' "
 				+ "GROUP BY TRIM(r.setor) "
