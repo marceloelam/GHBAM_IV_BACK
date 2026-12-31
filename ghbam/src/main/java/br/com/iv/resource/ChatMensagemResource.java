@@ -13,7 +13,10 @@ import br.com.iv.entity.ChatConversaLimpa;
 import br.com.iv.entity.ChatMensagem;
 import br.com.iv.repository.ChatConversaLimpaRepository;
 import br.com.iv.repository.ChatMensagemRepository;
+import br.com.iv.repository.ServidorRepository;
+import br.com.iv.service.ChatPacienteService;
 import br.com.iv.security.AuthenticatedUser;
+import br.com.iv.security.ChatSalas;
 import br.com.iv.security.SecurityPermissionService;
 import br.com.iv.ws.ChatPresenceEndpoint;
 import jakarta.enterprise.context.RequestScoped;
@@ -61,6 +64,12 @@ public class ChatMensagemResource {
     @Inject
     ObjectMapper objectMapper;
 
+    @Inject
+    ChatPacienteService chatPacienteService;
+
+    @Inject
+    ServidorRepository servidorRepository;
+
     @Context
     ContainerRequestContext requestContext;
 
@@ -70,12 +79,14 @@ public class ChatMensagemResource {
                            @QueryParam("unidade") String unidade,
                            @QueryParam("remetenteMatricula") String remetenteMatricula,
                            @QueryParam("destinatarioMatricula") String destinatarioMatricula,
-                           @QueryParam("desdeId") Integer desdeId) {
+                           @QueryParam("desdeId") Integer desdeId,
+                           @QueryParam("antesDeId") Integer antesDeId) {
         String usuarioMatricula = matriculaDaSessao(remetenteMatricula);
         if (usuarioMatricula.isBlank()) return naoAutenticado();
         String tipoNormalizado = normalizarTipo(tipo);
         String unidadeNormalizada = unidadeDaSessao(unidade);
         int desde = desdeId == null || desdeId < 0 ? 0 : desdeId;
+        boolean anteriores = antesDeId != null && antesDeId > 0;
 
         List<ChatMensagem> mensagens;
         if ("private".equals(tipoNormalizado)) {
@@ -86,13 +97,19 @@ public class ChatMensagemResource {
                 if (unidadeNormalizada.isBlank()) {
                     return Response.status(Response.Status.BAD_REQUEST).entity("Parametro 'unidade' obrigatorio.").build();
                 }
-                mensagens = chatMensagemRepository.listarPrivado(unidadeNormalizada, usuarioMatricula, destinatario, desde, LIMITE_MENSAGENS);
+                mensagens = anteriores
+                        ? chatMensagemRepository.listarPrivadoAnteriores(unidadeNormalizada, usuarioMatricula, destinatario, antesDeId, LIMITE_MENSAGENS)
+                        : chatMensagemRepository.listarPrivado(unidadeNormalizada, usuarioMatricula, destinatario, desde, LIMITE_MENSAGENS);
             }
         } else {
             if (unidadeNormalizada.isBlank()) {
                 return Response.status(Response.Status.BAD_REQUEST).entity("Parametro 'unidade' obrigatorio.").build();
             }
-            mensagens = chatMensagemRepository.listarSala(unidadeNormalizada, safeOrDefault(sala, "geral"), desde, LIMITE_MENSAGENS);
+            String salaNormalizada = safeOrDefault(sala, "geral");
+            if (!podeNaSala(salaNormalizada)) return salaRestrita();
+            mensagens = anteriores
+                    ? chatMensagemRepository.listarSalaAnteriores(unidadeNormalizada, salaNormalizada, antesDeId, LIMITE_MENSAGENS)
+                    : chatMensagemRepository.listarSala(unidadeNormalizada, salaNormalizada, desde, LIMITE_MENSAGENS);
         }
 
         return Response.ok(ordenarVisiveis(semAlertaVigilanciaSeNaoCabe(mensagens), usuarioMatricula)).build();
@@ -110,6 +127,7 @@ public class ChatMensagemResource {
         if (!unidadeSessao.isBlank()) {
             chatMensagemRepository.listarUrgentesSala(unidadeSessao, desde, 20).stream()
                     .filter(m -> !usuarioMatricula.equals(m.getRemetenteMatricula()))
+                    .filter(m -> podeNaSala(m.getSala()))
                     .forEach(lista::add);
         }
         return Response.ok(ordenarVisiveis(semAlertaVigilanciaSeNaoCabe(lista), usuarioMatricula)).build();
@@ -140,6 +158,64 @@ public class ChatMensagemResource {
     public Response online(@QueryParam("unidade") String unidade) {
         if (matriculaDaSessao(null).isBlank()) return naoAutenticado();
         return Response.ok(ChatPresenceEndpoint.conectadosNaUnidade(unidadeDaSessao(unidade))).build();
+    }
+
+    /** Foto do colega, pela matricula (quem chega so pelo tempo real vem sem foto). 204 quando nao ha. */
+    @GET
+    @Path("/foto/{matricula}")
+    @Produces("image/jpeg")
+    public Response foto(@PathParam("matricula") String matricula) {
+        if (matriculaDaSessao(null).isBlank()) return Response.status(Response.Status.UNAUTHORIZED).build();
+        String m = safe(matricula);
+        var servidor = m.isEmpty() || m.length() > 20 ? null : servidorRepository.localizarMatricula(m);
+        String base64 = servidor == null ? "" : safe(servidor.getFoto());
+        if (base64.isEmpty()) return Response.noContent().build();
+        try {
+            byte[] bytes = java.util.Base64.getDecoder()
+                    .decode(base64.substring(base64.indexOf(',') + 1).replaceAll("\\s+", ""));
+            return Response.ok(bytes).header("Cache-Control", "private, max-age=3600").build();
+        } catch (IllegalArgumentException e) {
+            return Response.noContent().build();
+        }
+    }
+
+    /** Pacientes da unidade para citar na mensagem: numero do BAM ou parte do nome. */
+    @GET
+    @Path("/pacientes")
+    public Response pacientes(@QueryParam("termo") String termo) {
+        AuthenticatedUser user = usuarioDaSessao();
+        if (user == null) return naoAutenticado();
+        if (!ChatPacienteService.podeVerPaciente(user)) return semAcessoAoPaciente();
+        return Response.ok(chatPacienteService.buscar(termo, unidadeDaSessao(user.unidade()))).build();
+    }
+
+    /** Cartao do paciente citado (nome, risco e etapa atual), para quem ja pode ver o BAM no sistema. */
+    @GET
+    @Path("/pacientes/{idbam}")
+    public Response paciente(@PathParam("idbam") int idbam) {
+        AuthenticatedUser user = usuarioDaSessao();
+        if (user == null) return naoAutenticado();
+        if (!ChatPacienteService.podeVerPaciente(user)) return semAcessoAoPaciente();
+        Map<String, Object> cartao = chatPacienteService.cartao(idbam, unidadeDaSessao(user.unidade()));
+        return cartao == null
+                ? Response.status(Response.Status.NOT_FOUND).entity(Map.of("erro", "BAM não encontrado nesta unidade.")).build()
+                : Response.ok(cartao).build();
+    }
+
+    /** Tudo o que foi falado sobre o atendimento e que a pessoa pode ler. */
+    @GET
+    @Path("/pacientes/{idbam}/conversa")
+    public Response conversaDoPaciente(@PathParam("idbam") int idbam) {
+        AuthenticatedUser user = usuarioDaSessao();
+        if (user == null) return naoAutenticado();
+        if (!ChatPacienteService.podeVerPaciente(user)) return semAcessoAoPaciente();
+        return Response.ok(ordenarVisiveis(chatMensagemRepository.listarDoBam(idbam, unidadeDaSessao(user.unidade()),
+                user.matricula(), ChatSalas.permitidas(user), LIMITE_MENSAGENS), user.matricula())).build();
+    }
+
+    private Response semAcessoAoPaciente() {
+        return Response.status(Response.Status.FORBIDDEN)
+                .entity(Map.of("erro", "Seu acesso não permite ver dados de pacientes.")).build();
     }
 
     @GET
@@ -206,13 +282,13 @@ public class ChatMensagemResource {
         if (request == null || request.messageId == null || usuarioMatricula.isBlank()) {
             return Response.status(Response.Status.BAD_REQUEST).entity("Mensagem e matricula sao obrigatorias.").build();
         }
-        int atualizadas = chatMensagemRepository.marcarVisualizada(request.messageId, usuarioMatricula);
+        ChatMensagem mensagem = buscar(request.messageId);
+        int atualizadas = mensagem == null || !"private".equals(mensagem.getTipo())
+                || !usuarioMatricula.equals(mensagem.getDestinatarioMatricula()) ? 0
+                : chatMensagemRepository.marcarVisualizadaAte(request.messageId, mensagem.getRemetenteMatricula(), usuarioMatricula);
         if (atualizadas > 0) {
-            ChatMensagem mensagem = buscar(request.messageId);
-            if (mensagem != null) {
-                publicar(Map.of("event", "read", "messageId", String.valueOf(request.messageId),
-                        "conversationKey", "private:" + usuarioMatricula), mensagem.getRemetenteMatricula());
-            }
+            publicar(Map.of("event", "read", "messageId", String.valueOf(request.messageId),
+                    "conversationKey", "private:" + usuarioMatricula), mensagem.getRemetenteMatricula());
         }
         return Response.ok(Map.of("visualizada", atualizadas > 0)).build();
     }
@@ -226,6 +302,8 @@ public class ChatMensagemResource {
         if (user == null) return naoAutenticado();
         String nome = safeOrDefault(user.nome(), user.matricula());
         String unidadeSessao = unidadeDaSessao(user.unidade());
+        ChatMensagem alvo = buscar(id);
+        if (alvo != null && "room".equals(alvo.getTipo()) && !podeNaSala(alvo.getSala())) return salaRestrita();
         int n = chatMensagemRepository.registrarCiencia(id, user.matricula(), nome, unidadeSessao);
         if (n == 0) {
             ChatMensagem atual = buscar(id);
@@ -253,7 +331,7 @@ public class ChatMensagemResource {
             evento.put("trecho", texto.length() > 160 ? texto.substring(0, 160) + "…" : texto);
         }
         if (mensagem != null && "room".equals(mensagem.getTipo())) {
-            publicarUnidade(mensagem.getUnidade(), evento);
+            publicarSala(mensagem.getUnidade(), mensagem.getSala(), evento);
         } else if (mensagem != null) {
             publicar(evento, mensagem.getRemetenteMatricula(), mensagem.getDestinatarioMatricula());
         }
@@ -282,6 +360,8 @@ public class ChatMensagemResource {
                     .build();
         }
 
+        if ("room".equals(tipo) && !podeNaSala(request.sala)) return salaRestrita();
+
         if (temAnexo && !"private".equals(tipo)) {
             return Response.status(Response.Status.BAD_REQUEST)
                     .entity("Envio de arquivos permitido somente em conversa privada.")
@@ -298,7 +378,17 @@ public class ChatMensagemResource {
             return Response.status(Response.Status.BAD_REQUEST).entity("Arquivo maior que 5 MB.").build();
         }
 
+        Integer idbam = request.idbam != null && request.idbam > 0 ? request.idbam : null;
+        if (idbam != null) {
+            if (!ChatPacienteService.podeVerPaciente(user)) return semAcessoAoPaciente();
+            if (!chatPacienteService.existe(idbam, unidade)) {
+                return Response.status(Response.Status.BAD_REQUEST)
+                        .entity(Map.of("erro", "BAM " + idbam + " não encontrado nesta unidade.")).build();
+            }
+        }
+
         ChatMensagem mensagem = new ChatMensagem();
+        mensagem.setIdbam(idbam);
         mensagem.setTipo(tipo);
         mensagem.setSala(safeOrDefault(request.sala, "geral"));
         mensagem.setUnidade(unidade);
@@ -320,11 +410,16 @@ public class ChatMensagemResource {
             mensagem.setAnexoConteudo(safe(request.anexo.conteudo));
         }
 
+        if (request.reenvioSegundos != null && request.reenvioSegundos >= 0) {
+            ChatMensagem jaEnviada = chatMensagemRepository.buscarJaEnviada(mensagem, Math.min(request.reenvioSegundos, 86400));
+            if (jaEnviada != null) return Response.ok(toDto(jaEnviada)).build();
+        }
+
         mensagem.persist();
         ChatMensagemDto dto = toDto(mensagem);
         Map<String, Object> evento = Map.of("event", "message", "message", dto);
         if ("private".equals(tipo)) publicar(evento, destinatarioMatricula, remetenteMatricula);
-        else publicarUnidade(unidade, evento);
+        else publicarSala(unidade, mensagem.getSala(), evento);
         return Response.ok(dto).build();
     }
 
@@ -375,9 +470,19 @@ public class ChatMensagemResource {
         }
     }
 
-    private void publicarUnidade(String unidade, Map<String, Object> evento) {
+    private boolean podeNaSala(String sala) {
+        AuthenticatedUser user = usuarioDaSessao();
+        return (user == null && legadoPermitido()) || ChatSalas.podeAcessar(user, sala);
+    }
+
+    private Response salaRestrita() {
+        return Response.status(Response.Status.FORBIDDEN)
+                .entity(Map.of("erro", "Sala restrita aos profissionais deste grupo.")).build();
+    }
+
+    private void publicarSala(String unidade, String sala, Map<String, Object> evento) {
         try {
-            ChatPresenceEndpoint.publicarParaUnidade(unidade, objectMapper.writeValueAsString(evento));
+            ChatPresenceEndpoint.publicarParaSala(unidade, sala, objectMapper.writeValueAsString(evento));
         } catch (Exception ignored) {
             // Idem.
         }
@@ -414,6 +519,7 @@ public class ChatMensagemResource {
     private ChatMensagemDto toDto(ChatMensagem mensagem) {
         ChatMensagemDto dto = new ChatMensagemDto();
         dto.id = String.valueOf(mensagem.getIdchatmensagem());
+        dto.idbam = mensagem.getIdbam();
         dto.type = mensagem.getTipo();
         dto.tipo = mensagem.getTipo();
         dto.room = mensagem.getSala();
@@ -504,6 +610,10 @@ public class ChatMensagemResource {
         public String destinatarioNome;
         public String destinatarioFoto;
         public String prioridade;
+        /** Só no reenvio: segundos desde a primeira tentativa (evita gravar a mesma mensagem duas vezes). */
+        public Long reenvioSegundos;
+        /** Atendimento do paciente citado (opcional). */
+        public Integer idbam;
         public ChatAnexoDto anexo;
     }
 
@@ -532,6 +642,7 @@ public class ChatMensagemResource {
 
     public static class ChatMensagemDto {
         public String id;
+        public Integer idbam;
         public String type;
         public String tipo;
         public String room;

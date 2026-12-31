@@ -1,6 +1,9 @@
 package br.com.iv.ws;
 
+import java.util.Set;
+
 import br.com.iv.security.AuthenticatedUser;
+import br.com.iv.security.ChatSalas;
 import br.com.iv.security.SecurityPermissionService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.control.ActivateRequestContext;
@@ -13,7 +16,7 @@ public class ChatSocketAuth {
     @Inject
     SecurityPermissionService securityPermissionService;
 
-    public record Identidade(String matricula, String nome, String unidade, String cargo) { }
+    public record Identidade(String matricula, String nome, String unidade, String cargo, Set<String> salas) { }
 
     @ActivateRequestContext
     public Identidade autenticar(String token) {
@@ -23,6 +26,6 @@ public class ChatSocketAuth {
         if (user == null || user.matricula() == null || user.matricula().isBlank()) return null;
         if (!user.hasPermission("pchatprofissionais") && !user.hasPermission("kadm")) return null;
         String unidade = securityPermissionService.unidadeDoAuthorization(authorization);
-        return new Identidade(user.matricula(), user.nome(), unidade == null || unidade.isBlank() ? user.unidade() : unidade, user.cargo());
+        return new Identidade(user.matricula(), user.nome(), unidade == null || unidade.isBlank() ? user.unidade() : unidade, user.cargo(), ChatSalas.permitidas(user));
     }
 }

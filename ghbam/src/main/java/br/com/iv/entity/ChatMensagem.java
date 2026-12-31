@@ -84,6 +84,9 @@ public class ChatMensagem extends PanacheEntityBase implements Serializable {
     @Column(name = "ciencia_por", length = 120)
     private String cienciaPor;
 
+    /** Atendimento citado na mensagem (opcional). */
+    private Integer idbam;
+
     @PrePersist
     protected void onCreate() {
         if (criadoEm == null) {

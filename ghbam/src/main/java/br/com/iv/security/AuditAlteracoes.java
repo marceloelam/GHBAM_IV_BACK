@@ -120,12 +120,12 @@ public class AuditAlteracoes implements Interceptor {
                 String depois = texto(novo);
                 if (antes.equals(depois)) continue;
                 if (antes.isEmpty() && depois.equals("não")) continue;
-                if (sigiloso(nomes[i])) campos.add(nomes[i] + ": alterado");
+                if (sigiloso(nomes[i]) || conversa(entidade, nomes[i])) campos.add(nomes[i] + ": alterado");
                 else campos.add(nomes[i] + ": " + exibir(antes) + " → " + exibir(depois));
             } else if (!"excluiu".equals(acao)) {
                 String valor = texto(novo);
                 if (valor.isEmpty() || valor.equals("não") || valor.equals("0")) continue;
-                campos.add(nomes[i] + (sigiloso(nomes[i]) ? ": informado" : ": " + exibir(valor)));
+                campos.add(nomes[i] + (sigiloso(nomes[i]) || conversa(entidade, nomes[i]) ? ": informado" : ": " + exibir(valor)));
             }
         }
         if (anterior != null && campos.isEmpty()) return null;
@@ -177,6 +177,11 @@ public class AuditAlteracoes implements Interceptor {
         }
         String resumo = String.join(", ", campos);
         return resumo.length() <= LIMITE_RESUMO ? resumo : resumo.substring(0, LIMITE_RESUMO) + "…";
+    }
+
+    /** O texto do chat fica só no chat: o log guarda quem enviou, para quem e quando. */
+    private static boolean conversa(String entidade, String campo) {
+        return "ChatMensagem".equals(entidade) && "mensagem".equals(campo);
     }
 
     static boolean sigiloso(String campo) {

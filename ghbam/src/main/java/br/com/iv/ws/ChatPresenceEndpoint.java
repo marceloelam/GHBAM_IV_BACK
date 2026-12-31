@@ -10,6 +10,7 @@ import java.util.concurrent.TimeUnit;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import br.com.iv.security.ChatSalas;
 import jakarta.inject.Inject;
 import jakarta.websocket.CloseReason;
 import jakarta.websocket.OnClose;
@@ -38,6 +39,10 @@ public class ChatPresenceEndpoint {
     });
     private static final String IDENTITY = "identity";
     private static final String UNIT = "unit";
+    private static final String SALAS = "salas";
+    private static final String TOKEN = "token";
+    private static final String CONFERIDA_EM = "conferidaEm";
+    private static final long CONFERIR_A_CADA_MS = 60_000;
 
     @Inject ObjectMapper objectMapper;
     @Inject ChatSocketAuth chatSocketAuth;
@@ -67,7 +72,11 @@ public class ChatPresenceEndpoint {
             if ("auth".equals(type)) { autenticar(sender, event.path("token").asText("")); return; }
             Object identity = sender.getUserProperties().get(IDENTITY);
             if (identity == null) return;
-            if ("ping".equals(type)) { sender.getAsyncRemote().sendText("{\"event\":\"pong\"}"); return; }
+            if ("ping".equals(type)) {
+                sender.getAsyncRemote().sendText("{\"event\":\"pong\"}");
+                conferirSessao(sender);
+                return;
+            }
             // typing (pontinhos "digitando") e delivered (✓✓ cinza: chegou na tela do destinatário) são só repassados.
             if (!"typing".equals(type) && !"delivered".equals(type)) return;
             String recipient = event.path("destinatarioMatricula").asText("");
@@ -79,24 +88,48 @@ public class ChatPresenceEndpoint {
                     "type", event.path("type").asText(""), "room", event.path("room").asText(""),
                     "digitando", event.path("digitando").asBoolean(true), "messageId", event.path("messageId").asText("")));
             if (!recipient.isBlank()) enviar(BY_USER.get(recipient), json, sender);
-            else enviar(BY_UNIT.get(String.valueOf(sender.getUserProperties().get(UNIT))), json, sender);
+            else enviar(daSala(String.valueOf(sender.getUserProperties().get(UNIT)), event.path("room").asText("")), json, sender);
         } catch (Exception ignored) { }
+    }
+
+    private ChatSocketAuth.Identidade identidade(String token) {
+        // Sem requisicao HTTP: o municipio vem do proprio token (banco certo para validar a sessao).
+        br.com.iv.plataforma.municipio.MunicipioRoteamento municipios = io.quarkus.arc.Arc.container()
+                .instance(br.com.iv.plataforma.municipio.MunicipioRoteamento.class).get();
+        ChatSocketAuth.Identidade[] ref = new ChatSocketAuth.Identidade[1];
+        municipios.executarEm(municipios.municipioDoToken(token), () -> ref[0] = chatSocketAuth.autenticar(token));
+        return ref[0];
+    }
+
+    /**
+     * A autenticacao acontecia so na abertura: quem saiu do sistema seguia "online" enquanto a aba existisse.
+     * Agora, no ping (no maximo uma vez por minuto), a sessao encerrada ou sem permissao e desconectada.
+     */
+    private void conferirSessao(Session session) {
+        long agora = System.currentTimeMillis();
+        if (!(session.getUserProperties().get(CONFERIDA_EM) instanceof Long ultima) || agora - ultima < CONFERIR_A_CADA_MS) return;
+        session.getUserProperties().put(CONFERIDA_EM, agora);
+        AUTH.submit(() -> {
+            try {
+                if (identidade(String.valueOf(session.getUserProperties().get(TOKEN))) == null) fechar(session, "sessao-encerrada");
+            } catch (Exception ignored) {
+                // Banco fora do ar nao derruba o chat: confere de novo no proximo minuto.
+            }
+        });
     }
 
     private void autenticar(Session session, String token) {
         if (session.getUserProperties().get(IDENTITY) != null) return;
         AUTH.submit(() -> {
             try {
-                // Sem requisicao HTTP: o municipio vem do proprio token (banco certo para validar a sessao).
-                br.com.iv.plataforma.municipio.MunicipioRoteamento municipios = io.quarkus.arc.Arc.container()
-                        .instance(br.com.iv.plataforma.municipio.MunicipioRoteamento.class).get();
-                ChatSocketAuth.Identidade[] ref = new ChatSocketAuth.Identidade[1];
-                municipios.executarEm(municipios.municipioDoToken(token), () -> ref[0] = chatSocketAuth.autenticar(token));
-                ChatSocketAuth.Identidade id = ref[0];
+                ChatSocketAuth.Identidade id = identidade(token);
                 if (id == null) { fechar(session, "auth-invalida"); return; }
+                session.getUserProperties().put(TOKEN, token);
+                session.getUserProperties().put(CONFERIDA_EM, System.currentTimeMillis());
                 session.getUserProperties().put(IDENTITY, id.matricula());
                 session.getUserProperties().put("nome", id.nome() == null ? "" : id.nome());
                 session.getUserProperties().put("cargo", id.cargo() == null ? "" : id.cargo());
+                session.getUserProperties().put(SALAS, id.salas());
                 String unit = id.unidade() == null ? "" : id.unidade().trim().toLowerCase();
                 session.getUserProperties().put(UNIT, unit);
                 boolean primeiraAba = !BY_USER.containsKey(id.matricula());
@@ -149,10 +182,18 @@ public class ChatPresenceEndpoint {
         for (String m : matriculas) if (m != null && !m.isBlank()) enviar(BY_USER.get(m), json, null);
     }
 
-    /** Mensagem de sala: todos os conectados na unidade (a tela filtra a sala). */
-    public static void publicarParaUnidade(String unidade, String json) {
+    /** Mensagem de sala: só os conectados da unidade que podem entrar nela. */
+    public static void publicarParaSala(String unidade, String sala, String json) {
         if (unidade == null) return;
-        enviar(BY_UNIT.get(unidade.trim().toLowerCase()), json, null);
+        enviar(daSala(unidade.trim().toLowerCase(), sala), json, null);
+    }
+
+    private static Set<Session> daSala(String unidade, String sala) {
+        Set<Session> daUnidade = BY_UNIT.getOrDefault(unidade, Set.of());
+        if (sala == null || sala.isBlank() || ChatSalas.GERAL.equals(sala)) return daUnidade;
+        return daUnidade.stream()
+                .filter(s -> s.getUserProperties().get(SALAS) instanceof Set<?> salas && salas.contains(sala))
+                .collect(java.util.stream.Collectors.toSet());
     }
 
     private static void enviar(Set<Session> sessions, String json, Session excluir) {
