@@ -46,6 +46,13 @@ public class AlmoxFechamentoItem extends PanacheEntityBase {
     @Column(name = "qtdperdas", nullable = false, precision = 14, scale = 3)
     public BigDecimal qtdPerdas;
 
+    /** Recebido de outras unidades menos enviado a elas. */
+    @Column(name = "qtdtransferencias", nullable = false, precision = 14, scale = 3)
+    public BigDecimal qtdTransferencias;
+
+    @Column(name = "valortransferencias", nullable = false, precision = 18, scale = 2)
+    public BigDecimal valorTransferencias;
+
     @Column(name = "qtdajustes", nullable = false, precision = 14, scale = 3)
     public BigDecimal qtdAjustes;
 

@@ -25,6 +25,8 @@ public final class AlmoxRules {
     public static final String MOV_AJUSTE = "AJUSTE";
     public static final String MOV_PERDA = "PERDA";
     public static final String MOV_DEVOLUCAO = "DEVOLUCAO";
+    public static final String MOV_TRANSF_SAIDA = "TRANSF_SAIDA";
+    public static final String MOV_TRANSF_ENTRADA = "TRANSF_ENTRADA";
 
     public static final Set<String> MOTIVOS_PERDA = Set.of("VENCIDO", "AVARIA", "QUEBRA", "EXTRAVIO", "OUTRO");
 
@@ -196,6 +198,31 @@ public final class AlmoxRules {
                 : (minimo == null ? BigDecimal.ZERO : minimo.multiply(BigDecimal.valueOf(2)));
         BigDecimal falta = alvo.subtract(saldo == null ? BigDecimal.ZERO : saldo);
         return falta.signum() > 0 ? falta : BigDecimal.ZERO;
+    }
+
+    // ---- Empenho e recebimento ----
+    public static final String EMPENHO_ATIVO = "ATIVO";
+    public static final String EMPENHO_ENCERRADO = "ENCERRADO";
+    public static final String REC_PROVISORIO = "PROVISORIO";
+    public static final String REC_DEFINITIVO = "DEFINITIVO";
+    public static final String REC_RECUSADO = "RECUSADO";
+
+    /** Seguir sem saldo no empenho exige motivo; quem ja estava negativo e nao piorou nao e perguntado de novo. */
+    public static boolean empenhoPiorou(BigDecimal antes, BigDecimal depois) {
+        return depois.signum() < 0 && depois.compareTo(antes) < 0;
+    }
+
+    // ---- Transferencia entre unidades ----
+    public static final String TR_ENVIADA = "ENVIADA";
+    public static final String TR_RECEBIDA = "RECEBIDA";
+    public static final String TR_DIVERGENTE = "DIVERGENTE";
+    public static final String TR_CANCELADA = "CANCELADA";
+
+    /** Mesmo material em outra unidade: mesma medida e mesmo codigo ou mesma descricao. */
+    public static boolean mesmoMaterial(String codigoA, String descricaoA, String medidaA, String codigoB, String descricaoB, String medidaB) {
+        if (!normalizar(medidaA).equals(normalizar(medidaB))) return false;
+        String codigo = normalizar(codigoA);
+        return !codigo.isEmpty() && codigo.equals(normalizar(codigoB)) || normalizar(descricaoA).equals(normalizar(descricaoB));
     }
 
     // ---- Patrimonio ----

@@ -92,6 +92,18 @@ class AlmoxRulesTest {
     }
 
     @Test
+    void empenhoETransferencia() {
+        assertTrue(AlmoxRules.empenhoPiorou(n("10"), n("-1")));
+        assertFalse(AlmoxRules.empenhoPiorou(n("-5"), n("-5")));
+        assertFalse(AlmoxRules.empenhoPiorou(n("-5"), n("-1")));
+        assertFalse(AlmoxRules.empenhoPiorou(n("10"), n("0")));
+        assertTrue(AlmoxRules.mesmoMaterial("L1", "LUVA", "CX", "l1", "LUVA M", "CX"));
+        assertTrue(AlmoxRules.mesmoMaterial(null, "LUVA", "CX", "L9", "luva", "CX"));
+        assertFalse(AlmoxRules.mesmoMaterial("L1", "LUVA", "CX", "L1", "LUVA", "UN"));
+        assertFalse(AlmoxRules.mesmoMaterial(null, "LUVA", "CX", null, "PAPEL", "CX"));
+    }
+
+    @Test
     void inventarioECompetencia() {
         assertEquals(0, n("66.7").compareTo(AlmoxRules.acuracia(2, 3)));
         assertEquals(null, AlmoxRules.acuracia(0, 0));

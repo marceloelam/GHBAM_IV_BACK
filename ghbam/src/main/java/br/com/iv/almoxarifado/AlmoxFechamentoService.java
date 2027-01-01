@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * Fechamento mensal: saldo inicial + entradas - saidas - perdas +/- ajustes = saldo final, em
+ * Fechamento mensal: saldo inicial + entradas - saidas - perdas +/- transferencias +/- ajustes = saldo final, em
  * quantidade e valor. Sai das movimentacoes, que nunca sao alteradas nem lancadas com data
  * passada; fechar guarda o retrato do mes para a contabilidade.
  */
@@ -97,18 +97,19 @@ public class AlmoxFechamentoService {
                 // Devolucao do setor abate a saida.
                 case AlmoxRules.MOV_SAIDA, AlmoxRules.MOV_DEVOLUCAO -> { l.qtdSaidas = l.qtdSaidas.subtract(q); l.valorSaidas = l.valorSaidas.subtract(v); }
                 case AlmoxRules.MOV_PERDA -> { l.qtdPerdas = l.qtdPerdas.subtract(q); l.valorPerdas = l.valorPerdas.subtract(v); }
+                case AlmoxRules.MOV_TRANSF_SAIDA, AlmoxRules.MOV_TRANSF_ENTRADA -> { l.qtdTransferencias = l.qtdTransferencias.add(q); l.valorTransferencias = l.valorTransferencias.add(v); }
                 default -> { l.qtdAjustes = l.qtdAjustes.add(q); l.valorAjustes = l.valorAjustes.add(v); }
             }
         }
         List<AlmoxFechamentoItem> itens = new ArrayList<>();
         for (AlmoxFechamentoItem l : porItem.values()) {
-            l.qtdFinal = l.qtdInicial.add(l.qtdEntradas).subtract(l.qtdSaidas).subtract(l.qtdPerdas).add(l.qtdAjustes);
-            l.valorFinal = l.valorInicial.add(l.valorEntradas).subtract(l.valorSaidas).subtract(l.valorPerdas).add(l.valorAjustes);
+            l.qtdFinal = l.qtdInicial.add(l.qtdEntradas).subtract(l.qtdSaidas).subtract(l.qtdPerdas).add(l.qtdTransferencias).add(l.qtdAjustes);
+            l.valorFinal = l.valorInicial.add(l.valorEntradas).subtract(l.valorSaidas).subtract(l.valorPerdas).add(l.valorTransferencias).add(l.valorAjustes);
             if (l.qtdFinal.signum() == 0) {
                 l.valorAjustes = l.valorAjustes.subtract(l.valorFinal);
                 l.valorFinal = BigDecimal.ZERO;
             }
-            boolean parado = List.of(l.qtdInicial, l.qtdEntradas, l.qtdSaidas, l.qtdPerdas, l.qtdAjustes).stream().allMatch(x -> x.signum() == 0);
+            boolean parado = List.of(l.qtdInicial, l.qtdEntradas, l.qtdSaidas, l.qtdPerdas, l.qtdTransferencias, l.qtdAjustes).stream().allMatch(x -> x.signum() == 0);
             if (!parado) itens.add(l);
         }
         itens.sort(Comparator.comparing(i -> i.descricao));
@@ -137,8 +138,8 @@ public class AlmoxFechamentoService {
         l.unidadeMedida = i.unidadeMedida;
         l.grupo = i.grupo;
         BigDecimal z = BigDecimal.ZERO;
-        l.qtdInicial = l.qtdEntradas = l.qtdSaidas = l.qtdPerdas = l.qtdAjustes = l.qtdFinal = z;
-        l.valorInicial = l.valorEntradas = l.valorSaidas = l.valorPerdas = l.valorAjustes = l.valorFinal = z;
+        l.qtdInicial = l.qtdEntradas = l.qtdSaidas = l.qtdPerdas = l.qtdTransferencias = l.qtdAjustes = l.qtdFinal = z;
+        l.valorInicial = l.valorEntradas = l.valorSaidas = l.valorPerdas = l.valorTransferencias = l.valorAjustes = l.valorFinal = z;
         return l;
     }
 

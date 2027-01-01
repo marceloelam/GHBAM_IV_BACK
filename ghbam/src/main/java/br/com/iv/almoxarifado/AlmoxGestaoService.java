@@ -142,89 +142,12 @@ public class AlmoxGestaoService {
         if (!AlmoxRules.compraRecebivel(c.status)) {
             throw new IllegalStateException("Pedido " + c.status.toLowerCase() + " nao pode ser cancelado.");
         }
+        if (AlmoxRecebimento.count("idcompra = ?1 and status = ?2", id, AlmoxRules.REC_PROVISORIO) > 0) {
+            throw new IllegalStateException("Ha entrega deste pedido em conferencia. Aceite ou recuse o material antes.");
+        }
         // Parte ja entrou no estoque: o pedido e encerrado (o restante nao vem), nao cancelado.
         c.status = AlmoxRules.COMPRA_PARCIAL.equals(c.status) ? AlmoxRules.COMPRA_ENCERRADO : AlmoxRules.COMPRA_CANCELADO;
         auditoria.registrar(unidade, usuario, (AlmoxRules.COMPRA_ENCERRADO.equals(c.status) ? "encerrou" : "cancelou") + " o pedido de compra n " + c.idcompra);
-        return detalharCompra(c);
-    }
-
-    /**
-     * Recebimento (pode vir em varias entregas): cada quantidade desta entrega vira ENTRADA
-     * no estoque e soma ao ja recebido, sem passar do que foi pedido.
-     */
-    @Transactional
-    public Map<String, Object> receberCompra(String unidade, Long id, Map<String, Object> p, String usuario) {
-        AlmoxCompra c = compraTravada(unidade, id);
-        if (!AlmoxRules.compraRecebivel(c.status)) {
-            throw new IllegalStateException("Pedido " + c.status.toLowerCase() + " nao pode ser recebido.");
-        }
-        Map<Long, BigDecimal> recebido = new HashMap<>();
-        Map<Long, BigDecimal> custo = new HashMap<>();
-        Map<Long, Object[]> loteValidade = new HashMap<>();
-        Object bruto = p == null ? null : p.get("itens");
-        if (bruto instanceof List<?> lista) {
-            for (Object o : lista) {
-                if (o instanceof Map<?, ?> linha) {
-                    @SuppressWarnings("unchecked")
-                    Map<String, Object> l = (Map<String, Object>) linha;
-                    Long idci = longo(l, "idcompraitem");
-                    BigDecimal q = decimal(l, "quantidadeRecebida");
-                    if (q != null && q.signum() < 0) throw new IllegalArgumentException("Quantidade recebida nao pode ser negativa.");
-                    recebido.put(idci, q == null ? BigDecimal.ZERO : q);
-                    BigDecimal cu = decimal(l, "custoUnitario");
-                    if (cu != null) custo.put(idci, cu);
-                    // Lote e validade seguem para a entrada (AlmoxService.entrada recusa material vencido).
-                    loteValidade.put(idci, new Object[] {l.get("lote"), l.get("validade")});
-                }
-            }
-        }
-        String fornecedor = c.idfornecedor == null ? null : AlmoxFornecedor.<AlmoxFornecedor>findByIdOptional(c.idfornecedor).map(f -> f.nome).orElse(null);
-        String nf = textoOuNulo(p, "notaFiscal");
-        if (recebido.values().stream().noneMatch(q -> q.signum() > 0)) {
-            throw new IllegalArgumentException("Informe a quantidade recebida de ao menos um item.");
-        }
-        List<AlmoxCompraItem> itensCompra = itensDaCompra(c.idcompra);
-        Map<Long, AlmoxItem> cadastro = almoxService.travarItens(unidade, itensCompra.stream().map(i -> i.iditem).toList());
-        AlmoxAuditoria.Diferencas precos = new AlmoxAuditoria.Diferencas();
-        List<BigDecimal[]> resumo = new ArrayList<>();
-        for (AlmoxCompraItem ci : itensCompra) {
-            BigDecimal q = recebido.getOrDefault(ci.idcompraitem, BigDecimal.ZERO);
-            BigDecimal antes = ci.quantidadeRecebida == null ? BigDecimal.ZERO : ci.quantidadeRecebida;
-            if (antes.add(q).compareTo(ci.quantidade) > 0) {
-                throw new IllegalArgumentException("Recebimento acima do pedido: faltavam "
-                        + ci.quantidade.subtract(antes).stripTrailingZeros().toPlainString() + " de um dos itens.");
-            }
-            ci.quantidadeRecebida = antes.add(q);
-            // Preco da nota so vale para o que chegou nesta entrega.
-            if (q.signum() > 0 && custo.containsKey(ci.idcompraitem)) {
-                AlmoxItem item = cadastro.get(ci.iditem);
-                precos.campo("preco de " + (item == null ? "item " + ci.iditem : item.descricao), ci.custoUnitario, custo.get(ci.idcompraitem));
-                ci.custoUnitario = custo.get(ci.idcompraitem);
-            }
-            resumo.add(new BigDecimal[] {ci.quantidade, ci.quantidadeRecebida});
-            if (q.signum() > 0) {
-                Map<String, Object> entrada = new HashMap<>();
-                entrada.put("iditem", ci.iditem);
-                entrada.put("quantidade", q);
-                if (ci.custoUnitario != null) entrada.put("custoUnitario", ci.custoUnitario);
-                entrada.put("documento", nf == null ? "PEDIDO DE COMPRA " + c.idcompra : nf);
-                if (fornecedor != null) entrada.put("fornecedor", fornecedor);
-                Object[] lv = loteValidade.get(ci.idcompraitem);
-                if (lv != null && lv[0] != null) entrada.put("lote", lv[0]);
-                if (lv != null && lv[1] != null) entrada.put("validade", lv[1]);
-                almoxService.entrada(unidade, entrada, usuario);
-            }
-        }
-        String situacao = AlmoxRules.statusAtendimento(resumo);
-        c.status = AlmoxRules.REQ_ATENDIDA.equals(situacao) ? AlmoxRules.COMPRA_RECEBIDO : AlmoxRules.COMPRA_PARCIAL;
-        if (nf != null) {
-            // Entregas em notas diferentes ficam todas registradas no pedido.
-            c.notaFiscal = c.notaFiscal == null || c.notaFiscal.equals(nf) ? nf : c.notaFiscal + "; " + nf;
-        }
-        c.dataRecebimento = LocalDateTime.now();
-        c.usuarioRecebimento = usuario;
-        auditoria.registrar(unidade, usuario, "recebeu o pedido de compra n " + c.idcompra + " (" + c.status.toLowerCase() + ")"
-                + (nf == null ? "" : ", nota fiscal " + nf) + (precos.vazio() ? "" : "; " + precos));
         return detalharCompra(c);
     }
 
@@ -344,15 +267,19 @@ public class AlmoxGestaoService {
         ci.persist();
     }
 
-    private List<AlmoxCompraItem> itensDaCompra(Long idcompra) {
+    List<AlmoxCompraItem> itensDaCompra(Long idcompra) {
         return AlmoxCompraItem.<AlmoxCompraItem>find("idcompra = ?1 order by idcompraitem", idcompra).list();
     }
 
-    private Map<String, Object> detalharCompra(AlmoxCompra c) {
+    Map<String, Object> detalharCompra(AlmoxCompra c) {
         List<AlmoxCompraItem> itens = itensDaCompra(c.idcompra);
         Map<Long, AlmoxItem> cadastro = itens.isEmpty() ? Map.of()
                 : AlmoxItem.<AlmoxItem>find("iditem in ?1", itens.stream().map(i -> i.iditem).distinct().toList()).list()
                         .stream().collect(Collectors.toMap(i -> i.iditem, Function.identity()));
+        List<AlmoxRecebimento> recebimentos = AlmoxRecebimento.<AlmoxRecebimento>find("idcompra = ?1 order by idrecebimento", c.idcompra).list();
+        List<AlmoxRecebimentoItem> entregues = recebimentos.isEmpty() ? List.of() : AlmoxRecebimentoItem.<AlmoxRecebimentoItem>find(
+                "idrecebimento in ?1 order by idrecebimentoitem", recebimentos.stream().map(r -> r.idrecebimento).toList()).list();
+        Map<Long, BigDecimal> emConferencia = AlmoxRecebimentoService.emConferencia(recebimentos, entregues);
         List<Map<String, Object>> linhas = new ArrayList<>();
         BigDecimal total = BigDecimal.ZERO;
         for (AlmoxCompraItem ci : itens) {
@@ -366,6 +293,7 @@ public class AlmoxGestaoService {
             l.put("quantidade", ci.quantidade);
             l.put("custoUnitario", ci.custoUnitario);
             l.put("quantidadeRecebida", ci.quantidadeRecebida);
+            l.put("emConferencia", emConferencia.getOrDefault(ci.idcompraitem, BigDecimal.ZERO));
             if (ci.custoUnitario != null) total = total.add(ci.custoUnitario.multiply(ci.quantidade));
             linhas.add(l);
         }
@@ -374,6 +302,9 @@ public class AlmoxGestaoService {
         r.put("fornecedor", c.idfornecedor == null ? null : AlmoxFornecedor.<AlmoxFornecedor>findByIdOptional(c.idfornecedor).map(f -> f.nome).orElse(null));
         r.put("valorEstimado", total);
         r.put("itens", linhas);
+        r.put("empenho", c.idempenho == null ? null : AlmoxEmpenho.<AlmoxEmpenho>findByIdOptional(c.idempenho).map(e -> e.numero + "/" + e.ano).orElse(null));
+        r.put("recebimentos", recebimentos.stream().map(rec -> Map.of("recebimento", rec,
+                "itens", entregues.stream().filter(e -> e.idrecebimento.equals(rec.idrecebimento)).toList())).toList());
         return r;
     }
 
@@ -392,14 +323,14 @@ public class AlmoxGestaoService {
                 + (detalhe == null ? "" : ": " + detalhe));
     }
 
-    private AlmoxFornecedor fornecedorDaUnidade(String unidade, Long id) {
+    AlmoxFornecedor fornecedorDaUnidade(String unidade, Long id) {
         AlmoxFornecedor f = AlmoxFornecedor.<AlmoxFornecedor>find("idfornecedor = ?1 and unidade = ?2", id, unidade).firstResult();
         if (f == null) throw new NotFoundException("Fornecedor nao encontrado nesta unidade.");
         return f;
     }
 
     /** Compra travada: dois cliques em "Receber" nao dao entrada duas vezes. */
-    private AlmoxCompra compraTravada(String unidade, Long id) {
+    AlmoxCompra compraTravada(String unidade, Long id) {
         AlmoxCompra c = id == null ? null : AlmoxCompra.<AlmoxCompra>find("idcompra = ?1 and unidade = ?2", id, unidade)
                 .withLock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE).firstResult();
         if (c == null) throw new NotFoundException("Pedido de compra nao encontrado nesta unidade.");

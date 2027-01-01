@@ -52,6 +52,15 @@ public class AlmoxController {
     @Inject
     AlmoxFechamentoService fechamento;
 
+    @Inject
+    AlmoxEmpenhoService empenho;
+
+    @Inject
+    AlmoxRecebimentoService recebimento;
+
+    @Inject
+    AlmoxTransferenciaService transferencia;
+
     private AuthenticatedUser logado() {
         Object u = context.getProperty("ghbam.user");
         if (!(u instanceof AuthenticatedUser a) || a.matricula() == null || a.matricula().isBlank()) {
@@ -257,6 +266,114 @@ public class AlmoxController {
         return executar(Response.Status.OK, () -> lotes.devolver(un, id, payload, u.matricula()));
     }
 
+    // ---- Empenho ----
+
+    @GET
+    @Path("empenhos")
+    public Response empenhos(@QueryParam("unidade") String unidade) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> empenho.listar(un));
+    }
+
+    @POST
+    @Path("empenhos")
+    public Response criarEmpenho(@QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.CREATED, () -> empenho.salvar(un, null, payload, u.matricula()));
+    }
+
+    @PUT
+    @Path("empenhos/{id}")
+    public Response alterarEmpenho(@PathParam("id") Long id, @QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> empenho.salvar(un, id, payload, u.matricula()));
+    }
+
+    @POST
+    @Path("empenhos/{id}/movimentos")
+    public Response movimentarEmpenho(@PathParam("id") Long id, @QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> empenho.movimentar(un, id, payload, u.matricula()));
+    }
+
+    @POST
+    @Path("empenhos/{id}/encerrar")
+    public Response encerrarEmpenho(@PathParam("id") Long id, @QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> empenho.encerrar(un, id, payload, u.matricula()));
+    }
+
+    @POST
+    @Path("compras/{id}/empenho")
+    public Response vincularEmpenho(@PathParam("id") Long id, @QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> empenho.vincular(un, id, payload, u.matricula()));
+    }
+
+    @POST
+    @Path("recebimentos/{id}/conferir")
+    public Response conferirRecebimento(@PathParam("id") Long id, @QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> recebimento.conferir(un, id, payload, u.matricula()));
+    }
+
+    // ---- Transferencia entre unidades ----
+
+    @GET
+    @Path("transferencias")
+    public Response transferencias(@QueryParam("unidade") String unidade) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> transferencia.listar(un));
+    }
+
+    @GET
+    @Path("transferencias/unidades")
+    public Response unidadesDestino(@QueryParam("unidade") String unidade) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> transferencia.destinos(un));
+    }
+
+    @POST
+    @Path("transferencias")
+    public Response enviarTransferencia(@QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.CREATED, () -> transferencia.enviar(un, payload, u.matricula()));
+    }
+
+    @POST
+    @Path("transferencias/{id}/receber")
+    public Response receberTransferencia(@PathParam("id") Long id, @QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> transferencia.receber(un, id, payload, u.matricula()));
+    }
+
+    @POST
+    @Path("transferencias/{id}/resolver")
+    public Response resolverTransferencia(@PathParam("id") Long id, @QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> transferencia.resolver(un, id, payload, u.matricula()));
+    }
+
+    @POST
+    @Path("transferencias/{id}/cancelar")
+    public Response cancelarTransferencia(@PathParam("id") Long id, @QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> transferencia.cancelar(un, id, payload, u.matricula()));
+    }
+
     // ---- Inventario ----
 
     @GET
@@ -446,7 +563,7 @@ public class AlmoxController {
     public Response receberCompra(@PathParam("id") Long id, @QueryParam("unidade") String unidade, Map<String, Object> payload) {
         AuthenticatedUser u = gestor();
         String un = unidade(u, unidade);
-        return executar(Response.Status.OK, () -> gestao.receberCompra(un, id, payload, u.matricula()));
+        return executar(Response.Status.OK, () -> recebimento.receber(un, id, payload, u.matricula()));
     }
 
     @GET

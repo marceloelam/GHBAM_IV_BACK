@@ -25,6 +25,9 @@ public class AlmoxCompra extends PanacheEntityBase {
     @Column(name = "idfornecedor")
     public Long idfornecedor;
 
+    @Column(name = "idempenho")
+    public Long idempenho;
+
     @Column(name = "status", nullable = false, length = 20)
     public String status;
 
