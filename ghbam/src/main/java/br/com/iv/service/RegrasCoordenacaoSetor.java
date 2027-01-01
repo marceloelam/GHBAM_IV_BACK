@@ -106,6 +106,32 @@ public final class RegrasCoordenacaoSetor {
         }
     }
 
+    /** Grupo em que a pessoa ja esta; coordenadores no formato "NOME (matrícula X)". */
+    public record GrupoAtual(String setor, String papel, List<String> coordenadores) {}
+
+    /**
+     * Quem ja esta num grupo so entra em outro depois de liberado pelo coordenador atual (Retirar da equipe).
+     * Devolve a mensagem para quem tentou incluir, com grupo e coordenador, ou null se a pessoa esta livre.
+     */
+    public static String avisoJaEmGrupo(String nome, List<GrupoAtual> grupos) {
+        if (grupos == null || grupos.isEmpty()) return null;
+        List<String> partes = new java.util.ArrayList<>();
+        for (GrupoAtual g : grupos) {
+            if (COORDENADOR.equals(g.papel())) {
+                partes.add(nome + " é coordenador(a) do grupo " + g.setor()
+                        + ". Só a administração pode retirar a coordenação para que entre em outro grupo.");
+            } else if (g.coordenadores().isEmpty()) {
+                partes.add(nome + " já é membro do grupo " + g.setor()
+                        + ", que está sem coordenador. Só pode entrar em outro grupo depois que a administração liberar.");
+            } else {
+                partes.add(nome + " já é membro do grupo " + g.setor() + ". Coordenador atual: "
+                        + String.join(", ", g.coordenadores())
+                        + ". Só pode entrar em outro grupo depois que o coordenador atual liberar, em \"Retirar da equipe\".");
+            }
+        }
+        return String.join(" ", partes);
+    }
+
     /** Quem altera e quem e alterado: motivo da recusa ou null. Vale para acessos e perfis. */
     public static String recusaVinculo(boolean administrador, boolean autorCoordenaSetor, String papelAlvo,
                                        String matriculaAutor, String matriculaAlvo) {

@@ -60,6 +60,19 @@ class RegrasCoordenacaoSetorTest {
     }
 
     @Test
+    void membroDeOutroGrupoSoEntraDepoisDeLiberado() {
+        assertNull(RegrasCoordenacaoSetor.avisoJaEmGrupo("ANA", List.of()));
+        String membro = RegrasCoordenacaoSetor.avisoJaEmGrupo("ANA",
+                List.of(new RegrasCoordenacaoSetor.GrupoAtual("Nir", "MEMBRO", List.of("MARIA (matrícula 10)"))));
+        assertTrue(membro.contains("grupo Nir") && membro.contains("Coordenador atual: MARIA (matrícula 10)"));
+        assertTrue(membro.contains("depois que o coordenador atual liberar"));
+        assertTrue(RegrasCoordenacaoSetor.avisoJaEmGrupo("ANA",
+                List.of(new RegrasCoordenacaoSetor.GrupoAtual("Nir", "MEMBRO", List.of()))).contains("administração liberar"));
+        assertTrue(RegrasCoordenacaoSetor.avisoJaEmGrupo("ANA",
+                List.of(new RegrasCoordenacaoSetor.GrupoAtual("Nir", "COORDENADOR", List.of("ANA")))).contains("é coordenador(a) do grupo Nir"));
+    }
+
+    @Test
     void setorDoMenuFiltraAcessosEPerfisDoGrupo() {
         assertTrue(RegrasCoordenacaoSetor.setorDoMenu("Laboratório"));
         assertEquals(List.of("laboratorio"), RegrasCoordenacaoSetor.perfisDoSetor("Laboratório"));

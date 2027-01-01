@@ -199,6 +199,24 @@ public class CoordenacaoSetorResource {
         return Response.ok(Map.of("setor", setor, "matricula", matricula, "removido", true, "desligados", desligados)).build();
     }
 
+    /** Grupos em que a pessoa está na unidade, com os coordenadores de cada um. */
+    private List<RegrasCoordenacaoSetor.GrupoAtual> gruposAtuais(List<Vinculo> vinculos, String matricula, Map<String, List<String>> coordenadores) {
+        return vinculos.stream().filter(v -> v.matricula().equalsIgnoreCase(matricula))
+                .map(v -> new RegrasCoordenacaoSetor.GrupoAtual(v.setor(), v.papel(), coordenadores.getOrDefault(v.setor(), List.of())))
+                .toList();
+    }
+
+    /** { setor: ["NOME (matrícula X)"] } dos coordenadores ativos da unidade. */
+    private Map<String, List<String>> coordenadoresPorSetor(List<Vinculo> vinculos) {
+        Map<String, String> nomes = new LinkedHashMap<>();
+        Map<String, List<String>> out = new LinkedHashMap<>();
+        for (Vinculo v : vinculos) {
+            if (!RegrasCoordenacaoSetor.COORDENADOR.equals(v.papel())) continue;
+            out.computeIfAbsent(v.setor(), k -> new ArrayList<>()).add(nomes.computeIfAbsent(v.matricula(), this::pessoa));
+        }
+        return out;
+    }
+
     /**
      * Servidores da unidade da sessão que o coordenador pode chamar para a equipe, com os setores em que já estão.
      * A lista geral (servidor2/unidade) é só da administração; aqui vão apenas matrícula e nome.
@@ -213,6 +231,7 @@ public class CoordenacaoSetorResource {
         if (!s.administrador() && setoresCoordenados(vinculos, s).isEmpty()) {
             return erro(Response.Status.FORBIDDEN, "Você não coordena nenhum setor nesta unidade.");
         }
+        Map<String, List<String>> coordenadores = coordenadoresPorSetor(vinculos);
         Map<String, List<String>> ondeEsta = new LinkedHashMap<>();
         for (Vinculo v : vinculos) {
             ondeEsta.computeIfAbsent(v.matricula().toUpperCase(), k -> new ArrayList<>())
@@ -228,6 +247,11 @@ public class CoordenacaoSetorResource {
             m.put("matricula", matricula);
             m.put("nome", texto(s2.getNome()));
             m.put("ondeEsta", ondeEsta.getOrDefault(matricula.toUpperCase(), List.of()));
+            List<RegrasCoordenacaoSetor.GrupoAtual> grupos = gruposAtuais(vinculos, matricula, coordenadores);
+            if (!grupos.isEmpty()) {
+                m.put("grupos", grupos);
+                m.put("aviso", RegrasCoordenacaoSetor.avisoJaEmGrupo(texto(s2.getNome()), grupos));
+            }
             out.add(m);
         }
         return Response.ok(out).build();
@@ -247,9 +271,12 @@ public class CoordenacaoSetorResource {
         String recusa = null;
         if (!s.administrador() && !setoresCoordenados(vinculos, s).contains(setor)) recusa = "Você não coordena este setor.";
         else if (matricula.equalsIgnoreCase(s.matricula())) recusa = "Você não pode incluir a si mesmo.";
-        // Quem já está em algum setor (inclusive como coordenador) não entra em outro: a inclusão zera os acessos.
-        else if (vinculos.stream().anyMatch(v -> v.matricula().equalsIgnoreCase(matricula))) {
-            recusa = "O servidor já faz parte de um setor. Ele precisa ser retirado de lá antes.";
+        else if (vinculos.stream().anyMatch(v -> v.setor().equals(setor) && v.matricula().equalsIgnoreCase(matricula))) {
+            recusa = "O servidor já faz parte deste grupo.";
+        // Quem já está em algum setor só entra em outro depois de liberado pelo coordenador atual.
+        } else if (vinculos.stream().anyMatch(v -> v.matricula().equalsIgnoreCase(matricula))) {
+            recusa = RegrasCoordenacaoSetor.avisoJaEmGrupo(pessoa(matricula),
+                    gruposAtuais(vinculos, matricula, coordenadoresPorSetor(vinculos)));
         } else if (servidor2Repository.localizarMatricula(matricula) == null) recusa = "Matrícula sem cadastro de acessos.";
         else {
             String impedimento = motivoPerdaVinculo(matricula, s.unidade(), RegrasCoordenacaoSetor.MEMBRO);
@@ -1058,11 +1085,16 @@ public class CoordenacaoSetorResource {
         Response negado = exigirAdministracao(s);
         if (negado != null) return negado;
         List<Map<String, Object>> out = new ArrayList<>();
-        for (Vinculo v : vinculos(s.unidade())) {
+        List<Vinculo> vinculos = vinculos(s.unidade());
+        Map<String, List<String>> coordenadores = coordenadoresPorSetor(vinculos);
+        for (Vinculo v : vinculos) {
             Servidor2 s2 = servidor2Repository.localizarMatricula(v.matricula());
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", v.id()); m.put("setor", v.setor()); m.put("matricula", v.matricula());
             m.put("nome", s2 == null ? "" : texto(s2.getNome())); m.put("papel", v.papel());
+            m.put("coordenadores", coordenadores.getOrDefault(v.setor(), List.of()));
+            m.put("aviso", RegrasCoordenacaoSetor.avisoJaEmGrupo(s2 == null ? "Matrícula " + v.matricula() : texto(s2.getNome()),
+                    gruposAtuais(vinculos, v.matricula(), coordenadores)));
             out.add(m);
         }
         return Response.ok(Map.of("unidade", s.unidade(), "vinculos", out)).build();
@@ -1091,8 +1123,20 @@ public class CoordenacaoSetorResource {
             logSistema(s, "TENTATIVA RECUSADA de incluir " + pessoa(matricula) + " no setor " + setor + " | motivo: " + impedimento, null);
             return erro(Response.Status.BAD_REQUEST, "Não é possível incluir: " + impedimento + ".");
         }
+        List<Vinculo> vinculos = vinculos(s.unidade());
+        // Membro de outro grupo só entra neste depois de liberado pelo coordenador atual. Troca de papel no mesmo
+        // setor e nomeação de coordenador (ato da administração) seguem livres.
+        if (RegrasCoordenacaoSetor.MEMBRO.equals(papel)
+                && vinculos.stream().noneMatch(v -> v.setor().equals(setor) && v.matricula().equalsIgnoreCase(matricula))) {
+            String aviso = RegrasCoordenacaoSetor.avisoJaEmGrupo(pessoa(matricula),
+                    gruposAtuais(vinculos, matricula, coordenadoresPorSetor(vinculos)));
+            if (aviso != null) {
+                logSistema(s, "TENTATIVA RECUSADA de incluir " + pessoa(matricula) + " no setor " + setor + " | motivo: " + aviso, null);
+                return erro(Response.Status.FORBIDDEN, aviso);
+            }
+        }
         // Já em alguma equipe da unidade: não zera de novo (apagaria o que o outro coordenador ligou).
-        boolean primeiraEquipe = vinculos(s.unidade()).stream().noneMatch(v -> v.matricula().equalsIgnoreCase(matricula));
+        boolean primeiraEquipe = vinculos.stream().noneMatch(v -> v.matricula().equalsIgnoreCase(matricula));
         int trocados = em.createNativeQuery("""
                 UPDATE setor_coordenacao SET papel = :p
                 WHERE unidade = :u AND setor = :s AND matricula = :m AND removido_em IS NULL
