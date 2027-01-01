@@ -44,6 +44,9 @@ public class LogService implements Serializable {
 	@Inject
 	br.com.iv.plataforma.municipio.MunicipioRoteamento municipioRoteamento;
 
+	@Inject
+	br.com.iv.security.SecurityPermissionService securityPermissionService;
+
 	private ExecutorService logExecutor;
 	private final AtomicLong deadLetterSequence = new AtomicLong();
 
@@ -98,6 +101,7 @@ public class LogService implements Serializable {
 			throw new IllegalArgumentException("LogDto não pode ser nulo");
 		}
 		anexarUsuario(dto);
+		aplicarUnidadeDaSessao(dto);
 		Log log = new Log();
 		log.setData(dto.getData());
 		log.setHora(dto.getHora());
@@ -119,6 +123,7 @@ public class LogService implements Serializable {
 		}
 		// A requisicao so existe nesta thread; no executor ela ja se perdeu.
 		anexarUsuario(dto);
+		aplicarUnidadeDaSessao(dto);
 		// build a Log object to return quickly (no id)
 		Log log = new Log();
 		log.setData(dto.getData());
@@ -180,6 +185,26 @@ public class LogService implements Serializable {
 					+ " | matricula=" + user.matricula().trim());
 		} catch (Exception e) {
 			// identificar o autor nunca impede a gravacao do log
+		}
+	}
+
+	// O log pertence a unidade em que a pessoa estava ao agir, nao a unidade do cadastro dela nem a do
+	// registro alterado: o que um administrador do HMSFX faz dentro da VILA_GENY so aparece no log da
+	// VILA_GENY. Vale para todos os modulos que gravam log. Sem usuario na requisicao (jobs, login) ou
+	// sistema integrador, fica a unidade que o modulo informou.
+	void aplicarUnidadeDaSessao(LogDto dto) {
+		try {
+			AuthenticatedUser user = usuarioDaRequisicao();
+			if (user == null || user.matricula() == null || user.matricula().isBlank()) {
+				return;
+			}
+			String unidade = securityPermissionService
+					.unidadeParaLog(CurrentRequestManager.get().getContainerRequestContext());
+			if (!unidade.isBlank()) {
+				dto.setUnidade(unidade);
+			}
+		} catch (Exception e) {
+			// descobrir a unidade nunca impede a gravacao do log
 		}
 	}
 

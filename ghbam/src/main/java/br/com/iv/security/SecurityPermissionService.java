@@ -726,6 +726,27 @@ public class SecurityPermissionService {
         return unidadeDoAuthorization(requestContext.getHeaderString("Authorization"));
     }
 
+    /**
+     * Unidade em que a pessoa esta trabalhando, para gravar o log: a da sessao (JWT) ou, sem token valido
+     * (sessao legada por cabecalho), a informada pela tela. Vazio para sistema integrador e quando nao se sabe.
+     */
+    public String unidadeParaLog(ContainerRequestContext requestContext) {
+        if (requestContext == null || clienteDoAuthorization(requestContext.getHeaderString("Authorization")) != null) {
+            return "";
+        }
+        return escolherUnidadeParaLog(unidadeDaSessao(requestContext), requestContext.getHeaderString("X-GHBAM-UNIT"));
+    }
+
+    static String escolherUnidadeParaLog(String daSessao, String doCabecalho) {
+        for (String candidata : new String[] { daSessao, doCabecalho }) {
+            String sigla = candidata == null ? "" : candidata.split("[:,]", 2)[0].replaceAll("[\\r\\n]+", " ").trim();
+            if (!sigla.isEmpty() && !"TODAS".equalsIgnoreCase(sigla) && !"GERAL".equalsIgnoreCase(sigla)) {
+                return sigla.length() > 20 ? sigla.substring(0, 20) : sigla;
+            }
+        }
+        return "";
+    }
+
     /** Resolucao a partir do valor "Bearer ..." recebido fora do JAX-RS (ex.: WebSocket). Sem fallback legado. */
     public AuthenticatedUser resolveFromAuthorization(String authorization) {
         return resolveFromHeaderLookup(header -> HttpHeaders.AUTHORIZATION.equalsIgnoreCase(header) ? authorization : null);

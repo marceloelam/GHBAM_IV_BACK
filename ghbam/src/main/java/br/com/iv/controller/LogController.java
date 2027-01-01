@@ -193,7 +193,7 @@ public class LogController {
 		// Unidade em que a sessao esta aberta (claim do JWT, muda na troca de unidade).
 		// user.unidade() e a unidade do cadastro: quem trabalha em mais de uma unidade
 		// aparecia no log da unidade de cadastro em vez da unidade onde agiu.
-		String unidadeSessao = securityPermissionService.unidadeDaSessao(requestContext);
+		String unidadeSessao = securityPermissionService.unidadeParaLog(requestContext);
 		dto.setUnidade(unidadeSessao.isBlank() ? user.unidade() : unidadeSessao);
 	}
 	}

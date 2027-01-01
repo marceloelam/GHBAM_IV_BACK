@@ -220,7 +220,7 @@ public class AuditRequestFilter implements ContainerRequestFilter, ContainerResp
                 status < 400 && (mutating || legacyGetWrite) ? oQueFoiFeito(requestContext, path) : ""));
         // Unidade da sessao (claim do JWT, muda na troca de unidade). user.unidade() e a do
         // cadastro: quem trabalha em mais de uma unidade caia no log da unidade errada.
-        String unidadeSessao = securityPermissionService.unidadeDaSessao(requestContext);
+        String unidadeSessao = securityPermissionService.unidadeParaLog(requestContext);
         dto.setUnidade(trimTo(unidadeSessao.isBlank() ? user.unidade() : unidadeSessao, 20));
         String[] referenciaPaciente = extrairReferenciaPaciente(path);
         if (referenciaPaciente == null) {
