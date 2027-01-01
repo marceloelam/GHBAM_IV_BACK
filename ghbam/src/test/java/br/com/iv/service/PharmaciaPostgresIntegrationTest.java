@@ -27,7 +27,7 @@ class PharmaciaPostgresIntegrationTest {
         Configuration config = new Configuration();
         for (Class<?> type : List.of(PharmaciaCategoria.class, PharmaciaProduto.class, PharmaciaLote.class, PharmaciaEstoque.class,
                 PharmaciaMovimentacao.class, PharmaciaDispensacao.class, PharmaciaOperacao.class, PharmaciaCondicaoUnidade.class,
-                PharmaciaConfirmacaoChave.class, PrescricaoItemEstruturado.class, PharmaciaPermuta.class, PharmaciaPermutaItem.class)) config.addAnnotatedClass(type);
+                PharmaciaConfirmacaoChave.class, PrescricaoItemEstruturado.class, PharmaciaPermuta.class, PharmaciaPermutaItem.class, PharmaciaReposicaoParametro.class)) config.addAnnotatedClass(type);
         config.setProperty("hibernate.connection.url", url).setProperty("hibernate.connection.username", "pharmacia_qa")
                 .setProperty("hibernate.connection.password", "").setProperty("hibernate.connection.driver_class", "org.postgresql.Driver")
                 .setProperty("hibernate.hbm2ddl.auto", "create").setProperty("hibernate.show_sql", "false")
@@ -38,9 +38,9 @@ class PharmaciaPostgresIntegrationTest {
         try (var session = factory.openSession()) {
             session.doWork(conn -> {
                 try (var st = conn.createStatement()) {
-                    st.execute("DROP TABLE pharmacia_operacao_unidade"); st.execute("DROP TABLE pharmacia_condicao_unidade"); st.execute("DROP TABLE pharmacia_confirmacao_chave");
+                    st.execute("DROP TABLE pharmacia_operacao_unidade"); st.execute("DROP TABLE pharmacia_condicao_unidade"); st.execute("DROP TABLE pharmacia_confirmacao_chave"); st.execute("DROP TABLE pharmacia_reposicao_parametro");
                     st.execute("ALTER TABLE pharmacia_dispensacao DROP COLUMN prescricao_item_id, DROP COLUMN bam_id, DROP COLUMN receita_referencia, DROP COLUMN receita_data, DROP COLUMN receita_validade, DROP COLUMN receita_retida, DROP COLUMN conferida, DROP COLUMN conferencia_justificativa");
-                    for (String migration : List.of("V190__pharmacia_operacoes_unidade.sql", "V191__pharmacia_lotes_derivados_idempotencia.sql", "V194__pharmacia_documento_pdf.sql")) try (var resource = PharmaciaPostgresIntegrationTest.class.getResourceAsStream("/db/migration-v2/" + migration)) {
+                    for (String migration : List.of("V190__pharmacia_operacoes_unidade.sql", "V191__pharmacia_lotes_derivados_idempotencia.sql", "V194__pharmacia_documento_pdf.sql", "V327__pharmacia_reposicao_parametro.sql")) try (var resource = PharmaciaPostgresIntegrationTest.class.getResourceAsStream("/db/migration-v2/" + migration)) {
                         if (resource == null) throw new IllegalStateException("Migration ausente");
                         st.execute(new String(resource.readAllBytes(), StandardCharsets.UTF_8));
                     } catch (java.io.IOException e) { throw new RuntimeException(e); }
@@ -125,6 +125,25 @@ class PharmaciaPostgresIntegrationTest {
             assertTrue(s.findVencidos("QA").stream().anyMatch(x -> x.getId() == loteId));
             assertTrue(s.findVencidos("OUTRA").isEmpty()); return null;
         });
+    }
+    static PharmaciaReposicaoParametro parametros(Integer prazo, Integer reserva, Integer cobertura, Integer janela) {
+        PharmaciaReposicaoParametro p = new PharmaciaReposicaoParametro(); p.prazoDias = prazo; p.segurancaDias = reserva; p.coberturaDias = cobertura; p.janelaDias = janela; return p;
+    }
+    @Test void parametrosDeReposicaoValemPorUnidadeComLimitesELog() {
+        String u = "PAR" + loteId; LogService logs = mock(LogService.class);
+        Function<EntityManager, PharmaciaReposicaoService> servico = em -> { PharmaciaReposicaoService s = new PharmaciaReposicaoService(); s.em = em; s.logs = logs; return s; };
+        assertNull(transacao(em -> servico.apply(em).ler(u)));
+        transacao(em -> servico.apply(em).salvar(u, "P1", parametros(10, 0, 45, 60)));
+        transacao(em -> servico.apply(em).salvar(u, "P2", parametros(15, 5, 45, 60)));
+        transacao(em -> servico.apply(em).salvar(u, "P3", parametros(15, 5, 45, 60))); // nada mudou: sem log nem novo autor
+        PharmaciaReposicaoParametro p = transacao(em -> servico.apply(em).ler(u));
+        assertEquals(15, p.prazoDias); assertEquals(5, p.segurancaDias); assertEquals("P2", p.atualizadoPor);
+        assertNull(transacao(em -> servico.apply(em).ler("OUTRA")));
+        var evento = org.mockito.ArgumentCaptor.forClass(br.com.iv.dto.LogDto.class);
+        org.mockito.Mockito.verify(logs, org.mockito.Mockito.times(2)).salvarLog(evento.capture());
+        assertTrue(evento.getValue().getEvento().contains("de prazo 10, reserva 0")); assertEquals(u, evento.getValue().getUnidade());
+        for (PharmaciaReposicaoParametro ruim : List.of(parametros(0, 5, 45, 60), parametros(91, 5, 45, 60), parametros(15, -1, 45, 60), parametros(15, 5, 181, 60), parametros(15, 5, 45, 29), parametros(null, 5, 45, 60)))
+            assertThrows(IllegalArgumentException.class, () -> transacao(em -> servico.apply(em).salvar(u, "P1", ruim)));
     }
     @Test void inventarioDetectaMovimentacaoPosterior() {
         PharmaciaOperacaoRequest r = new PharmaciaOperacaoRequest(); r.chaveOperacao = java.util.UUID.randomUUID().toString(); r.tipo = "INVENTARIO"; r.loteId = loteId; r.quantidade = 9; r.justificativa = "Contagem teste";
