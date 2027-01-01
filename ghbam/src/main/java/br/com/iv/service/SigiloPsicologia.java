@@ -1,5 +1,6 @@
 package br.com.iv.service;
 
+import br.com.iv.security.AuthenticatedUser;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -19,6 +20,15 @@ public final class SigiloPsicologia {
 	private static final ObjectMapper MAPPER = new ObjectMapper();
 
 	private SigiloPsicologia() {
+	}
+
+	/**
+	 * So a Psicologia le. O superusuario fica de fora de proposito: hasPermission libera tudo para ele,
+	 * mas o acesso dele e de suporte tecnico, nao de cuidado ao paciente.
+	 */
+	public static boolean podeLer(AuthenticatedUser usuario) {
+		return usuario != null && !usuario.hasPermission("ksuperusuario") && !usuario.hasPermission("superusuario")
+				&& usuario.hasPermission(PERMISSAO);
 	}
 
 	public static boolean temSigilo(String dados) {

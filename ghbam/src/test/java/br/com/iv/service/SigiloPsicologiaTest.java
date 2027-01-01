@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import br.com.iv.security.AuthenticatedUser;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class SigiloPsicologiaTest {
@@ -16,6 +18,23 @@ class SigiloPsicologiaTest {
 		assertFalse(visivel.contains("relato reservado"));
 		assertTrue(visivel.contains("Rebaixado"));
 		assertTrue(visivel.contains("registroSigilosoExiste"));
+	}
+
+	private static AuthenticatedUser usuario(String... permissoes) {
+		Map<String, Boolean> mapa = new java.util.HashMap<>();
+		for (String p : permissoes) mapa.put(p, true);
+		return new AuthenticatedUser("1", "1", "Teste", "", "QA", "", "", "", "", "", "", "", false, mapa);
+	}
+
+	@Test
+	void soAPsicologiaLeENemOSuperusuarioEscapa() {
+		assertTrue(SigiloPsicologia.podeLer(usuario("kpsicologia")));
+		assertFalse(SigiloPsicologia.podeLer(usuario("kfisioterapia")));
+		assertFalse(SigiloPsicologia.podeLer(usuario("kadm")));
+		assertFalse(SigiloPsicologia.podeLer(usuario("ksuperusuario")));
+		assertFalse(SigiloPsicologia.podeLer(usuario("ksuperusuario", "kpsicologia")));
+		assertFalse(SigiloPsicologia.podeLer(usuario("superusuario", "kpsicologia")));
+		assertFalse(SigiloPsicologia.podeLer(null));
 	}
 
 	@Test

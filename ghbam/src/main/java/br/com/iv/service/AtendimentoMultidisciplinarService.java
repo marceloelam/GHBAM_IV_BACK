@@ -189,17 +189,13 @@ public class AtendimentoMultidisciplinarService implements Serializable {
 
 	// Psicologia: o texto reservado so sai para quem e da Psicologia (ver SigiloPsicologia).
 	private AtendimentoMultidisciplinar semSigilo(AtendimentoMultidisciplinar atendimento, AuthenticatedUser usuario) {
-		if (atendimento == null || podeLerSigilo(usuario)
+		if (atendimento == null || SigiloPsicologia.podeLer(usuario)
 				|| !SigiloPsicologia.temSigilo(atendimento.getDadosEspecificos())) {
 			return atendimento;
 		}
 		entityManager.detach(atendimento);
 		atendimento.setDadosEspecificos(SigiloPsicologia.ocultar(atendimento.getDadosEspecificos()));
 		return atendimento;
-	}
-
-	private boolean podeLerSigilo(AuthenticatedUser usuario) {
-		return usuario != null && usuario.hasPermission(SigiloPsicologia.PERMISSAO);
 	}
 
 	public List<AtendimentoMultidisciplinar> listarPorPaciente(int idpaciente, AuthenticatedUser usuario) {
@@ -395,7 +391,7 @@ public class AtendimentoMultidisciplinarService implements Serializable {
 		a.setObservacoesGerais(dto.getObservacoesGerais());
 
 		a.setDadosEspecificos(SigiloPsicologia.preservar(a.getDadosEspecificos(), dto.getDadosEspecificos(),
-				podeLerSigilo(usuario)));
+				SigiloPsicologia.podeLer(usuario)));
 
 		a.setObjetivos(dto.getObjetivos());
 		a.setCondutas(dto.getCondutas());
