@@ -40,7 +40,7 @@ class PharmaciaPostgresIntegrationTest {
                 try (var st = conn.createStatement()) {
                     st.execute("DROP TABLE pharmacia_operacao_unidade"); st.execute("DROP TABLE pharmacia_condicao_unidade"); st.execute("DROP TABLE pharmacia_confirmacao_chave");
                     st.execute("ALTER TABLE pharmacia_dispensacao DROP COLUMN prescricao_item_id, DROP COLUMN bam_id, DROP COLUMN receita_referencia, DROP COLUMN receita_data, DROP COLUMN receita_validade, DROP COLUMN receita_retida, DROP COLUMN conferida, DROP COLUMN conferencia_justificativa");
-                    for (String migration : List.of("V190__pharmacia_operacoes_unidade.sql", "V191__pharmacia_lotes_derivados_idempotencia.sql")) try (var resource = PharmaciaPostgresIntegrationTest.class.getResourceAsStream("/db/migration-v2/" + migration)) {
+                    for (String migration : List.of("V190__pharmacia_operacoes_unidade.sql", "V191__pharmacia_lotes_derivados_idempotencia.sql", "V194__pharmacia_documento_pdf.sql")) try (var resource = PharmaciaPostgresIntegrationTest.class.getResourceAsStream("/db/migration-v2/" + migration)) {
                         if (resource == null) throw new IllegalStateException("Migration ausente");
                         st.execute(new String(resource.readAllBytes(), StandardCharsets.UTF_8));
                     } catch (java.io.IOException e) { throw new RuntimeException(e); }
@@ -106,6 +106,25 @@ class PharmaciaPostgresIntegrationTest {
         PharmaciaOperacaoRequest r = new PharmaciaOperacaoRequest(); r.chaveOperacao = java.util.UUID.randomUUID().toString(); r.tipo = "RECOLHIMENTO"; r.loteId = loteId; r.justificativa = "Alerta teste"; r.documento = "DOC TESTE";
         transacao(em -> operacoes(em).criar(r, "QA", "P1"));
         assertThrows(IllegalArgumentException.class, () -> transacao(em -> dispensacoes(em).save(item(1)))); assertEquals(10, saldo());
+    }
+    @Test void validadeSegueOEstoqueDaUnidadeInclusiveRecebidoPorPermuta() {
+        // Lote cadastrado na FORN, com saldo em QA (permuta) e sem saldo em ZERO.
+        transacao(em -> {
+            PharmaciaLote l = em.find(PharmaciaLote.class, loteId); l.setUnidadeSigla("FORN");
+            PharmaciaEstoque z = new PharmaciaEstoque(); z.setLote(l); z.setQuantidade(0); z.setUnidadeSigla("ZERO"); em.persist(z); return null;
+        });
+        transacao(em -> {
+            PharmaciaLoteService s = new PharmaciaLoteService(); s.em = em;
+            assertTrue(s.findVencendoEm(30, "QA").stream().anyMatch(l -> l.getId() == loteId));
+            assertTrue(s.findVencendoEm(29, "QA").stream().noneMatch(l -> l.getId() == loteId));
+            for (String u : List.of("FORN", "ZERO", "OUTRA")) assertTrue(s.findVencendoEm(30, u).isEmpty(), u);
+            PharmaciaLote l = em.find(PharmaciaLote.class, loteId);
+            for (String u : List.of("QA", "FORN", "ZERO")) assertTrue(s.pertenceAUnidade(l, u), u);
+            assertFalse(s.pertenceAUnidade(l, "OUTRA")); assertFalse(s.pertenceAUnidade(l, null));
+            l.setDataFabricacao(LocalDate.now().minusDays(9)); l.setDataValidade(LocalDate.now().minusDays(1)); em.flush();
+            assertTrue(s.findVencidos("QA").stream().anyMatch(x -> x.getId() == loteId));
+            assertTrue(s.findVencidos("OUTRA").isEmpty()); return null;
+        });
     }
     @Test void inventarioDetectaMovimentacaoPosterior() {
         PharmaciaOperacaoRequest r = new PharmaciaOperacaoRequest(); r.chaveOperacao = java.util.UUID.randomUUID().toString(); r.tipo = "INVENTARIO"; r.loteId = loteId; r.quantidade = 9; r.justificativa = "Contagem teste";

@@ -91,18 +91,28 @@ public class PharmaciaLoteResource {
     @GET
     @Path("/vencendo/{dias}")
     public List<PharmaciaLote> findVencendo(@PathParam("dias") int dias) {
-        return service.findVencendoEm(dias);
+        String unidade = scope.unidadeAtual(request);
+        scope.exigirUnidade(request, unidade);
+        if (dias < 0 || dias > 3650) throw new BadRequestException("Informe um prazo entre 0 e 3650 dias.");
+        return service.findVencendoEm(dias, unidade);
     }
 
     @GET
     @Path("/vencidos")
     public List<PharmaciaLote> findVencidos() {
-        return service.findVencidos();
+        String unidade = scope.unidadeAtual(request);
+        scope.exigirUnidade(request, unidade);
+        return service.findVencidos(unidade);
     }
 
     @PUT
     @Path("/bloquear/{id}")
     public Response bloquearLote(@PathParam("id") Long id) {
+        String unidade = scope.unidadeAtual(request);
+        scope.exigirArea(request, unidade, PharmaciaRequestScope.ESTOQUE);
+        PharmaciaLote lote = service.findById(id);
+        if (lote == null) throw new NotFoundException();
+        if (!service.pertenceAUnidade(lote, unidade)) throw new ForbiddenException("Lote de outra unidade.");
         try {
             service.bloquearLoteVencido(id);
             return Response.ok().build();

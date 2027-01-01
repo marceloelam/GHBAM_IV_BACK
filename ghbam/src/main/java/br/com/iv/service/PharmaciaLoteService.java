@@ -89,13 +89,27 @@ public class PharmaciaLoteService {
         return PharmaciaLote.list("unidadeSigla", sigla);
     }
 
-    public List<PharmaciaLote> findVencendoEm(int dias) {
-        LocalDate limite = LocalDate.now().plusDays(dias);
-        return PharmaciaLote.list("dataValidade >= ?1 and dataValidade <= ?2 and ativo = true and bloqueado = false", LocalDate.now(), limite);
+    // Validade pelo estoque da unidade: lote recebido por permuta pode guardar a sigla da fornecedora.
+    private static final String COM_SALDO_NA_UNIDADE = "select distinct l from PharmaciaEstoque e join e.lote l "
+            + "where e.unidadeSigla = :u and e.ativo = true and e.quantidade > 0 and l.ativo = true and ";
+
+    public List<PharmaciaLote> findVencendoEm(int dias, String unidade) {
+        LocalDate hoje = LocalDate.now();
+        return em.createQuery(COM_SALDO_NA_UNIDADE + "l.bloqueado = false and l.dataValidade between :hoje and :limite", PharmaciaLote.class)
+                .setParameter("u", unidade).setParameter("hoje", hoje).setParameter("limite", hoje.plusDays(dias)).getResultList();
     }
 
-    public List<PharmaciaLote> findVencidos() {
-        return PharmaciaLote.list("dataValidade < ?1 and ativo = true", LocalDate.now());
+    public List<PharmaciaLote> findVencidos(String unidade) {
+        return em.createQuery(COM_SALDO_NA_UNIDADE + "l.dataValidade < :hoje", PharmaciaLote.class)
+                .setParameter("u", unidade).setParameter("hoje", LocalDate.now()).getResultList();
+    }
+
+    /** O lote e da unidade quando foi cadastrado nela ou quando ela tem (ou teve) estoque dele. */
+    public boolean pertenceAUnidade(PharmaciaLote lote, String unidade) {
+        if (lote == null || unidade == null || unidade.isBlank()) return false;
+        if (unidade.equals(lote.getUnidadeSigla())) return true;
+        return em.createQuery("select count(e) from PharmaciaEstoque e where e.lote.id = :l and e.unidadeSigla = :u", Long.class)
+                .setParameter("l", lote.getId()).setParameter("u", unidade).getSingleResult() > 0;
     }
 
     @Transactional
