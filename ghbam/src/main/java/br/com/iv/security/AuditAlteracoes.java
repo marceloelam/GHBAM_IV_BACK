@@ -48,7 +48,9 @@ public class AuditAlteracoes implements Interceptor {
     static final int LIMITE_RESUMO = 1200;
 
     private static final Set<String> SEGREDOS = Set.of("senha", "pwd", "password", "token", "secret", "pfx",
-            "certificado", "biometria", "foto", "imagem", "base64", "assinatura", "apikey");
+            "certificado", "biometria", "foto", "imagem", "base64", "assinatura", "apikey",
+            // avaliacao multiprofissional: pode conter o registro sigiloso da Psicologia
+            "dadosespecificos", "registrosigiloso");
     // Contem: identificacao e contato. Exatos: nomes curtos que dariam falso positivo por "contem".
     private static final Set<String> PESSOAIS = Set.of("cpf", "cns", "telefone", "celular", "email", "endereco",
             "logradouro", "nomemae", "nomepai", "nomedamae", "nomedopai");

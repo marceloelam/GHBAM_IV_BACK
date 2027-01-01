@@ -187,16 +187,31 @@ public class AtendimentoMultidisciplinarService implements Serializable {
 		}
 	}
 
-	public List<AtendimentoMultidisciplinar> listarPorPaciente(int idpaciente) {
-		return repository.listarPorPaciente(idpaciente);
+	// Psicologia: o texto reservado so sai para quem e da Psicologia (ver SigiloPsicologia).
+	private AtendimentoMultidisciplinar semSigilo(AtendimentoMultidisciplinar atendimento, AuthenticatedUser usuario) {
+		if (atendimento == null || podeLerSigilo(usuario)
+				|| !SigiloPsicologia.temSigilo(atendimento.getDadosEspecificos())) {
+			return atendimento;
+		}
+		entityManager.detach(atendimento);
+		atendimento.setDadosEspecificos(SigiloPsicologia.ocultar(atendimento.getDadosEspecificos()));
+		return atendimento;
 	}
 
-	public List<AtendimentoMultidisciplinar> listarPorIdbam(int idbam) {
-		return repository.listarPorIdbam(idbam);
+	private boolean podeLerSigilo(AuthenticatedUser usuario) {
+		return usuario != null && usuario.hasPermission(SigiloPsicologia.PERMISSAO);
 	}
 
-	public AtendimentoMultidisciplinar buscarPorId(int id) {
-		return AtendimentoMultidisciplinar.findById(id);
+	public List<AtendimentoMultidisciplinar> listarPorPaciente(int idpaciente, AuthenticatedUser usuario) {
+		return repository.listarPorPaciente(idpaciente).stream().map(a -> semSigilo(a, usuario)).toList();
+	}
+
+	public List<AtendimentoMultidisciplinar> listarPorIdbam(int idbam, AuthenticatedUser usuario) {
+		return repository.listarPorIdbam(idbam).stream().map(a -> semSigilo(a, usuario)).toList();
+	}
+
+	public AtendimentoMultidisciplinar buscarPorId(int id, AuthenticatedUser usuario) {
+		return semSigilo(AtendimentoMultidisciplinar.findById(id), usuario);
 	}
 
 	@Transactional
@@ -205,7 +220,7 @@ public class AtendimentoMultidisciplinarService implements Serializable {
 			throw new IllegalArgumentException("Categoria profissional e obrigatoria.");
 		}
 		AtendimentoMultidisciplinar atendimento = new AtendimentoMultidisciplinar();
-		copiarDtoParaEntity(dto, atendimento);
+		copiarDtoParaEntity(dto, atendimento, usuario);
 		atendimento.setDataAtendimento(new Date());
 		atendimento.setStatus("AGUARDANDO");
 		atendimento.setAtivo(true);
@@ -220,7 +235,7 @@ public class AtendimentoMultidisciplinarService implements Serializable {
 	public void atualizar(int id, AtendimentoMultidisciplinarDto dto, AuthenticatedUser usuario) {
 		AtendimentoMultidisciplinar atendimento = buscarAtivoOuFalhar(id);
 		validarNaoFinalizado(atendimento);
-		copiarDtoParaEntity(dto, atendimento);
+		copiarDtoParaEntity(dto, atendimento, usuario);
 		atendimento.setAtualizadoPorMatricula(usuario == null ? "" : usuario.matricula());
 		atendimento.persist();
 	}
@@ -243,7 +258,7 @@ public class AtendimentoMultidisciplinarService implements Serializable {
 		if (dto.getConteudoHash() == null || dto.getConteudoHash().isBlank()) {
 			throw new IllegalArgumentException("Assinatura e obrigatoria para finalizar o atendimento.");
 		}
-		copiarDtoParaEntity(dto, atendimento);
+		copiarDtoParaEntity(dto, atendimento, usuario);
 		atendimento.setStatus("FINALIZADO");
 		atendimento.setAtendimentoConcluido(true);
 		atendimento.setDataEncerramento(new Date());
@@ -334,7 +349,8 @@ public class AtendimentoMultidisciplinarService implements Serializable {
 		return dia.equals(LocalDate.now());
 	}
 
-	private void copiarDtoParaEntity(AtendimentoMultidisciplinarDto dto, AtendimentoMultidisciplinar a) {
+	private void copiarDtoParaEntity(AtendimentoMultidisciplinarDto dto, AtendimentoMultidisciplinar a,
+			AuthenticatedUser usuario) {
 		a.setIdpaciente(dto.getIdpaciente());
 		a.setIdbam(dto.getIdbam());
 		a.setProntuario(dto.getProntuario());
@@ -378,7 +394,8 @@ public class AtendimentoMultidisciplinarService implements Serializable {
 		a.setNecessidadesIdentificadas(dto.getNecessidadesIdentificadas());
 		a.setObservacoesGerais(dto.getObservacoesGerais());
 
-		a.setDadosEspecificos(dto.getDadosEspecificos());
+		a.setDadosEspecificos(SigiloPsicologia.preservar(a.getDadosEspecificos(), dto.getDadosEspecificos(),
+				podeLerSigilo(usuario)));
 
 		a.setObjetivos(dto.getObjetivos());
 		a.setCondutas(dto.getCondutas());

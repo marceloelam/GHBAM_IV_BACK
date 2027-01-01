@@ -56,22 +56,19 @@ public class AtendimentoMultidisciplinarController {
 	@GET
 	@Path("/{id}")
 	public AtendimentoMultidisciplinar buscarPorId(@PathParam("id") int id) {
-		exigirAcesso();
-		return service.buscarPorId(id);
+		return service.buscarPorId(id, exigirAcesso());
 	}
 
 	@GET
 	@Path("/paciente/{idpaciente}")
 	public List<AtendimentoMultidisciplinar> listarPorPaciente(@PathParam("idpaciente") int idpaciente) {
-		exigirAcesso();
-		return service.listarPorPaciente(idpaciente);
+		return service.listarPorPaciente(idpaciente, exigirAcesso());
 	}
 
 	@GET
 	@Path("/bam/{idbam}")
 	public List<AtendimentoMultidisciplinar> listarPorIdbam(@PathParam("idbam") int idbam) {
-		exigirAcesso();
-		return service.listarPorIdbam(idbam);
+		return service.listarPorIdbam(idbam, exigirAcesso());
 	}
 
 	@POST

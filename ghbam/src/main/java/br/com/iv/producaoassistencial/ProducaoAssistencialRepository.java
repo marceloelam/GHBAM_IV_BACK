@@ -227,6 +227,7 @@ public class ProducaoAssistencialRepository {
         for (int i = 0; i < titulos.length; i++) {
             if (valores[i] == null || valores[i].toString().isBlank()) continue;
             String conteudo = valores[i].toString();
+            if (tipo == Tipo.MULTIDISCIPLINAR && i == 13) conteudo = br.com.iv.service.SigiloPsicologia.ocultar(conteudo);
             String tipoConteudo = ((tipo == Tipo.MULTIDISCIPLINAR && i == 13) || (tipo == Tipo.ODONTOLOGICO && i >= 6)) ? "JSON" : formato;
             secoes.add(new ProducaoAssistencialService.Secao(titulos[i], conteudo, tipo == Tipo.PARECER_RESPONDIDO && i == 0 ? "HTML" : tipoConteudo));
         }

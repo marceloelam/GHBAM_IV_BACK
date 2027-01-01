@@ -66,6 +66,9 @@ public class RoutePermissionCatalog {
                     "kassistencia", "knutricao", "kfonoaudiologia", "kpsicologia",
                     "pevolucaomultidisciplinar", "kadm"),
             entry("api/ia", "kmedico", "kenfermagem", "ktriagem", "kadm"),
+            // "Gerar avaliacao com IA" do atendimento multidisciplinar: so a pergunta, nao o resto de api/ia.
+            entry("api/ia/perguntar", "kmedico", "kenfermagem", "ktriagem", "kfarmaciacentral",
+                    "kfisioterapia", "kassistencia", "knutricao", "kfonoaudiologia", "kpsicologia", "kadm"),
             entry("ditado", "kmedico", "kenfermagem", "kadm", "kdentista", "kfisioterapia",
                     "kassistencia", "knutricao", "kfonoaudiologia", "kpsicologia"),
             entry("api/usuario-logado", "krecepcao", "ktriagem", "kmedico", "kenfermagem", "kadm"),
@@ -133,6 +136,13 @@ public class RoutePermissionCatalog {
             entry("cdss/resultado-critico/bam", "ktcenfermagem", "kmedico", "kenfermagem", "ktriagem", "kfarmaciacentral",
                     "kfarmcentral", "kfarmhmsfx", "pauditoriaclinica", "presumopaciente", "pcomoestaopaciente",
                     "pprontuariocompleto", "penfermariaseleitos", "pnir", "pccih", "kadm"),
+            // Sinais vitais e peso do BAM no cabecalho dos atendimentos odontologico e multiprofissional (so leitura).
+            entry("cdss/news2/bam", "kmedico", "kenfermagem", "ktcenfermagem", "ktriagem", "kfarmaciacentral", "kfarmcentral",
+                    "kfarmhmsfx", "pauditoriaclinica", "presumopaciente", "pcomoestaopaciente", "pprontuariocompleto",
+                    "penfermariaseleitos", "pnir", "pccih", "kadm", "kdentista", "kfisioterapia", "kassistencia", "knutricao", "kfonoaudiologia", "kpsicologia"),
+            entry("cdss/peso/bam", "kmedico", "kenfermagem", "ktriagem", "kfarmaciacentral", "kfarmcentral",
+                    "kfarmhmsfx", "pauditoriaclinica", "presumopaciente", "pcomoestaopaciente", "pprontuariocompleto",
+                    "penfermariaseleitos", "pnir", "pccih", "kadm", "kdentista", "kfisioterapia", "kassistencia", "knutricao", "kfonoaudiologia", "kpsicologia"),
             entry("cdss", "kmedico", "kenfermagem", "ktriagem", "kfarmaciacentral", "kfarmcentral", "kfarmhmsfx",
                     "pauditoriaclinica", "presumopaciente", "pcomoestaopaciente", "pprontuariocompleto",
                     "penfermariaseleitos", "pnir", "pccih", "kadm"),
@@ -210,7 +220,9 @@ public class RoutePermissionCatalog {
                     "kfisioterapia", "kassistencia", "knutricao", "kfonoaudiologia", "kpsicologia", "pevolucaomultidisciplinar"),
             // Quem prescreve ou administra medicacao precisa ver a alergia, sem acesso aos demais itens do prontuario.
             entry("prontuario-clinico/alergias-ativas", "kmedico", "kenfermagem", "kfaturamento", "presumopaciente", "kadm", "kmedicacao",
-                    "ktcenfermagem", "kconsultorio_medico"),
+                    "ktcenfermagem", "kconsultorio_medico",
+                    // Dentista e equipe multiprofissional: alergia a anestesico, latex, alimento (so leitura).
+                    "kdentista", "kfarmaciacentral", "kfisioterapia", "kassistencia", "knutricao", "kfonoaudiologia", "kpsicologia"),
             entry("prontuario-clinico", "kmedico", "kenfermagem", "kfaturamento", "presumopaciente", "kadm"),
             entry("protocolos", "kmedico", "kenfermagem", "ktriagem", "kadm"),
             entry("protocolos-execucao", "kmedico", "kenfermagem", "ktriagem", "kadm"),

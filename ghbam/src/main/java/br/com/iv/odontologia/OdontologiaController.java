@@ -99,6 +99,31 @@ public class OdontologiaController {
         }
     }
 
+    @GET
+    @Path("/{id}/adendos")
+    public Response adendos(@PathParam("id") Integer id) {
+        if (!podeAcessar()) return proibido();
+        return Response.ok(service.adendos(id)).build();
+    }
+
+    @POST
+    @Path("/{id}/adendo")
+    public Response registrarAdendo(@PathParam("id") Integer id, AdendoDto dto) {
+        if (!podeAcessar()) return proibido();
+        try {
+            var adendo = service.registrarAdendo(id, dto == null ? null : dto.texto(), currentUser());
+            return adendo == null ? Response.status(Response.Status.NOT_FOUND).build()
+                    : Response.status(Response.Status.CREATED).entity(adendo).build();
+        } catch (IllegalArgumentException e) {
+            return erro(Response.Status.BAD_REQUEST, e);
+        } catch (IllegalStateException e) {
+            return erro(Response.Status.CONFLICT, e);
+        }
+    }
+
+    public record AdendoDto(String texto) {
+    }
+
     private AuthenticatedUser currentUser() {
         AuthenticatedUser user = (AuthenticatedUser) requestContext.getProperty("ghbam.user");
         return user != null && !user.matricula().isBlank() ? user : securityPermissionService.resolve(requestContext);

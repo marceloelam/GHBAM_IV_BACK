@@ -8,7 +8,8 @@ public final class OdontologiaRules {
             "MESIAL", "DISTAL", "OCLUSAL", "INCISAL", "RAIZ");
     private static final Set<String> CONDICOES = Set.of(
             "HIGIDO", "CARIE", "RESTAURACAO", "AUSENTE", "EXTRACAO_INDICADA",
-            "FRATURA", "COROA", "IMPLANTE", "ENDODONTIA", "MOBILIDADE", "CALCULO", "OUTRO");
+            "FRATURA", "COROA", "IMPLANTE", "ENDODONTIA", "MOBILIDADE", "CALCULO", "OUTRO",
+            "MANCHA_BRANCA", "SELANTE", "RESTAURACAO_CARIADA", "RESTO_RADICULAR", "INCLUSO", "PROTESE");
 
     private OdontologiaRules() {
     }

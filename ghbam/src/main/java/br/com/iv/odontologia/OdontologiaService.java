@@ -357,6 +357,32 @@ public class OdontologiaService {
         return localizar(id);
     }
 
+    /** Adendos da ficha, do mais antigo ao mais novo. */
+    public List<ProntuarioClinicoItem> adendos(Integer id) {
+        return ProntuarioClinicoItem.find("codigo like ?1 order by iditem", prefixoAdendo(id) + "%").list();
+    }
+
+    /** Correcao de ficha assinada: o original nao muda; o adendo fica ao lado, com autor e hora. */
+    @Transactional
+    public ProntuarioClinicoItem registrarAdendo(Integer id, String texto, AuthenticatedUser user) {
+        validarUsuario(user);
+        if (vazio(texto)) throw new IllegalArgumentException("Escreva o texto do adendo.");
+        OdontologiaAtendimento atendimento = OdontologiaAtendimento.findById(id);
+        if (atendimento == null) return null;
+        if (!"ASSINADO".equalsIgnoreCase(atendimento.getStatus())) {
+            throw new IllegalStateException("A ficha ainda esta aberta: altere a propria ficha, sem adendo.");
+        }
+        exigirMesmaUnidade(atendimento, user);
+        String codigo = prefixoAdendo(id) + System.currentTimeMillis();
+        upsertHistorico(codigo, atendimento, atendimento.getIdbam(), "Adendo a ficha odontologica " + id,
+                texto.trim(), "ATIVO", "", user);
+        return ProntuarioClinicoItem.find("codigo", codigo).firstResult();
+    }
+
+    private static String prefixoAdendo(Integer id) {
+        return "ODONTO-AD-" + id + "-";
+    }
+
     private void substituirRegistros(Integer idatendimento, List<OdontologiaAtendimentoDto.RegistroDto> registros) {
         OdontogramaRegistro.delete("idatendimento", idatendimento);
         if (registros == null) return;
@@ -392,7 +418,7 @@ public class OdontologiaService {
             destino.setUnidade(limpar(user.unidade()));
         }
         destino.setTipoOdontograma(valorPermitido(dto.getTipoOdontograma(), "INICIAL", "PLANEJAMENTO", "ACOMPANHAMENTO"));
-        destino.setDenticao(valorPermitido(dto.getDenticao(), "PERMANENTE", "DECIDUA"));
+        destino.setDenticao(valorPermitido(dto.getDenticao(), "PERMANENTE", "DECIDUA", "MISTA"));
         destino.setQueixaPrincipal(limpar(dto.getQueixaPrincipal()));
         destino.setHistoriaDoencaAtual(limpar(dto.getHistoriaDoencaAtual()));
         destino.setAnamneseJson(limpar(dto.getAnamneseJson()));
