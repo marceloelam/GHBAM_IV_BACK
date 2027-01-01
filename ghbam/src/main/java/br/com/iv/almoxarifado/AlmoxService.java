@@ -25,37 +25,49 @@ public class AlmoxService {
     @Inject
     AlmoxAuditoria auditoria;
 
+    @Inject
+    AlmoxLoteService lotes;
+
     // ---- Itens ----
 
     public List<AlmoxItem> listarItens(String unidade, boolean apenasAtivos) {
         List<AlmoxItem> itens = apenasAtivos
                 ? AlmoxItem.<AlmoxItem>find("unidade = ?1 and ativo = true order by descricao", unidade).list()
                 : AlmoxItem.<AlmoxItem>find("unidade = ?1 order by ativo desc, descricao", unidade).list();
-        preencherProximaValidade(unidade, itens);
+        preencherProximaValidade(itens);
+        Map<Long, BigDecimal> emPedido = emPedidoPorItem(unidade);
+        itens.forEach(i -> i.emPedido = emPedido.getOrDefault(i.iditem, BigDecimal.ZERO));
         return itens;
     }
 
-    /**
-     * Sem controle de saldo por lote: assume que sai primeiro o que entrou primeiro (FIFO).
-     * O saldo atual corresponde as entradas mais recentes; a menor validade entre elas e a proxima a vencer.
-     */
-    private void preencherProximaValidade(String unidade, List<AlmoxItem> itens) {
-        Map<Long, AlmoxItem> comSaldo = itens.stream()
-                .filter(i -> i.saldo != null && i.saldo.signum() > 0)
+    /** iditem -> quantidade comprada que ainda nao chegou (pedidos de compra que aceitam recebimento). */
+    Map<Long, BigDecimal> emPedidoPorItem(String unidade) {
+        Map<Long, BigDecimal> r = new HashMap<>();
+        AlmoxCompra.getEntityManager().createQuery(
+                "select ci.iditem, sum(ci.quantidade - coalesce(ci.quantidadeRecebida, 0)) from AlmoxCompraItem ci, AlmoxCompra c "
+                        + "where c.idcompra = ci.idcompra and c.unidade = :unidade and c.status in :status group by ci.iditem", Object[].class)
+                .setParameter("unidade", unidade).setParameter("status", AlmoxRules.COMPRAS_RECEBIVEIS)
+                .getResultList().forEach(l -> r.put((Long) l[0], (BigDecimal) l[1]));
+        return r;
+    }
+
+    /** Itens ativos com minimo definido, travados: duas geracoes de compra simultaneas ficam em fila. */
+    List<AlmoxItem> itensComMinimoTravados(String unidade) {
+        return AlmoxItem.<AlmoxItem>find("unidade = ?1 and ativo = true and estoqueMinimo > 0 order by iditem", unidade)
+                .withLock(LockModeType.PESSIMISTIC_WRITE).list();
+    }
+
+    private void preencherProximaValidade(List<AlmoxItem> itens) {
+        LocalDate hoje = LocalDate.now();
+        Map<Long, AlmoxItem> porId = itens.stream().filter(i -> i.saldo != null && i.saldo.signum() > 0)
                 .collect(Collectors.toMap(i -> i.iditem, Function.identity()));
-        if (comSaldo.isEmpty()) return;
-        List<AlmoxMovimentacao> entradas = AlmoxMovimentacao.<AlmoxMovimentacao>find(
-                "unidade = ?1 and tipo = ?2 and iditem in ?3 order by iditem, dataMovimentacao desc, idmovimentacao desc",
-                unidade, AlmoxRules.MOV_ENTRADA, new ArrayList<>(comSaldo.keySet())).list();
-        Map<Long, BigDecimal> acumulado = new HashMap<>();
-        for (AlmoxMovimentacao m : entradas) {
-            AlmoxItem item = comSaldo.get(m.iditem);
-            BigDecimal jaContado = acumulado.getOrDefault(m.iditem, BigDecimal.ZERO);
-            if (item == null || m.quantidade == null || jaContado.compareTo(item.saldo) >= 0) continue;
-            if (m.validade != null && (item.proximaValidade == null || m.validade.isBefore(item.proximaValidade))) {
-                item.proximaValidade = m.validade;
+        for (AlmoxLote l : lotes.comSaldo(new ArrayList<>(porId.keySet()))) {
+            AlmoxItem item = porId.get(l.iditem);
+            if (l.validade == null) continue;
+            if (item.proximaValidade == null || l.validade.isBefore(item.proximaValidade)) item.proximaValidade = l.validade;
+            if (AlmoxRules.vencido(l.validade, hoje)) {
+                item.saldoVencido = (item.saldoVencido == null ? BigDecimal.ZERO : item.saldoVencido).add(l.saldo);
             }
-            acumulado.put(m.iditem, jaContado.add(m.quantidade));
         }
     }
 
@@ -71,7 +83,8 @@ public class AlmoxService {
             throw new IllegalArgumentException("Informe a descricao do item.");
         }
         String desc = descricao.trim().toUpperCase();
-        AlmoxItem item = iditem == null ? new AlmoxItem() : itemDaUnidade(unidade, iditem);
+        // Travado: alterar o cadastro durante uma entrega nao devolve o saldo antigo ao banco.
+        AlmoxItem item = iditem == null ? new AlmoxItem() : itemTravado(unidade, iditem);
         long repetido = iditem == null
                 ? AlmoxItem.count("unidade = ?1 and descricao = ?2", unidade, desc)
                 : AlmoxItem.count("unidade = ?1 and descricao = ?2 and iditem <> ?3", unidade, desc, iditem);
@@ -96,6 +109,11 @@ public class AlmoxService {
         }
         if (payload != null && payload.containsKey("ativo")) {
             item.ativo = !"false".equalsIgnoreCase(texto(payload, "ativo"));
+            if (iditem != null && Boolean.FALSE.equals(item.ativo) && !Boolean.FALSE.equals(ativoAntes)
+                    && item.saldo != null && item.saldo.signum() > 0) {
+                throw new IllegalStateException(item.descricao + " ainda tem " + item.saldo.stripTrailingZeros().toPlainString()
+                        + " " + item.unidadeMedida + " em estoque. Zere o saldo pelo Inventario antes de excluir.");
+            }
         }
         if (iditem == null) {
             item.usuarioRegistro = usuario;
@@ -134,6 +152,7 @@ public class AlmoxService {
         if (validade != null && validade.isBefore(LocalDate.now())) {
             throw new IllegalArgumentException("Material vencido nao entra no estoque (validade " + validade + ").");
         }
+        AlmoxLote lote = lotes.creditar(item, texto(payload, "lote"), validade, qtd);
         item.custoMedio = AlmoxRules.custoMedio(item.saldo, item.custoMedio, qtd, custo);
         item.saldo = item.saldo.add(qtd);
         item.dataAtualizacao = LocalDateTime.now();
@@ -142,8 +161,7 @@ public class AlmoxService {
         AlmoxMovimentacao m = mov(item, AlmoxRules.MOV_ENTRADA, qtd, custo == null ? item.custoMedio : custo, usuario);
         m.documento = textoOuNulo(payload, "documento");
         m.fornecedor = textoOuNulo(payload, "fornecedor");
-        m.lote = textoOuNulo(payload, "lote");
-        m.validade = validade;
+        comLote(m, lote);
         m.persist();
         auditoria.registrar(unidade, usuario, "deu entrada de " + qtd.stripTrailingZeros().toPlainString() + " " + item.unidadeMedida + " de " + item.descricao
                 + (m.documento == null ? "" : ", documento " + m.documento)
@@ -154,7 +172,10 @@ public class AlmoxService {
         return item;
     }
 
-    /** Ajuste de inventario: informa o saldo contado; a diferenca vira movimentacao com justificativa. */
+    /**
+     * Ajuste de inventario: informa o saldo contado; a diferenca vira movimentacao com justificativa.
+     * Com idlote, a contagem e so daquele lote; sem idlote, e do item todo.
+     */
     @Transactional
     public AlmoxItem ajustar(String unidade, Map<String, Object> payload, String usuario) {
         AlmoxItem item = itemTravado(unidade, longo(payload, "iditem"));
@@ -163,18 +184,36 @@ public class AlmoxService {
         if (vazio(justificativa)) {
             throw new IllegalArgumentException("Informe a justificativa do ajuste (inventario, perda, avaria...).");
         }
-        BigDecimal diferenca = contado.subtract(item.saldo);
+        AlmoxLote alvo = null;
+        if (!vazio(texto(payload, "idlote"))) {
+            Long idlote = longo(payload, "idlote");
+            alvo = lotes.conciliados(item).stream().filter(l -> l.idlote.equals(idlote)).findFirst()
+                    .orElseThrow(() -> new NotFoundException("Lote nao encontrado neste item."));
+        }
+        BigDecimal diferenca = contado.subtract(alvo == null ? item.saldo : alvo.saldo);
         if (diferenca.signum() == 0) {
             throw new IllegalStateException("O saldo contado e igual ao saldo do sistema.");
         }
-        item.saldo = contado;
+        List<AlmoxLoteService.Baixa> partes;
+        if (diferenca.signum() > 0) {
+            partes = List.of(new AlmoxLoteService.Baixa(
+                    lotes.creditar(item, alvo == null ? null : alvo.lote, alvo == null ? null : alvo.validade, diferenca), diferenca));
+        } else {
+            partes = lotes.debitar(item, diferenca.negate(), alvo == null ? null : Map.of(alvo.idlote, diferenca.negate()));
+        }
+        if (alvo != null) alvo.conferir = Boolean.FALSE;
         item.dataAtualizacao = LocalDateTime.now();
         item.usuarioAtualizacao = usuario;
-        AlmoxMovimentacao m = mov(item, AlmoxRules.MOV_AJUSTE, diferenca, item.custoMedio, usuario);
-        m.justificativa = justificativa.trim();
-        m.persist();
-        auditoria.registrar(unidade, usuario, "ajustou o saldo de " + item.descricao + " para " + contado.stripTrailingZeros().toPlainString()
-                + " (diferenca " + diferenca.stripTrailingZeros().toPlainString() + "): " + m.justificativa);
+        for (AlmoxLoteService.Baixa parte : partes) {
+            BigDecimal q = diferenca.signum() > 0 ? parte.quantidade() : parte.quantidade().negate();
+            item.saldo = item.saldo.add(q);
+            AlmoxMovimentacao m = mov(item, AlmoxRules.MOV_AJUSTE, q, item.custoMedio, usuario);
+            m.justificativa = justificativa.trim();
+            comLote(m, parte.lote());
+            m.persist();
+        }
+        auditoria.registrar(unidade, usuario, "ajustou o saldo de " + item.descricao + (alvo == null ? "" : " (" + alvo.rotulo() + ")") + " para " + contado.stripTrailingZeros().toPlainString()
+                + " (diferenca " + diferenca.stripTrailingZeros().toPlainString() + "): " + justificativa.trim());
         return item;
     }
 
@@ -340,7 +379,8 @@ public class AlmoxService {
 
     /**
      * Atende o pedido item a item (quantidade entregue pode ser menor que a pedida).
-     * Baixa o saldo, registra a saida para o setor e fecha o pedido.
+     * Baixa o saldo dos lotes (o que vence antes sai antes, ou os que o almoxarife escolheu),
+     * registra a saida para o setor e fecha o pedido. Material vencido pede confirmacao e motivo.
      */
     @Transactional
     public Map<String, Object> atender(String unidade, Long idrequisicao, Map<String, Object> payload, String usuario) {
@@ -349,6 +389,12 @@ public class AlmoxService {
             throw new IllegalStateException("Pedido ja esta " + req.status.toLowerCase() + ".");
         }
         Map<Long, BigDecimal> entregue = new HashMap<>();
+        Map<Long, Map<Long, BigDecimal>> escolhas = new HashMap<>();
+        boolean aceitaVencido = "true".equalsIgnoreCase(texto(payload, "confirmarVencido"));
+        String motivoVencido = textoOuNulo(payload, "motivoVencido");
+        if (aceitaVencido && motivoVencido == null) {
+            throw new IllegalArgumentException("Informe por que o material vencido esta sendo entregue.");
+        }
         Object bruto = payload == null ? null : payload.get("itens");
         if (bruto instanceof List<?> lista) {
             for (Object o : lista) {
@@ -356,6 +402,16 @@ public class AlmoxService {
                     @SuppressWarnings("unchecked")
                     Map<String, Object> l = (Map<String, Object>) linha;
                     entregue.put(longo(l, "idrequisicaoitem"), naoNegativo(decimal(l, "quantidadeAtendida"), "Quantidade entregue"));
+                    if (l.get("lotes") instanceof List<?> escolhidos) {
+                        Map<Long, BigDecimal> porLote = new LinkedHashMap<>();
+                        for (Object e : escolhidos) {
+                            if (!(e instanceof Map<?, ?> el)) continue;
+                            @SuppressWarnings("unchecked")
+                            Map<String, Object> lote = (Map<String, Object>) el;
+                            porLote.merge(longo(lote, "idlote"), naoNegativo(decimal(lote, "quantidade"), "Quantidade do lote"), BigDecimal::add);
+                        }
+                        escolhas.put(longo(l, "idrequisicaoitem"), porLote);
+                    }
                 }
             }
         }
@@ -376,15 +432,31 @@ public class AlmoxService {
             }
             ri.quantidadeAtendida = qtd;
             resumo.add(new BigDecimal[] {ri.quantidadeSolicitada, qtd});
-            if (qtd.signum() > 0) entregas.add(qtd.stripTrailingZeros().toPlainString() + " " + item.unidadeMedida + " de " + item.descricao);
             if (qtd.signum() > 0) {
-                item.saldo = item.saldo.subtract(qtd);
                 item.dataAtualizacao = LocalDateTime.now();
                 item.usuarioAtualizacao = usuario;
-                AlmoxMovimentacao m = mov(item, AlmoxRules.MOV_SAIDA, qtd.negate(), item.custoMedio, usuario);
-                m.setor = req.setor;
-                m.idrequisicao = req.idrequisicao;
-                m.persist();
+                List<String> deLotes = new ArrayList<>();
+                for (AlmoxLoteService.Baixa b : lotes.debitar(item, qtd, escolhas.get(ri.idrequisicaoitem))) {
+                    boolean vencido = AlmoxRules.vencido(b.lote().validade, LocalDate.now());
+                    if (vencido && !aceitaVencido) {
+                        throw new IllegalStateException("VENCIDO: " + item.descricao + " (" + b.lote().rotulo()
+                                + "). O certo e dar baixa por vencimento na aba Lotes e validade e entregar material dentro da validade.");
+                    }
+                    item.saldo = item.saldo.subtract(b.quantidade());
+                    AlmoxMovimentacao m = mov(item, AlmoxRules.MOV_SAIDA, b.quantidade().negate(), item.custoMedio, usuario);
+                    m.setor = req.setor;
+                    m.idrequisicao = req.idrequisicao;
+                    comLote(m, b.lote());
+                    if (vencido) {
+                        m.motivo = "VENCIDO";
+                        m.justificativa = motivoVencido;
+                    }
+                    m.persist();
+                    deLotes.add(b.quantidade().stripTrailingZeros().toPlainString() + " do " + b.lote().rotulo()
+                            + (vencido ? " VENCIDO, autorizado: " + motivoVencido : ""));
+                }
+                entregas.add(qtd.stripTrailingZeros().toPlainString() + " " + item.unidadeMedida + " de " + item.descricao
+                        + " (" + String.join("; ", deLotes) + ")");
             }
         }
         req.status = AlmoxRules.statusAtendimento(resumo);
@@ -418,20 +490,27 @@ public class AlmoxService {
 
     // ---- Relatorio ----
 
+    /** Saidas do periodo; a devolucao entra com sinal contrario e abate o consumo. Perda nao e consumo. */
+    private List<AlmoxMovimentacao> consumoDesde(String unidade, int dias) {
+        return AlmoxMovimentacao.<AlmoxMovimentacao>find("unidade = ?1 and tipo in ?2 and dataMovimentacao >= ?3", unidade,
+                List.of(AlmoxRules.MOV_SAIDA, AlmoxRules.MOV_DEVOLUCAO), LocalDate.now().minusDays(Math.max(1, dias)).atStartOfDay()).list();
+    }
+
     /** Consumo por setor no periodo: pedidos atendidos, itens entregues e gasto (quantidade x custo da saida). */
     public List<Map<String, Object>> consumoPorSetor(String unidade, int dias) {
-        LocalDateTime desde = LocalDate.now().minusDays(Math.max(1, dias)).atStartOfDay();
-        List<AlmoxMovimentacao> saidas = AlmoxMovimentacao.<AlmoxMovimentacao>find(
-                "unidade = ?1 and tipo = ?2 and dataMovimentacao >= ?3", unidade, AlmoxRules.MOV_SAIDA, desde).list();
+        List<AlmoxMovimentacao> saidas = consumoDesde(unidade, dias);
         Map<String, BigDecimal> valor = new HashMap<>();
         Map<String, Integer> itens = new HashMap<>();
         Map<String, java.util.Set<Long>> pedidos = new HashMap<>();
+        java.util.Set<String> contados = new java.util.HashSet<>();
         for (AlmoxMovimentacao m : saidas) {
             String setor = m.setor == null || m.setor.isBlank() ? "SEM SETOR" : m.setor.trim().toUpperCase();
-            BigDecimal q = m.quantidade == null ? BigDecimal.ZERO : m.quantidade.abs();
+            BigDecimal q = m.quantidade == null ? BigDecimal.ZERO : m.quantidade.negate();
             BigDecimal c = m.custoUnitario == null ? BigDecimal.ZERO : m.custoUnitario;
             valor.merge(setor, q.multiply(c), BigDecimal::add);
-            itens.merge(setor, 1, Integer::sum);
+            if (AlmoxRules.MOV_DEVOLUCAO.equals(m.tipo)) continue;
+            // Um item tirado de dois lotes continua sendo um item entregue.
+            if (contados.add(m.idrequisicao + "/" + m.iditem)) itens.merge(setor, 1, Integer::sum);
             if (m.idrequisicao != null) pedidos.computeIfAbsent(setor, k -> new java.util.HashSet<>()).add(m.idrequisicao);
         }
         BigDecimal total = valor.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -453,13 +532,11 @@ public class AlmoxService {
 
     /** Curva ABC pelo valor das saidas dos ultimos N dias (quantidade x custo da saida). */
     public List<Map<String, Object>> curvaAbc(String unidade, int dias) {
-        LocalDateTime desde = LocalDate.now().minusDays(Math.max(1, dias)).atStartOfDay();
-        List<AlmoxMovimentacao> saidas = AlmoxMovimentacao.<AlmoxMovimentacao>find(
-                "unidade = ?1 and tipo = ?2 and dataMovimentacao >= ?3", unidade, AlmoxRules.MOV_SAIDA, desde).list();
+        List<AlmoxMovimentacao> saidas = consumoDesde(unidade, dias);
         Map<Long, BigDecimal> valor = new HashMap<>();
         Map<Long, BigDecimal> quantidade = new HashMap<>();
         for (AlmoxMovimentacao m : saidas) {
-            BigDecimal q = m.quantidade.abs();
+            BigDecimal q = m.quantidade.negate();
             BigDecimal c = m.custoUnitario == null ? BigDecimal.ZERO : m.custoUnitario;
             valor.merge(m.iditem, q.multiply(c), BigDecimal::add);
             quantidade.merge(m.iditem, q, BigDecimal::add);
@@ -486,9 +563,12 @@ public class AlmoxService {
 
     // ---- Apoio ----
 
-    private Map<String, Object> detalhar(AlmoxRequisicao req) {
+    Map<String, Object> detalhar(AlmoxRequisicao req) {
         List<AlmoxRequisicaoItem> itens = AlmoxRequisicaoItem.<AlmoxRequisicaoItem>find("idrequisicao = ?1 order by idrequisicaoitem", req.idrequisicao).list();
         Map<Long, AlmoxItem> cadastro = itensPorId(itens.stream().map(i -> i.iditem).toList());
+        // So o pedido aberto precisa dos lotes: e deles que o almoxarife separa.
+        Map<Long, List<AlmoxLote>> porItem = !AlmoxRules.REQ_ABERTA.equals(req.status) ? Map.of()
+                : lotes.comSaldo(itens.stream().map(i -> i.iditem).toList()).stream().collect(Collectors.groupingBy(l -> l.iditem));
         List<Map<String, Object>> linhas = new ArrayList<>();
         for (AlmoxRequisicaoItem ri : itens) {
             AlmoxItem i = cadastro.get(ri.iditem);
@@ -500,6 +580,8 @@ public class AlmoxService {
             l.put("saldo", i == null ? BigDecimal.ZERO : i.saldo);
             l.put("quantidadeSolicitada", ri.quantidadeSolicitada);
             l.put("quantidadeAtendida", ri.quantidadeAtendida);
+            l.put("quantidadeDevolvida", ri.quantidadeDevolvida);
+            l.put("lotes", porItem.getOrDefault(ri.iditem, List.of()));
             linhas.add(l);
         }
         Map<String, Object> r = new LinkedHashMap<>();
@@ -508,7 +590,14 @@ public class AlmoxService {
         return r;
     }
 
-    private AlmoxMovimentacao mov(AlmoxItem item, String tipo, BigDecimal qtd, BigDecimal custo, String usuario) {
+    /** Carimba lote e validade na movimentacao. */
+    static void comLote(AlmoxMovimentacao m, AlmoxLote l) {
+        m.idlote = l.idlote;
+        m.lote = l.lote;
+        m.validade = l.validade;
+    }
+
+    static AlmoxMovimentacao mov(AlmoxItem item, String tipo, BigDecimal qtd, BigDecimal custo, String usuario) {
         AlmoxMovimentacao m = new AlmoxMovimentacao();
         m.unidade = item.unidade;
         m.iditem = item.iditem;
@@ -537,7 +626,7 @@ public class AlmoxService {
      * Item com a linha travada ate o fim da transacao: duas baixas/entradas simultaneas
      * do mesmo item ficam em fila em vez de uma sobrescrever o saldo da outra.
      */
-    private AlmoxItem itemTravado(String unidade, Long iditem) {
+    AlmoxItem itemTravado(String unidade, Long iditem) {
         AlmoxItem item = iditem == null ? null
                 : AlmoxItem.<AlmoxItem>find("iditem = ?1 and unidade = ?2", iditem, unidade)
                         .withLock(LockModeType.PESSIMISTIC_WRITE).firstResult();
@@ -554,7 +643,7 @@ public class AlmoxService {
     }
 
     /** Pedido travado: dois cliques em "Entregar" nao baixam o estoque duas vezes. */
-    private AlmoxRequisicao requisicaoTravada(String unidade, Long id) {
+    AlmoxRequisicao requisicaoTravada(String unidade, Long id) {
         AlmoxRequisicao req = id == null ? null
                 : AlmoxRequisicao.<AlmoxRequisicao>find("idrequisicao = ?1 and unidade = ?2", id, unidade)
                         .withLock(LockModeType.PESSIMISTIC_WRITE).firstResult();
@@ -566,17 +655,17 @@ public class AlmoxService {
         return v == null || v.trim().isEmpty();
     }
 
-    private static String texto(Map<String, Object> p, String chave) {
+    static String texto(Map<String, Object> p, String chave) {
         Object v = p == null ? null : p.get(chave);
         return v == null ? null : String.valueOf(v);
     }
 
-    private static String textoOuNulo(Map<String, Object> p, String chave) {
+    static String textoOuNulo(Map<String, Object> p, String chave) {
         String v = texto(p, chave);
         return vazio(v) ? null : v.trim();
     }
 
-    private static Long longo(Map<String, Object> p, String chave) {
+    static Long longo(Map<String, Object> p, String chave) {
         String v = texto(p, chave);
         if (vazio(v)) throw new IllegalArgumentException("Informe " + chave + ".");
         try {
@@ -586,7 +675,7 @@ public class AlmoxService {
         }
     }
 
-    private static BigDecimal decimal(Map<String, Object> p, String chave) {
+    static BigDecimal decimal(Map<String, Object> p, String chave) {
         String v = texto(p, chave);
         if (vazio(v)) return null;
         try {
@@ -596,18 +685,18 @@ public class AlmoxService {
         }
     }
 
-    private static BigDecimal positivo(BigDecimal v, String nome) {
+    static BigDecimal positivo(BigDecimal v, String nome) {
         if (v == null || v.signum() <= 0) throw new IllegalArgumentException(nome + " deve ser maior que zero.");
         return v;
     }
 
-    private static BigDecimal naoNegativo(BigDecimal v, String nome) {
+    static BigDecimal naoNegativo(BigDecimal v, String nome) {
         if (v == null) return BigDecimal.ZERO;
         if (v.signum() < 0) throw new IllegalArgumentException(nome + " nao pode ser negativo.");
         return v;
     }
 
-    private static LocalDate data(Map<String, Object> p, String chave) {
+    static LocalDate data(Map<String, Object> p, String chave) {
         String v = texto(p, chave);
         if (vazio(v)) return null;
         try {

@@ -64,9 +64,17 @@ public class AlmoxItem extends PanacheEntityBase {
     @Column(name = "usuarioatualizacao", length = 80)
     public String usuarioAtualizacao;
 
-    /** Validade mais proxima do saldo atual (calculada por FIFO nas entradas; nao vai para o banco). */
+    /** Validade mais proxima entre os lotes com saldo (calculada; nao vai para o banco). */
     @Transient
     public LocalDate proximaValidade;
+
+    /** Parte do saldo que ja venceu (calculada dos lotes; nao vai para o banco). */
+    @Transient
+    public BigDecimal saldoVencido;
+
+    /** Quanto ja foi comprado e ainda nao chegou (calculado dos pedidos de compra; nao vai para o banco). */
+    @Transient
+    public BigDecimal emPedido;
 
     @PrePersist
     public void prePersist() {

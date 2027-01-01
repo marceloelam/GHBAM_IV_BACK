@@ -29,4 +29,7 @@ public class AlmoxRequisicaoItem extends PanacheEntityBase {
 
     @Column(name = "quantidadeatendida", precision = 14, scale = 3)
     public BigDecimal quantidadeAtendida;
+
+    @Column(name = "quantidadedevolvida", precision = 14, scale = 3)
+    public BigDecimal quantidadeDevolvida;
 }

@@ -43,6 +43,9 @@ public class AlmoxController {
     @Inject
     AlmoxGestaoService gestao;
 
+    @Inject
+    AlmoxPerdaDevolucaoService lotes;
+
     private AuthenticatedUser logado() {
         Object u = context.getProperty("ghbam.user");
         if (!(u instanceof AuthenticatedUser a) || a.matricula() == null || a.matricula().isBlank()) {
@@ -238,6 +241,40 @@ public class AlmoxController {
         AuthenticatedUser u = gestor();
         String un = unidade(u, unidade);
         return executar(Response.Status.OK, () -> service.atender(un, id, payload, u.matricula()));
+    }
+
+    @POST
+    @Path("requisicoes/{id}/devolver")
+    public Response devolver(@PathParam("id") Long id, @QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> lotes.devolver(un, id, payload, u.matricula()));
+    }
+
+    // ---- Lotes e validade ----
+
+    @GET
+    @Path("lotes")
+    public Response lotes(@QueryParam("unidade") String unidade) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> lotes.listarLotes(un));
+    }
+
+    @POST
+    @Path("lotes/{id}/identificar")
+    public Response identificarLote(@PathParam("id") Long id, @QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> lotes.identificar(un, id, payload, u.matricula()));
+    }
+
+    @POST
+    @Path("lotes/{id}/perda")
+    public Response perda(@PathParam("id") Long id, @QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.CREATED, () -> lotes.perda(un, id, payload, u.matricula()));
     }
 
     @GET

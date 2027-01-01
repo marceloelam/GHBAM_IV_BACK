@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,6 +61,42 @@ class AlmoxRulesTest {
         assertEquals(0, n("70").compareTo(AlmoxRules.quantidadeSugerida(n("30"), n("50"), n("100"))));
         assertEquals(0, n("67").compareTo(AlmoxRules.quantidadeSugerida(n("33"), n("50"), null)));
         assertEquals(0, BigDecimal.ZERO.compareTo(AlmoxRules.quantidadeSugerida(n("200"), n("50"), n("100"))));
+    }
+
+    @Test
+    void compraEmAndamentoContaComoEstoque() {
+        // saldo 30, minimo 50: precisa comprar; com 70 ja pedidos, nao compra de novo.
+        assertTrue(AlmoxRules.abaixoDoMinimo(AlmoxRules.posicaoEstoque(n("30"), null), n("50")));
+        assertFalse(AlmoxRules.abaixoDoMinimo(AlmoxRules.posicaoEstoque(n("30"), n("70")), n("50")));
+        // pedido pequeno nao cobre o minimo: compra so a diferenca ate o maximo.
+        BigDecimal posicao = AlmoxRules.posicaoEstoque(n("30"), n("10"));
+        assertTrue(AlmoxRules.abaixoDoMinimo(posicao, n("50")));
+        assertEquals(0, n("60").compareTo(AlmoxRules.quantidadeSugerida(posicao, n("50"), n("100"))));
+    }
+
+    @Test
+    void venceAntesSaiAntes() {
+        LocalDate hoje = LocalDate.of(2027, 1, 1);
+        List<AlmoxRules.SaldoLote> lotes = List.of(
+                new AlmoxRules.SaldoLote(1L, null, n("10")),
+                new AlmoxRules.SaldoLote(2L, LocalDate.of(2027, 6, 1), n("5")),
+                new AlmoxRules.SaldoLote(3L, LocalDate.of(2027, 2, 1), n("3")),
+                new AlmoxRules.SaldoLote(4L, LocalDate.of(2026, 12, 31), n("7")));
+        // 3 do que vence em fevereiro, 1 do que vence em junho; vencido nao sai.
+        assertEquals(Map.of(3L, n("3"), 2L, n("1")), AlmoxRules.separarPorValidade(lotes, n("4"), hoje));
+        // vencido so entra quando o resto acabou.
+        assertEquals(Map.of(3L, n("3"), 2L, n("5"), 1L, n("10"), 4L, n("2")), AlmoxRules.separarPorValidade(lotes, n("20"), hoje));
+        assertThrows(IllegalStateException.class, () -> AlmoxRules.separarPorValidade(lotes, n("26"), hoje));
+        // vale ate o fim do dia da validade.
+        assertFalse(AlmoxRules.vencido(hoje, hoje));
+    }
+
+    @Test
+    void motivoDaPerdaELote() {
+        assertEquals("VENCIDO", AlmoxRules.motivoPerda(" vencido "));
+        assertThrows(IllegalArgumentException.class, () -> AlmoxRules.motivoPerda(null));
+        assertEquals("A12", AlmoxRules.loteLimpo(" a12 "));
+        assertEquals(null, AlmoxRules.loteLimpo("  "));
     }
 
     @Test

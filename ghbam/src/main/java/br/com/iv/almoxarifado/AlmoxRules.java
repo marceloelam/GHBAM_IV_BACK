@@ -2,7 +2,9 @@ package br.com.iv.almoxarifado;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -21,6 +23,12 @@ public final class AlmoxRules {
     public static final String MOV_ENTRADA = "ENTRADA";
     public static final String MOV_SAIDA = "SAIDA";
     public static final String MOV_AJUSTE = "AJUSTE";
+    public static final String MOV_PERDA = "PERDA";
+    public static final String MOV_DEVOLUCAO = "DEVOLUCAO";
+
+    public static final Set<String> MOTIVOS_PERDA = Set.of("VENCIDO", "AVARIA", "QUEBRA", "EXTRAVIO", "OUTRO");
+
+    public record SaldoLote(Long id, LocalDate validade, BigDecimal saldo) { }
 
     /** Sugestao inicial de setores que pedem material; a gestao inclui ou remove depois. */
     public static final List<String> SETORES_COMUNS = List.of(
@@ -44,6 +52,43 @@ public final class AlmoxRules {
         return g;
     }
 
+    public static String motivoPerda(String valor) {
+        String m = normalizar(valor);
+        if (!MOTIVOS_PERDA.contains(m)) throw new IllegalArgumentException("Informe o motivo da perda.");
+        return m;
+    }
+
+    public static String loteLimpo(String valor) {
+        String l = normalizar(valor);
+        if (l.length() > 60) throw new IllegalArgumentException("Numero do lote muito longo.");
+        return l.isEmpty() ? null : l;
+    }
+
+    public static boolean vencido(LocalDate validade, LocalDate hoje) {
+        return validade != null && validade.isBefore(hoje);
+    }
+
+    /**
+     * De quais lotes tirar a quantidade: primeiro o que vence antes, depois o que nao tem
+     * validade e, so se nada disso bastar, o que ja venceu. Devolve idlote -> quantidade.
+     */
+    public static Map<Long, BigDecimal> separarPorValidade(List<SaldoLote> lotes, BigDecimal quantidade, LocalDate hoje) {
+        List<SaldoLote> ordem = new ArrayList<>(lotes);
+        ordem.sort(Comparator.comparing((SaldoLote l) -> vencido(l.validade(), hoje))
+                .thenComparing(SaldoLote::validade, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(SaldoLote::id));
+        Map<Long, BigDecimal> plano = new LinkedHashMap<>();
+        BigDecimal falta = quantidade;
+        for (SaldoLote l : ordem) {
+            BigDecimal parte = falta.min(l.saldo());
+            if (parte.signum() <= 0) continue;
+            plano.put(l.id(), parte);
+            falta = falta.subtract(parte);
+        }
+        if (falta.signum() > 0) throw new IllegalStateException("Saldo insuficiente nos lotes.");
+        return plano;
+    }
+
     /** Custo medio ponderado apos uma entrada. */
     public static BigDecimal custoMedio(BigDecimal saldo, BigDecimal custoAtual, BigDecimal qtdEntrada, BigDecimal custoEntrada) {
         BigDecimal s = saldo == null || saldo.signum() < 0 ? BigDecimal.ZERO : saldo;
@@ -56,6 +101,11 @@ public final class AlmoxRules {
 
     public static boolean abaixoDoMinimo(BigDecimal saldo, BigDecimal minimo) {
         return minimo != null && minimo.signum() > 0 && saldo != null && saldo.compareTo(minimo) <= 0;
+    }
+
+    /** O que o setor de compras enxerga: saldo na prateleira mais o que ja foi comprado e ainda vai chegar. */
+    public static BigDecimal posicaoEstoque(BigDecimal saldo, BigDecimal emPedido) {
+        return (saldo == null ? BigDecimal.ZERO : saldo).add(emPedido == null ? BigDecimal.ZERO : emPedido);
     }
 
     /** Situacao do pedido depois do atendimento, pelo que foi entregue de cada item. */
@@ -80,9 +130,11 @@ public final class AlmoxRules {
     /** Recebido em parte e encerrado: o restante nao vem mais. */
     public static final String COMPRA_ENCERRADO = "ENCERRADO";
 
+    public static final List<String> COMPRAS_RECEBIVEIS = List.of(COMPRA_ABERTO, COMPRA_ENVIADO, COMPRA_PARCIAL);
+
     /** Pedido de compra que ainda aceita recebimento. */
     public static boolean compraRecebivel(String status) {
-        return COMPRA_ABERTO.equals(status) || COMPRA_ENVIADO.equals(status) || COMPRA_PARCIAL.equals(status);
+        return status != null && COMPRAS_RECEBIVEIS.contains(status);
     }
 
     /** CNPJ sem mascara, em maiusculas (numerico ou alfanumerico). */

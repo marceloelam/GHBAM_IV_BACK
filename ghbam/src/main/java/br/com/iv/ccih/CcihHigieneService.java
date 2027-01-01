@@ -229,14 +229,14 @@ public class CcihHigieneService {
         return r;
     }
 
-    /** Saidas do mes de preparacao alcoolica por setor: [ml, itens sem volume na descricao]. */
+    /** Saidas do mes (menos devolucoes) de preparacao alcoolica por setor: [ml, itens sem volume na descricao]. */
     @SuppressWarnings("unchecked")
     private Map<String, BigDecimal[]> almoxarifado(String un, LocalDate de, LocalDate ate) {
         Map<String, BigDecimal[]> r = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         List<Object[]> l = em.createNativeQuery("""
-                SELECT TRIM(m.setor), i.descricao, SUM(m.quantidade)
+                SELECT TRIM(m.setor), i.descricao, SUM(-m.quantidade)
                 FROM almox_movimentacao m JOIN almox_item i ON i.iditem = m.iditem
-                WHERE m.unidade = :un AND m.tipo = 'SAIDA' AND m.setor IS NOT NULL
+                WHERE m.unidade = :un AND m.tipo IN ('SAIDA', 'DEVOLUCAO') AND m.setor IS NOT NULL
                   AND m.datamovimentacao >= :de AND m.datamovimentacao < :ate
                   AND (i.descricao ILIKE '%ALCO%' OR i.descricao ILIKE '%ÁLCO%')
                 GROUP BY TRIM(m.setor), i.descricao""")

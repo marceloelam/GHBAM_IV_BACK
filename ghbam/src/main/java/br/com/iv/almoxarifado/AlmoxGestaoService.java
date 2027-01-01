@@ -94,17 +94,31 @@ public class AlmoxGestaoService {
         return detalharCompra(c);
     }
 
-    /** Um clique: monta o pedido com todos os itens no ponto de pedido, na quantidade que leva ao maximo. */
+    /**
+     * Um clique: monta o pedido com todos os itens no ponto de pedido, na quantidade que leva ao maximo.
+     * O que ja foi comprado e ainda nao chegou conta como estoque, para nao comprar duas vezes.
+     */
     @Transactional
     public Map<String, Object> gerarCompraDoPontoDePedido(String unidade, Map<String, Object> p, String usuario) {
-        List<AlmoxItem> abaixo = almoxService.abaixoDoMinimo(unidade);
-        List<AlmoxItem> comFalta = abaixo.stream()
-                .filter(i -> AlmoxRules.quantidadeSugerida(i.saldo, i.estoqueMinimo, i.estoqueMaximo).signum() > 0).toList();
-        if (comFalta.isEmpty()) throw new IllegalStateException("Nenhum item no ponto de pedido.");
+        List<AlmoxItem> itens = almoxService.itensComMinimoTravados(unidade);
+        Map<Long, BigDecimal> emPedido = almoxService.emPedidoPorItem(unidade);
+        Map<Long, BigDecimal> comprar = new HashMap<>();
+        for (AlmoxItem i : itens) {
+            BigDecimal posicao = AlmoxRules.posicaoEstoque(i.saldo, emPedido.get(i.iditem));
+            if (AlmoxRules.abaixoDoMinimo(posicao, i.estoqueMinimo)) {
+                comprar.put(i.iditem, AlmoxRules.quantidadeSugerida(posicao, i.estoqueMinimo, i.estoqueMaximo));
+            }
+        }
+        List<AlmoxItem> comFalta = itens.stream()
+                .filter(i -> comprar.getOrDefault(i.iditem, BigDecimal.ZERO).signum() > 0)
+                .sorted(java.util.Comparator.comparing((AlmoxItem i) -> i.descricao)).toList();
+        if (comFalta.isEmpty()) {
+            throw new IllegalStateException("Nada a comprar: nenhum item no ponto de pedido, ou a compra deles ja esta em andamento.");
+        }
         AlmoxCompra c = novaCompra(unidade, p, usuario);
         if (c.observacao == null) c.observacao = "Gerado a partir do ponto de pedido";
         for (AlmoxItem i : comFalta) {
-            incluirItem(c, i, AlmoxRules.quantidadeSugerida(i.saldo, i.estoqueMinimo, i.estoqueMaximo),
+            incluirItem(c, i, comprar.get(i.iditem),
                     i.custoMedio.signum() > 0 ? i.custoMedio : null);
         }
         auditoria.registrar(unidade, usuario, "gerou o pedido de compra n " + c.idcompra + " pelo ponto de pedido: "
@@ -170,7 +184,8 @@ public class AlmoxGestaoService {
             throw new IllegalArgumentException("Informe a quantidade recebida de ao menos um item.");
         }
         List<AlmoxCompraItem> itensCompra = itensDaCompra(c.idcompra);
-        almoxService.travarItens(unidade, itensCompra.stream().map(i -> i.iditem).toList());
+        Map<Long, AlmoxItem> cadastro = almoxService.travarItens(unidade, itensCompra.stream().map(i -> i.iditem).toList());
+        AlmoxAuditoria.Diferencas precos = new AlmoxAuditoria.Diferencas();
         List<BigDecimal[]> resumo = new ArrayList<>();
         for (AlmoxCompraItem ci : itensCompra) {
             BigDecimal q = recebido.getOrDefault(ci.idcompraitem, BigDecimal.ZERO);
@@ -180,7 +195,12 @@ public class AlmoxGestaoService {
                         + ci.quantidade.subtract(antes).stripTrailingZeros().toPlainString() + " de um dos itens.");
             }
             ci.quantidadeRecebida = antes.add(q);
-            if (custo.containsKey(ci.idcompraitem)) ci.custoUnitario = custo.get(ci.idcompraitem);
+            // Preco da nota so vale para o que chegou nesta entrega.
+            if (q.signum() > 0 && custo.containsKey(ci.idcompraitem)) {
+                AlmoxItem item = cadastro.get(ci.iditem);
+                precos.campo("preco de " + (item == null ? "item " + ci.iditem : item.descricao), ci.custoUnitario, custo.get(ci.idcompraitem));
+                ci.custoUnitario = custo.get(ci.idcompraitem);
+            }
             resumo.add(new BigDecimal[] {ci.quantidade, ci.quantidadeRecebida});
             if (q.signum() > 0) {
                 Map<String, Object> entrada = new HashMap<>();
@@ -204,7 +224,7 @@ public class AlmoxGestaoService {
         c.dataRecebimento = LocalDateTime.now();
         c.usuarioRecebimento = usuario;
         auditoria.registrar(unidade, usuario, "recebeu o pedido de compra n " + c.idcompra + " (" + c.status.toLowerCase() + ")"
-                + (nf == null ? "" : ", nota fiscal " + nf));
+                + (nf == null ? "" : ", nota fiscal " + nf) + (precos.vazio() ? "" : "; " + precos));
         return detalharCompra(c);
     }
 

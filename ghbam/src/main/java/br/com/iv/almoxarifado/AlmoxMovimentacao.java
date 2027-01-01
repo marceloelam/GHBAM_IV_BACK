@@ -51,6 +51,13 @@ public class AlmoxMovimentacao extends PanacheEntityBase {
     @Column(name = "validade")
     public LocalDate validade;
 
+    @Column(name = "idlote")
+    public Long idlote;
+
+    /** Motivo da PERDA (VENCIDO, AVARIA...) ou VENCIDO na saida autorizada de material vencido. */
+    @Column(name = "motivo", length = 20)
+    public String motivo;
+
     @Column(name = "setor", length = 80)
     public String setor;
 
