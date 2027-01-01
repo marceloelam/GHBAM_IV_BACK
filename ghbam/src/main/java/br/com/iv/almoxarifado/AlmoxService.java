@@ -112,7 +112,7 @@ public class AlmoxService {
             if (iditem != null && Boolean.FALSE.equals(item.ativo) && !Boolean.FALSE.equals(ativoAntes)
                     && item.saldo != null && item.saldo.signum() > 0) {
                 throw new IllegalStateException(item.descricao + " ainda tem " + item.saldo.stripTrailingZeros().toPlainString()
-                        + " " + item.unidadeMedida + " em estoque. Zere o saldo pelo Inventario antes de excluir.");
+                        + " " + item.unidadeMedida + " em estoque. Zere o saldo em Movimentacoes antes de excluir.");
             }
         }
         if (iditem == null) {

@@ -92,6 +92,16 @@ class AlmoxRulesTest {
     }
 
     @Test
+    void inventarioECompetencia() {
+        assertEquals(0, n("66.7").compareTo(AlmoxRules.acuracia(2, 3)));
+        assertEquals(null, AlmoxRules.acuracia(0, 0));
+        assertThrows(IllegalArgumentException.class, () -> AlmoxRules.tipoInventario("X"));
+        assertEquals(LocalDate.of(2027, 2, 1), AlmoxRules.competencia("2027-02"));
+        assertThrows(IllegalArgumentException.class, () -> AlmoxRules.competencia("2027-13"));
+        assertThrows(IllegalArgumentException.class, () -> AlmoxRules.competencia(null));
+    }
+
+    @Test
     void motivoDaPerdaELote() {
         assertEquals("VENCIDO", AlmoxRules.motivoPerda(" vencido "));
         assertThrows(IllegalArgumentException.class, () -> AlmoxRules.motivoPerda(null));

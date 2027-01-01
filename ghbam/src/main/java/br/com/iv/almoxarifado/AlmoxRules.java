@@ -58,6 +58,25 @@ public final class AlmoxRules {
         return m;
     }
 
+    // ---- Inventario ----
+    public static final String INV_CONTAGEM = "CONTAGEM";
+    public static final String INV_FECHADO = "FECHADO";
+    public static final String INV_CANCELADO = "CANCELADO";
+    public static final Set<String> TIPOS_INVENTARIO = Set.of("GERAL", "GRUPO", "CLASSE_A");
+
+    public static String tipoInventario(String valor) {
+        String t = normalizar(valor);
+        if (!TIPOS_INVENTARIO.contains(t)) throw new IllegalArgumentException("Escolha o que sera contado.");
+        return t;
+    }
+
+    /** Percentual de itens cujo saldo estava certo; null se nada foi contado. */
+    public static BigDecimal acuracia(Integer corretos, Integer contados) {
+        if (contados == null || contados == 0) return null;
+        return BigDecimal.valueOf(corretos == null ? 0 : corretos).multiply(BigDecimal.valueOf(100))
+                .divide(BigDecimal.valueOf(contados), 1, RoundingMode.HALF_UP);
+    }
+
     public static String loteLimpo(String valor) {
         String l = normalizar(valor);
         if (l.length() > 60) throw new IllegalArgumentException("Numero do lote muito longo.");
@@ -87,6 +106,15 @@ public final class AlmoxRules {
         }
         if (falta.signum() > 0) throw new IllegalStateException("Saldo insuficiente nos lotes.");
         return plano;
+    }
+
+    /** "2027-01" vira 1 de janeiro de 2027. */
+    public static LocalDate competencia(String valor) {
+        try {
+            return java.time.YearMonth.parse(valor == null ? "" : valor.trim()).atDay(1);
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new IllegalArgumentException("Mes invalido (use aaaa-MM).");
+        }
     }
 
     /** Custo medio ponderado apos uma entrada. */

@@ -46,6 +46,12 @@ public class AlmoxController {
     @Inject
     AlmoxPerdaDevolucaoService lotes;
 
+    @Inject
+    AlmoxInventarioService inventario;
+
+    @Inject
+    AlmoxFechamentoService fechamento;
+
     private AuthenticatedUser logado() {
         Object u = context.getProperty("ghbam.user");
         if (!(u instanceof AuthenticatedUser a) || a.matricula() == null || a.matricula().isBlank()) {
@@ -249,6 +255,82 @@ public class AlmoxController {
         AuthenticatedUser u = gestor();
         String un = unidade(u, unidade);
         return executar(Response.Status.OK, () -> lotes.devolver(un, id, payload, u.matricula()));
+    }
+
+    // ---- Inventario ----
+
+    @GET
+    @Path("inventarios")
+    public Response inventarios(@QueryParam("unidade") String unidade) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> inventario.listar(un));
+    }
+
+    @POST
+    @Path("inventarios")
+    public Response abrirInventario(@QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.CREATED, () -> inventario.abrir(un, payload, u.matricula()));
+    }
+
+    @GET
+    @Path("inventarios/{id}")
+    public Response verInventario(@PathParam("id") Long id, @QueryParam("unidade") String unidade) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> inventario.detalhar(un, id));
+    }
+
+    @POST
+    @Path("inventarios/{id}/contagens")
+    public Response contar(@PathParam("id") Long id, @QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> inventario.contar(un, id, payload, u.matricula()));
+    }
+
+    @POST
+    @Path("inventarios/{id}/encontrado")
+    public Response loteEncontrado(@PathParam("id") Long id, @QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> inventario.encontrado(un, id, payload, u.matricula()));
+    }
+
+    @POST
+    @Path("inventarios/{id}/fechar")
+    public Response fecharInventario(@PathParam("id") Long id, @QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> inventario.fechar(un, id, payload, u.matricula()));
+    }
+
+    @POST
+    @Path("inventarios/{id}/cancelar")
+    public Response cancelarInventario(@PathParam("id") Long id, @QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> inventario.cancelar(un, id, payload, u.matricula()));
+    }
+
+    // ---- Fechamento mensal ----
+
+    @GET
+    @Path("fechamentos")
+    public Response mes(@QueryParam("unidade") String unidade, @QueryParam("competencia") String competencia) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> fechamento.consultar(un, competencia));
+    }
+
+    @POST
+    @Path("fechamentos")
+    public Response fecharMes(@QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.CREATED, () -> fechamento.fechar(un, AlmoxService.texto(payload, "competencia"), u.matricula()));
     }
 
     // ---- Lotes e validade ----
