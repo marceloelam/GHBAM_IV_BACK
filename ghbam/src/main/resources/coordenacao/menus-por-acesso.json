@@ -705,7 +705,6 @@
     },
     "Farmácia": {
       "perfis": [
-        "farmcentral",
         "farmhmsfx"
       ],
       "acessos": []
