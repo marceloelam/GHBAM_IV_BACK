@@ -15,10 +15,11 @@
 	<parameter name="datafinal" class="java.lang.String"/>
 	<parameter name="pbam" class="java.lang.String"/>
 	<queryString language="SQL">
-		<![CDATA[select s.nome as nservidor, *,
-coalesce(sig.pa_sa, a.pa_sa)::float8 as vl_sa,
-coalesce(sig.pa_sp, a.pa_sp)::float8 as vl_sp,
-coalesce(sig.pa_sh, a.pa_sh)::float8 as vl_sh,
+		<![CDATA[select coalesce(s.nome, a.nomeservidor, 'NÃO INFORMADO') as nservidor,
+coalesce(nullif(trim(a.cnsdoprofissional), ''), 'não informado') as cnsdoprofissional, *,
+case when v.internado and v.sp + v.sh > 0 then 0 else v.sa end::float8 as vl_sa,
+case when v.internado or v.sa <= 0 then v.sp else 0 end::float8 as vl_sp,
+case when v.internado or v.sa <= 0 then v.sh else 0 end::float8 as vl_sh,
 (select max(trim(px.pa_cmp)) from s_proced px) as cmp_sigtap
 from   pacientes p
 inner join bam b on
@@ -27,8 +28,13 @@ inner join afaturar a on
 a.bam = b.idbam
 inner join  registro r on
 r.idregistro = b.registro_idregistro
-inner join servidor s on
-s.cns = a.cnsdoprofissional
+-- Um CNS pode estar em mais de um cadastro: um so por procedimento, senao a linha se repete na fatura.
+left join lateral (
+  select sv.* from servidor sv
+  where sv.cns = a.cnsdoprofissional
+  order by (trim(sv.matricula) = trim(a.matriculaservidor)) desc nulls last, sv.idservidor
+  limit 1
+) s on true
 left join lateral (
   select ps.pa_sa, ps.pa_sp, ps.pa_sh
   from s_proced ps
@@ -36,11 +42,16 @@ left join lateral (
   order by ps.pa_cmp desc
   limit 1
 ) sig on true
+-- SA (ambulatorial) e SH + SP (hospitalar) sao precos alternativos do mesmo procedimento. Mesma regra em CustosService.procedimentos.
+cross join lateral (
+  select coalesce(sig.pa_sa, a.pa_sa, 0) as sa, coalesce(sig.pa_sp, a.pa_sp, 0) as sp, coalesce(sig.pa_sh, a.pa_sh, 0) as sh,
+  exists (select 1 from novointernado ni where ni.nbam = b.idbam) as internado
+) v
 
-where a.cnsdoprofissional is not null
+where coalesce(a.status, '') not in ('CANCELADO', 'SUBSTITUIDO')
 and a.bam = b.idbam  and b.unidade =  $P{ssigla} 
 and b.idbam = cast($P{pbam} as integer) 
-ORDER BY p.nome, a.cnsdoprofissional, a.procedimento, a.descricao]]>
+ORDER BY p.nome, 2, 1, a.procedimento, a.descricao]]>
 	</queryString>
 	<field name="nservidor" class="java.lang.String">
 		<property name="com.jaspersoft.studio.field.name" value="nservidor"/>
@@ -859,7 +870,7 @@ ORDER BY p.nome, a.cnsdoprofissional, a.procedimento, a.descricao]]>
 		</groupHeader>
 	</group>
 	<group name="Group2">
-		<groupExpression><![CDATA[$F{cnsdoprofissional}]]></groupExpression>
+		<groupExpression><![CDATA[$F{cnsdoprofissional} + $F{nservidor}]]></groupExpression>
 		<groupHeader>
 			<band height="22">
 				<textField>
