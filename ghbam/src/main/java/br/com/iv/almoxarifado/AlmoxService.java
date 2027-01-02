@@ -2,6 +2,7 @@ package br.com.iv.almoxarifado;
 
 import br.com.iv.security.AuthenticatedUser;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Event;
 import jakarta.inject.Inject;
 import jakarta.persistence.LockModeType;
 import jakarta.transaction.Transactional;
@@ -27,6 +28,9 @@ public class AlmoxService {
 
     @Inject
     AlmoxLoteService lotes;
+
+    @Inject
+    Event<PedidoMovimentado> movimentado;
 
     // ---- Itens ----
 
@@ -485,7 +489,25 @@ public class AlmoxService {
         auditoria.registrar(unidade, usuario, AlmoxRules.REQ_RECUSADA.equals(req.status)
                 ? "recusou o pedido n " + req.idrequisicao + " do setor " + req.setor + ": " + req.motivo
                 : "atendeu o pedido n " + req.idrequisicao + " do setor " + req.setor + " (" + req.status.toLowerCase() + "): " + String.join(", ", entregas));
+        avisarMovimento(req, usuario);
         return detalhar(req);
+    }
+
+    /** Grava o que esta pendente antes de avisar: quem ouve le as movimentacoes direto do banco. */
+    void avisarMovimento(AlmoxRequisicao req, String usuario) {
+        AlmoxRequisicao.flush();
+        movimentado.fire(new PedidoMovimentado(req.unidade, req.idrequisicao, usuario));
+    }
+
+    /** Cancela o pedido ainda nao atendido porque o que o gerou foi cancelado (ordem de servico). */
+    @Transactional
+    public void cancelarPorOrigem(String unidade, Long idrequisicao, String motivo, String matricula) {
+        AlmoxRequisicao req = requisicaoTravada(unidade, idrequisicao);
+        if (!AlmoxRules.REQ_ABERTA.equals(req.status)) return;
+        req.status = AlmoxRules.REQ_CANCELADA;
+        req.motivo = motivo;
+        req.dataAtendimento = LocalDateTime.now();
+        auditoria.registrar(unidade, matricula, "cancelou o pedido n " + req.idrequisicao + " do setor " + req.setor + ": " + motivo);
     }
 
     /** O proprio solicitante cancela enquanto o pedido nao foi atendido. */

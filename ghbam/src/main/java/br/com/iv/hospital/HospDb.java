@@ -94,13 +94,22 @@ public class HospDb {
         return p("unidade", ator.unidade(), "bam", pac.get("bam"), "idpaciente", pac.get("idpaciente"), "paciente", pac.get("paciente"));
     }
 
+    /** Log do que aconteceu sem dizer quem foi: "usuario=" ja preenchido impede o LogService de anexar o da sessao. */
+    public void logProtegido(String unidade, String modulo, String texto) {
+        gravarLog(unidade, modulo + ": " + texto + " | usuario=identidade protegida", null);
+    }
+
     /** Log legivel ("quem fez o que"), na mesma transacao da acao. */
     public void log(Ator ator, String modulo, String texto, Object bam) {
+        gravarLog(ator.unidade(), modulo + ": " + texto + " - " + ator.assinatura(), bam);
+    }
+
+    private void gravarLog(String unidade, String evento, Object bam) {
         LogDto dto = new LogDto();
         dto.setData(LocalDate.now());
         dto.setHora(LocalTime.now().format(HORA));
-        dto.setEvento(modulo + ": " + texto + " - " + ator.assinatura());
-        dto.setUnidade(ator.unidade().length() > 20 ? ator.unidade().substring(0, 20) : ator.unidade());
+        dto.setEvento(evento);
+        dto.setUnidade(unidade.length() > 20 ? unidade.substring(0, 20) : unidade);
         if (bam != null) {
             dto.setPacienteTipo(AuditPacienteResolver.TIPO_BAM);
             dto.setPacienteValor(String.valueOf(bam));

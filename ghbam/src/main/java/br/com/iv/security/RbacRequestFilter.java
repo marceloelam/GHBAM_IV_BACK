@@ -57,7 +57,9 @@ public class RbacRequestFilter implements ContainerRequestFilter {
             "aviso-geral/meus",
             // Suporte remoto: o usuario ve e responde (Permitir/Negar) so os pedidos de acesso dirigidos a ele; o recurso filtra pela matricula do token.
             "suporte-remoto/minhas",
-            "suporte-remoto/meu-id");
+            "suporte-remoto/meu-id",
+            // Qualquer pessoa com login fala com a ouvidoria e ve so as proprias manifestacoes.
+            "ouvidoria-funcionario");
 
     // Criar uma ocorrencia de sistema (POST na raiz) e' liberado a qualquer
     // usuario autenticado: e' o mesmo endpoint usado tanto por um registro
@@ -188,7 +190,9 @@ public class RbacRequestFilter implements ContainerRequestFilter {
             "integracao/pacientes",
             // Portal publico de exames do paciente (CPF + nascimento no corpo do POST),
             // protegido por PortalPacienteRateLimitService e token curto no download.
-            "portal-paciente");
+            "portal-paciente",
+            // Pagina publica da ouvidoria: limite por endereco (OuvidoriaLimite) e chave sorteada para acompanhar.
+            "ouvidoria-publica");
 
     @ConfigProperty(name = "ghbam.security.rbac.enforce", defaultValue = "true")
     boolean enforce;

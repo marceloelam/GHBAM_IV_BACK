@@ -261,6 +261,7 @@ public class AlmoxPerdaDevolucaoService {
         }
         auditoria.registrar(unidade, usuario, "recebeu de volta do setor " + req.setor + " (pedido n " + req.idrequisicao + "): "
                 + String.join(", ", resumo) + ". Motivo: " + motivo);
+        almox.avisarMovimento(req, usuario);
         return almox.detalhar(req);
     }
 

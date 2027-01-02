@@ -29,6 +29,20 @@ public class LavanderiaController extends HospControle {
     }
 
     @POST
+    @Path("almoxarifado/receber")
+    public Map<String, Object> receber(Map<String, Object> corpo) {
+        service.receber(ator(ACESSO), new Entrada(corpo));
+        return Map.of("ok", true);
+    }
+
+    @POST
+    @Path("almoxarifado/dispensar")
+    public Map<String, Object> dispensar(Map<String, Object> corpo) {
+        service.dispensar(ator(ACESSO), new Entrada(corpo));
+        return Map.of("ok", true);
+    }
+
+    @POST
     @Path("movimentos")
     public Map<String, Object> mover(Map<String, Object> corpo) {
         service.mover(ator(ACESSO), new Entrada(corpo));

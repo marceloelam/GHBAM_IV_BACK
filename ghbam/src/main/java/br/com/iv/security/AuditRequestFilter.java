@@ -333,6 +333,9 @@ public class AuditRequestFilter implements ContainerRequestFilter, ContainerResp
                 || path.startsWith("openapi")
                 || path.startsWith("img/")
                 || path.startsWith("favicon")
+                // Nao pode dizer quem se manifestou: o proprio servico grava o log, sem a identidade.
+                || path.startsWith("ouvidoria-publica")
+                || path.startsWith("ouvidoria-funcionario")
                 || path.equals("api/usuarios-conectados/heartbeat")
                 || isManutencaoAutomatica(path);
     }
@@ -487,7 +490,8 @@ public class AuditRequestFilter implements ContainerRequestFilter, ContainerResp
             return "alteracoes=" + AuditAlteracoes.juntar(registros);
         }
         // Conversa e pergunta a IA sao conteudo livre do usuario: nao vao para o log.
-        if (path.contains("chat") || path.contains("rag") || path.startsWith("ia")) return "";
+        // Ouvidoria: nome, contato e relato do cidadao tambem nao.
+        if (path.contains("chat") || path.contains("rag") || path.startsWith("ia") || path.startsWith("ouvidoria")) return "";
         return requestContext.getProperty(AuditAlteracoes.PROPRIEDADE_CORPO) instanceof String enviado
                 && !enviado.isBlank() ? "enviado=" + enviado : "";
     }

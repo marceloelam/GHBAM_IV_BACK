@@ -168,10 +168,12 @@ public class Servidor2Dto implements Serializable {
 	private Boolean pregulacaoexterna;
 	private Boolean pcustos;
 	private Boolean pouvidoria;
+	private Boolean pouvidorianotifica;
 	private Boolean plavanderia;
 	private Boolean presiduos;
 	private Boolean pquimioterapia;
 	private Boolean phemodialise;
+	private Boolean prelatorioshospitalares;
 	private Boolean psnd;
 	private Boolean prnds;
 	private Boolean pnsp;

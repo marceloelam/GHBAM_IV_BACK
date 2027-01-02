@@ -39,6 +39,14 @@ public class OuvidoriaController extends HospControle {
         return service.registrar(ator(ACESSO), new Entrada(corpo));
     }
 
+    /** So registra no log: a lista ja esta na tela de quem imprime. */
+    @POST
+    @Path("impressao")
+    public Map<String, Object> imprimirLista(Map<String, Object> corpo) {
+        service.imprimirLista(ator(ACESSO), new Entrada(corpo));
+        return Map.of("ok", true);
+    }
+
     @POST
     @Path("pesquisas")
     public Map<String, Object> pesquisar(Map<String, Object> corpo) {

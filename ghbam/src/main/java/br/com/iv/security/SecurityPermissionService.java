@@ -638,10 +638,12 @@ public class SecurityPermissionService {
         put(p, "pregulacaoexterna", s2 != null && Boolean.TRUE.equals(s2.getPregulacaoexterna()));
         put(p, "pcustos", s2 != null && Boolean.TRUE.equals(s2.getPcustos()));
         put(p, "pouvidoria", s2 != null && Boolean.TRUE.equals(s2.getPouvidoria()));
+        put(p, "pouvidorianotifica", s2 != null && Boolean.TRUE.equals(s2.getPouvidorianotifica()));
         put(p, "plavanderia", s2 != null && Boolean.TRUE.equals(s2.getPlavanderia()));
         put(p, "presiduos", s2 != null && Boolean.TRUE.equals(s2.getPresiduos()));
         put(p, "pquimioterapia", s2 != null && Boolean.TRUE.equals(s2.getPquimioterapia()));
         put(p, "phemodialise", s2 != null && Boolean.TRUE.equals(s2.getPhemodialise()));
+        put(p, "prelatorioshospitalares", s2 != null && Boolean.TRUE.equals(s2.getPrelatorioshospitalares()));
         put(p, "psnd", s2 != null && Boolean.TRUE.equals(s2.getPsnd()));
         put(p, "prnds", s2 != null && Boolean.TRUE.equals(s2.getPrnds()));
         put(p, "pnsp", s2 != null && Boolean.TRUE.equals(s2.getPnsp()));

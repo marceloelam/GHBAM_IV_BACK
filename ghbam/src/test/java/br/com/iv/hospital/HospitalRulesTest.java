@@ -93,6 +93,26 @@ class HospitalRulesTest {
     }
 
     @Test
+    void custoDoPacienteCresceComOsDiasDeLeito() {
+        var apurado = new CustoRules.Trecho(500.0, "APURADO", 2, 10);
+        assertEquals(new CustoRules.Estimativa(1000.0, 5000.0, 1000.0, 5000.0, "APURADO"), CustoRules.estimar(List.of(apurado), 50, 90));
+        var informada = new CustoRules.Trecho(300.0, "INFORMADA", 1, 1);
+        assertEquals(new CustoRules.Estimativa(1300.0, 5300.0, 1350.0, 5390.0, "INFORMADA"), CustoRules.estimar(List.of(apurado, informada), 50, 90));
+        // Sem diaria, so o que foi lancado: nada de valor presumido.
+        var semDiaria = new CustoRules.Trecho(null, null, 2, 3);
+        assertEquals(new CustoRules.Estimativa(null, null, 50.0, 90.0, null), CustoRules.estimar(List.of(semDiaria), 50, 90));
+        assertEquals("INFORMADA", CustoRules.estimar(List.of(apurado, semDiaria), 50, 90).origem());
+    }
+
+    @Test
+    void diariaUsaOMesFechado() {
+        var jan = java.time.YearMonth.of(2027, 1);
+        assertEquals(jan.minusMonths(1), CustoRules.mesesDaDiaria(jan, jan).get(0));
+        assertEquals(jan, CustoRules.mesesDaDiaria(jan, jan).get(3));
+        assertEquals(jan.minusMonths(2), CustoRules.mesesDaDiaria(jan.minusMonths(2), jan).get(0));
+    }
+
+    @Test
     void rateioSequencialNaoPerdeNemDuplicaCusto() {
         var centros = List.of(new CustoRules.Centro(1, "ADMINISTRATIVO", 1), new CustoRules.Centro(2, "AUXILIAR", 1), new CustoRules.Centro(3, "FINAL", 1), new CustoRules.Centro(4, "FINAL", 1));
         Map<Long, Double> total = CustoRules.ratear(centros, Map.of(1L, 100.0, 2L, 50.0, 3L, 200.0),
@@ -169,5 +189,15 @@ class HospitalRulesTest {
         // Nada disto e paridade nem idade gestacional.
         assertEquals("null/null/null", lido("G1 P INTERNADA. SG 5% PA 120x80. IG pela USG de 25/05/2026. IG corrigida 36 semanas"));
         assertEquals("null/null/null", lido(null));
+    }
+
+    @Test
+    void enxovalDoAlmoxarifadoSomaSoADiferenca() {
+        java.math.BigDecimal zero = java.math.BigDecimal.ZERO;
+        java.math.BigDecimal tres = new java.math.BigDecimal("3.000");
+        assertEquals(30, LavanderiaService.pecasDaEntrega(zero, tres, 10));
+        assertEquals(0, LavanderiaService.pecasDaEntrega(tres, tres, 10));
+        assertEquals(-20, LavanderiaService.pecasDaEntrega(tres, java.math.BigDecimal.ONE, 10));
+        assertEquals(1, LavanderiaService.pecasDaEntrega(zero, new java.math.BigDecimal("1.5"), 1));
     }
 }

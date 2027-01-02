@@ -198,10 +198,14 @@ public class RoutePermissionCatalog {
             entry("regulacao-externa", "pregulacaoexterna", "kadm"),
             entry("custos", "pcustos", "kadm"),
             entry("ouvidoria", "pouvidoria", "kadm"),
+            // Receber alerta e escolha de pessoa: nem kadm recebe sem a chave.
+            entry("ouvidoria-alerta", "pouvidorianotifica"),
             entry("lavanderia", "plavanderia", "kadm"),
             entry("residuos", "presiduos", "kadm"),
             entry("quimioterapia", "pquimioterapia", "kadm"),
             entry("hemodialise", "phemodialise", "kadm"),
+            // Reune custo, ouvidoria e dados clinicos: so a chave propria, sem kadm.
+            entry("relatorios-hospitalares", "prelatorioshospitalares"),
             entry("assistencial/snd", "psnd", "knutricao", "kenfermagem", "kadm"),
             entry("assistencial/rnds", "prnds", "pintegracaosus", "kadm"),
             // Acesso restrito de proposito: nenhum perfil clinico nem kadm libera

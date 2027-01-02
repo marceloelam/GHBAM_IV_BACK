@@ -10,17 +10,19 @@ import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /** Custo por centro (absorcao com rateio sequencial) e custo estimado de cada internacao. */
 @ApplicationScoped
 public class CustosService {
 
-    /** Saidas valorizadas do almoxarifado; devolucao ao estoque abate. Hora gravada em UTC pela entidade JPA. */
-    private static final String MATERIAL = "SELECT upper(trim(m.setor)) AS setor, sum(CASE WHEN m.tipo = 'DEVOLUCAO' THEN -1 ELSE 1 END * m.quantidade * coalesce(m.custounitario, 0)) AS valor "
+    /** Saidas valorizadas do almoxarifado (quantidade negativa no banco); devolucao, positiva, abate. Hora gravada em UTC pela entidade JPA. */
+    private static final String MATERIAL = "SELECT upper(trim(m.setor)) AS setor, sum(-m.quantidade * coalesce(m.custounitario, 0)) AS valor "
             + "FROM almox_movimentacao m WHERE upper(trim(m.unidade)) = upper(:un) AND m.tipo IN ('SAIDA','DEVOLUCAO') AND m.setor IS NOT NULL "
             + "AND m.datamovimentacao - interval '3 hours' >= :de AND m.datamovimentacao - interval '3 hours' < :ate GROUP BY 1";
 
@@ -126,7 +128,11 @@ public class CustosService {
         Map<Long, Double> lancado = mapa(h.lista("SELECT idcentro AS id, sum(valor) AS v FROM custo_lancamento WHERE unidade = :un AND competencia = :c GROUP BY 1", "un", ator.unidade(), "c", comp));
         Map<Long, Double> informada = mapa(h.lista("SELECT p.idcentro AS id, p.quantidade AS v FROM custo_producao p JOIN custo_centro c ON c.id = p.idcentro WHERE c.unidade = :un AND p.competencia = :c", "un", ator.unidade(), "c", comp));
         Map<Long, Double> dias = new HashMap<>();
-        diasInternados(ator, de, ate).forEach(r -> dias.merge(longo(r.get("idsetor")), num(r.get("dias")), Double::sum));
+        // Quem entrou e saiu no mesmo dia nao soma dia no censo, mas ocupou o leito: conta um paciente-dia.
+        porBam(diasInternados(ator, de, ate)).values().forEach(g -> {
+            g.forEach(r -> dias.merge(longo(r.get("idsetor")), num(r.get("dias")), Double::sum));
+            if (g.stream().allMatch(r -> num(r.get("dias_total")) == 0)) dias.merge(longo(g.get(g.size() - 1).get("idsetor")), 1.0, Double::sum);
+        });
         Map<Long, Double> diretos = new LinkedHashMap<>();
         Map<Long, Double> materialDo = new HashMap<>();
         for (Map<String, Object> c : centros) {
@@ -152,30 +158,131 @@ public class CustosService {
                         && texto(c.get("setor_almox")).trim().toUpperCase().equals(x.getKey()))).mapToDouble(Map.Entry::getValue).sum()));
     }
 
-    /** Dias de cada internacao dentro do mes, pelo setor em que o paciente esta ou estava na saida. */
+    /**
+     * Dias no leito por BAM e setor, contados como no censo e no BI (data final menos a de internacao), de :de ate antes de :ate.
+     * Cada movimentacao comeca onde a anterior terminou, porque a transferencia repete a data da internacao, e de alocacoes abertas
+     * repetidas vale a ultima. Alta sem data valida fica de fora (ver semData). Internacao digitada mais de 3 dias antes da abertura
+     * do BAM e erro de digitacao: vale a data do BAM, com aviso.
+     */
+    private static final String MOVIMENTOS = "SELECT n.nbam AS bam, n.idninternado AS id, p.nome AS paciente, s.idsetorcenso AS idsetor, trim(s.setor) AS setor, n.alta IS NOT TRUE AS aberta, "
+            + "coalesce(CAST(b.data AS date) - CAST(n.diainternacao AS date) > 3, false) AS conferir, "
+            + "CASE WHEN CAST(b.data AS date) - CAST(n.diainternacao AS date) > 3 THEN CAST(b.data AS date) ELSE CAST(n.diainternacao AS date) END AS entrada, "
+            + "CASE WHEN n.alta THEN CAST(n.datadaacao AS date) ELSE CAST(:hoje AS date) END AS saida, "
+            + "row_number() OVER (PARTITION BY n.nbam, n.alta IS TRUE ORDER BY n.idninternado DESC) AS ordem "
+            + "FROM novointernado n JOIN localcenso c ON c.idsetorlocalcenso = n.local_idsetorlocalcenso JOIN setorcenso s ON s.idsetorcenso = c.setorcenso_idsetorcenso "
+            + "LEFT JOIN bam b ON b.idbam = n.nbam LEFT JOIN pacientes p ON p.idpaciente = b.paciente_idpaciente WHERE upper(trim(c.unidade)) = upper(:un)";
+
     private List<Map<String, Object>> diasInternados(Ator ator, LocalDate de, LocalDate ate) {
-        LocalDate fim = ate.isAfter(LocalDate.now().plusDays(1)) ? LocalDate.now().plusDays(1) : ate;
-        return h.lista("SELECT x.bam, x.paciente, x.idsetor, x.setor, greatest(1, x.fim - x.ini) AS dias FROM (SELECT n.nbam AS bam, p.nome AS paciente, s.idsetorcenso AS idsetor, trim(s.setor) AS setor, "
-                + "greatest(CAST(n.diainternacao AS date), CAST(:de AS date)) AS ini, least(CASE WHEN n.alta THEN coalesce(CAST(n.datadaacao AS date), CAST(:fim AS date)) ELSE CAST(:fim AS date) END, CAST(:fim AS date)) AS fim "
-                + "FROM novointernado n JOIN localcenso c ON c.idsetorlocalcenso = n.local_idsetorlocalcenso JOIN setorcenso s ON s.idsetorcenso = c.setorcenso_idsetorcenso "
-                + "LEFT JOIN bam b ON b.idbam = n.nbam LEFT JOIN pacientes p ON p.idpaciente = b.paciente_idpaciente WHERE upper(trim(c.unidade)) = upper(:un)) x WHERE x.fim >= x.ini",
-                "un", ator.unidade(), "de", de, "fim", fim);
+        LocalDate hoje = LocalDate.now();
+        return h.lista("WITH mov AS (" + MOVIMENTOS + "), trecho AS (SELECT m.*, greatest(m.entrada, max(m.saida) OVER (PARTITION BY m.bam ORDER BY m.aberta, m.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)) AS ini "
+                + "FROM mov m WHERE m.saida >= m.entrada AND m.saida <= :hoje AND (NOT m.aberta OR m.ordem = 1)) "
+                + "SELECT t.bam, t.paciente, t.idsetor, t.setor, t.aberta, t.conferir, t.entrada, greatest(0, least(t.saida, CAST(:fim AS date)) - greatest(t.ini, CAST(:de AS date))) AS dias, "
+                + "greatest(0, least(t.saida, CAST(:fim AS date)) - t.ini) AS dias_total FROM trecho t WHERE t.entrada < :ate "
+                + "AND t.bam IN (SELECT x.bam FROM trecho x WHERE x.entrada < :ate AND x.saida >= :de) ORDER BY t.bam, t.aberta, t.id",
+                "un", ator.unidade(), "hoje", hoje, "de", de, "ate", ate, "fim", ate.isAfter(hoje) ? hoje : ate);
     }
 
-    public Map<String, Object> pacientes(Ator ator, String comp) {
-        YearMonth m = YearMonth.parse(comp);
-        Map<Long, Double> diaria = new HashMap<>();
-        ((List<?>) apuracao(ator, comp).get("centros")).forEach(o -> {
-            Map<?, ?> c = (Map<?, ?>) o;
-            if (c.get("setor_censo") != null && c.get("unitario") != null) diaria.put(longo(c.get("setor_censo")), num(c.get("unitario")));
-        });
-        List<Map<String, Object>> l = diasInternados(ator, m.atDay(1), m.plusMonths(1).atDay(1));
-        l.forEach(r -> {
-            Double d = diaria.get(longo(r.get("idsetor")));
-            r.put("diaria", d);
-            r.put("custo", d == null ? null : cent(d * num(r.get("dias"))));
-        });
-        return p("pacientes", l, "setores_sem_custo", l.stream().filter(r -> r.get("custo") == null).map(r -> texto(r.get("setor"))).distinct().sorted().toList());
+    /** BAMs com alta sem data, ou com data futura, e sem outra movimentacao valida: nao da para saber quantos dias ficaram. */
+    private List<Map<String, Object>> semData(Ator ator, LocalDate ate) {
+        return h.lista("WITH mov AS (" + MOVIMENTOS + ") SELECT m.bam, max(m.paciente) AS paciente FROM mov m WHERE m.entrada <= :ate GROUP BY m.bam HAVING bool_and(m.saida IS NULL OR m.saida > :hoje) ORDER BY m.bam",
+                "un", ator.unidade(), "hoje", LocalDate.now(), "ate", ate);
+    }
+
+    private static Map<Long, List<Map<String, Object>>> porBam(List<Map<String, Object>> linhas) {
+        Map<Long, List<Map<String, Object>>> r = new LinkedHashMap<>();
+        linhas.forEach(l -> r.computeIfAbsent(longo(l.get("bam")), k -> new ArrayList<>()).add(l));
+        return r;
+    }
+
+    /** Custo de cada internacao no periodo (datas inclusive) e desde a entrada: procedimentos lancados mais o leito, se houver diaria. */
+    public Map<String, Object> pacientes(Ator ator, LocalDate de, LocalDate ate) {
+        if (de.isAfter(ate)) throw HospErro.invalido("O início do período é depois do fim.");
+        List<Map<String, Object>> l = diasInternados(ator, de, ate.plusDays(1));
+        Map<Long, String> setores = new LinkedHashMap<>();
+        l.forEach(r -> setores.put(longo(r.get("idsetor")), texto(r.get("setor"))));
+        Map<Long, CustoRules.Trecho> diarias = diarias(ator, setores, YearMonth.from(ate));
+        Map<Long, Map<String, Object>> procedimentos = procedimentos(l, de, ate);
+        List<Map<String, Object>> pacientes = porBam(l).entrySet().stream().map(x -> {
+            List<Map<String, Object>> g = x.getValue();
+            Map<String, Object> v = procedimentos.getOrDefault(x.getKey(), Map.of());
+            List<CustoRules.Trecho> trechos = g.stream().map(r -> {
+                CustoRules.Trecho d = diarias.get(longo(r.get("idsetor")));
+                return new CustoRules.Trecho(d == null ? null : d.diaria(), d == null ? null : d.origem(), num(r.get("dias")), num(r.get("dias_total")));
+            }).toList();
+            // Com diaria do setor, as diarias SUS lancadas (080201) contariam o leito duas vezes.
+            String sufixo = trechos.stream().anyMatch(t -> t.diaria() != null) ? "_sem_diaria" : "";
+            CustoRules.Estimativa e = CustoRules.estimar(trechos, num(v.get("periodo" + sufixo)), num(v.get("total" + sufixo)));
+            return p("bam", x.getKey(), "paciente", g.get(0).get("paciente"), "setor", g.stream().map(r -> texto(r.get("setor"))).distinct().collect(Collectors.joining(", ")),
+                    "entrada", g.stream().map(r -> texto(r.get("entrada"))).min(String::compareTo).orElse(null), "internado", g.stream().anyMatch(r -> HospDb.sim(r.get("aberta"))),
+                    "conferir_entrada", g.stream().anyMatch(r -> HospDb.sim(r.get("conferir"))),
+                    "dias", g.stream().mapToDouble(r -> num(r.get("dias"))).sum(), "dias_total", g.stream().mapToDouble(r -> num(r.get("dias_total"))).sum(),
+                    "quantidade", num(v.get("quantidade")), "procedimentos", cent(num(v.get("total"))), "procedimentos_periodo", cent(num(v.get("periodo"))),
+                    "leito", e.leito(), "leito_total", e.leitoTotal(), "custo", e.custo(), "custo_total", e.total(), "origem_custo", e.origem());
+        }).toList();
+        return p("pacientes", pacientes, "sem_data", semData(ator, ate), "setores_sem_diaria", setores.entrySet().stream()
+                .filter(s -> !diarias.containsKey(s.getKey())).map(Map.Entry::getValue).distinct().sorted().toList());
+    }
+
+    /** Diaria de cada setor: a apurada nos centros de custo; sem ela, a informada pela unidade. Sem nenhuma, o setor fica sem diaria. */
+    private Map<Long, CustoRules.Trecho> diarias(Ator ator, Map<Long, String> setores, YearMonth fim) {
+        Map<Long, CustoRules.Trecho> r = new HashMap<>();
+        if (h.contar("SELECT count(*) FROM custo_centro WHERE unidade = :un AND ativo AND setor_censo IS NOT NULL", "un", ator.unidade()) > 0) {
+            for (YearMonth m : CustoRules.mesesDaDiaria(fim, YearMonth.now())) {
+                for (Object o : (List<?>) apuracao(ator, m.toString()).get("centros")) {
+                    Map<?, ?> c = (Map<?, ?>) o;
+                    // Diaria zero e centro sem custo lancado no mes, nao internacao de graca.
+                    if (c.get("setor_censo") != null && num(c.get("unitario")) > 0) r.putIfAbsent(longo(c.get("setor_censo")), new CustoRules.Trecho(num(c.get("unitario")), "APURADO", 0, 0));
+                }
+                if (r.keySet().containsAll(setores.keySet())) break;
+            }
+        }
+        h.lista("SELECT setor_censo, valor FROM custo_diaria WHERE unidade = :un", "un", ator.unidade())
+                .forEach(d -> r.putIfAbsent(longo(d.get("setor_censo")), new CustoRules.Trecho(num(d.get("valor")), "INFORMADA", 0, 0)));
+        return r;
+    }
+
+    public List<Map<String, Object>> diariasInformadas(Ator ator) {
+        return h.lista("SELECT s.idsetorcenso AS id, trim(s.setor) AS nome, d.valor, d.informado_por, d.informado_em FROM setorcenso s LEFT JOIN custo_diaria d ON d.setor_censo = s.idsetorcenso AND d.unidade = :un "
+                + "WHERE upper(trim(s.unidade)) = upper(:un) AND coalesce(s.excluido, false) = false ORDER BY s.setor", "un", ator.unidade());
+    }
+
+    /** Valor em branco apaga a diaria informada do setor. */
+    @Transactional
+    public void salvarDiarias(Ator ator, Entrada e) {
+        for (Entrada d : e.lista("diarias")) {
+            long setor = d.id("id", "Setor");
+            Map<String, Object> s = h.um("SELECT trim(setor) AS nome FROM setorcenso WHERE idsetorcenso = :id AND upper(trim(unidade)) = upper(:un)", "id", setor, "un", ator.unidade());
+            if (s == null) throw HospErro.naoEncontrado("Setor não encontrado nesta unidade.");
+            java.math.BigDecimal valor = d.numero("valor", "Diária de " + s.get("nome"), "0.01", "99999");
+            if (valor == null) h.executar("DELETE FROM custo_diaria WHERE unidade = :un AND setor_censo = :s", "un", ator.unidade(), "s", setor);
+            else h.executar("INSERT INTO custo_diaria (unidade, setor_censo, valor, informado_por) VALUES (:un, :s, :v, :p) ON CONFLICT (unidade, setor_censo) "
+                    + "DO UPDATE SET valor = EXCLUDED.valor, informado_por = EXCLUDED.informado_por, informado_em = now()", "un", ator.unidade(), "s", setor, "v", valor, "p", ator.assinatura());
+            h.log(ator, "CUSTOS", valor == null ? "apagou a diária informada de " + s.get("nome") : "informou a diária de " + s.get("nome") + ": R$ " + valor.toPlainString(), null);
+        }
+    }
+
+    /**
+     * Procedimentos de cada BAM, com o mesmo total da Fatura do paciente (faturadopacientedetalhado.jrxml; mudou aqui, mude la): SIGTAP
+     * mais recente ou, se o codigo saiu da tabela, o valor gravado. Internado usa o preco hospitalar (SH + SP) e, sem ele, o ambulatorial
+     * (SA): sao precos alternativos do mesmo procedimento, somar cobraria duas vezes. Fora os cancelados e substituidos. afaturar.data e texto.
+     */
+    private Map<Long, Map<String, Object>> procedimentos(List<Map<String, Object>> linhas, LocalDate de, LocalDate ate) {
+        if (linhas.isEmpty()) return Map.of();
+        String bams = linhas.stream().map(r -> String.valueOf(longo(r.get("bam")))).distinct().collect(Collectors.joining(","));
+        Map<Long, Map<String, Object>> m = new HashMap<>();
+        h.lista("WITH item AS (SELECT a.bam, trim(a.procedimento) AS cod, a.pa_sa, a.pa_sp, a.pa_sh, "
+                + "CASE WHEN a.data ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}' THEN substr(a.data, 1, 4) || '-' || substr(a.data, 6, 2) || '-' || substr(a.data, 9, 2) "
+                + "WHEN a.data ~ '^[0-9]{2}[-/][0-9]{2}[-/][0-9]{4}' THEN substr(a.data, 7, 4) || '-' || substr(a.data, 4, 2) || '-' || substr(a.data, 1, 2) END AS dia FROM afaturar a "
+                + "WHERE a.bam IN (" + bams + ") AND coalesce(a.status, '') NOT IN ('CANCELADO','SUBSTITUIDO')), "
+                + "preco AS (SELECT DISTINCT ON (trim(ps.pa_id) || trim(ps.pa_dv)) trim(ps.pa_id) || trim(ps.pa_dv) AS cod, ps.pa_sa, ps.pa_sp, ps.pa_sh "
+                + "FROM s_proced ps WHERE trim(ps.pa_id) || trim(ps.pa_dv) IN (SELECT cod FROM item) ORDER BY trim(ps.pa_id) || trim(ps.pa_dv), ps.pa_cmp DESC), "
+                + "valor AS (SELECT i.bam, i.cod LIKE '080201%' AS diaria, i.dia >= :de AS dentro, coalesce(t.pa_sa, i.pa_sa, 0) AS sa, coalesce(t.pa_sp, i.pa_sp, 0) + coalesce(t.pa_sh, i.pa_sh, 0) AS hosp "
+                + "FROM item i LEFT JOIN preco t ON t.cod = i.cod WHERE i.dia IS NULL OR i.dia <= :ate), "
+                + "linha AS (SELECT bam, coalesce(diaria, false) AS diaria, coalesce(dentro, false) AS dentro, CASE WHEN hosp > 0 THEN hosp ELSE sa END AS v FROM valor) "
+                + "SELECT bam, count(*) AS quantidade, sum(v) AS total, sum(v) FILTER (WHERE dentro) AS periodo, sum(v) FILTER (WHERE NOT diaria) AS total_sem_diaria, "
+                + "sum(v) FILTER (WHERE dentro AND NOT diaria) AS periodo_sem_diaria FROM linha GROUP BY bam",
+                "de", de.toString(), "ate", ate.toString()).forEach(r -> m.put(longo(r.get("bam")), r));
+        return m;
     }
 
     private static Map<Long, Double> mapa(List<Map<String, Object>> linhas) {

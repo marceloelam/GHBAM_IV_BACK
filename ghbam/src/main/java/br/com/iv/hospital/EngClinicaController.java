@@ -67,6 +67,12 @@ public class EngClinicaController extends HospControle {
     }
 
     @GET
+    @Path("pecas")
+    public Map<String, Object> pecas() {
+        return service.pecas(ator(GESTAO));
+    }
+
+    @GET
     @Path("indicadores")
     public Map<String, Object> indicadores(@QueryParam("de") String de, @QueryParam("ate") String ate) {
         return service.indicadores(ator(GESTAO), HospPeriodo.de(de), HospPeriodo.ate(ate));

@@ -33,6 +33,10 @@ public class HospErro extends RuntimeException {
         return new HospErro(409, mensagem, List.of());
     }
 
+    public static HospErro demais(String mensagem) {
+        return new HospErro(429, mensagem, List.of());
+    }
+
     public static HospErro avisos(List<String> avisos) {
         return new HospErro(409, "Confira os alertas e justifique para continuar.", List.copyOf(avisos));
     }

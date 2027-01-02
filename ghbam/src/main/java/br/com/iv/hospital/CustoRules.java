@@ -1,5 +1,6 @@
 package br.com.iv.hospital;
 
+import java.time.YearMonth;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -14,7 +15,38 @@ public final class CustoRules {
     public record Rateio(long origem, long destino, double percentual) {
     }
 
+    /** Permanencia num setor: diaria e de onde ela veio, dias no periodo e dias desde a internacao. */
+    public record Trecho(Double diaria, String origem, double dias, double diasTotal) {
+    }
+
+    /** Leito e custo, no periodo e desde a internacao; origem nula quando nenhum setor tem diaria. */
+    public record Estimativa(Double leito, Double leitoTotal, double custo, double total, String origem) {
+    }
+
     private CustoRules() {
+    }
+
+    /** Meses em que se procura a diaria apurada. No mes corrente os custos ainda nao fecharam: vale antes o ultimo fechado. */
+    public static List<YearMonth> mesesDaDiaria(YearMonth fim, YearMonth hoje) {
+        YearMonth m = fim.isBefore(hoje) ? fim : hoje.minusMonths(1);
+        return fim.isBefore(hoje) ? List.of(m, m.minusMonths(1), m.minusMonths(2)) : List.of(m, m.minusMonths(1), m.minusMonths(2), hoje);
+    }
+
+    /**
+     * Procedimentos lancados mais o leito. O leito so entra com diaria apurada ou informada pela unidade: sem ela, nada e presumido.
+     * A diaria apurada ja traz o rateio dos exames e do apoio, entao nesse caso vale sozinha.
+     */
+    public static Estimativa estimar(List<Trecho> trechos, double procedimentos, double procedimentosTotal) {
+        List<Trecho> comDiaria = trechos.stream().filter(t -> t.diaria() != null).toList();
+        if (comDiaria.isEmpty()) return new Estimativa(null, null, cent(procedimentos), cent(procedimentosTotal), null);
+        double leito = comDiaria.stream().mapToDouble(t -> t.diaria() * t.dias()).sum();
+        double leitoTotal = comDiaria.stream().mapToDouble(t -> t.diaria() * t.diasTotal()).sum();
+        boolean apurado = trechos.stream().allMatch(t -> "APURADO".equals(t.origem()));
+        return new Estimativa(cent(leito), cent(leitoTotal), cent(leito + (apurado ? 0 : procedimentos)), cent(leitoTotal + (apurado ? 0 : procedimentosTotal)), apurado ? "APURADO" : "INFORMADA");
+    }
+
+    private static double cent(double v) {
+        return Math.round(v * 100) / 100.0;
     }
 
     private static int nivel(String tipo) {

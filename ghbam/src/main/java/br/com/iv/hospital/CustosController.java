@@ -78,7 +78,21 @@ public class CustosController extends HospControle {
 
     @GET
     @Path("pacientes")
-    public Map<String, Object> pacientes(@QueryParam("competencia") String competencia) {
-        return service.pacientes(ator(ACESSO), HospPeriodo.competencia(competencia));
+    public Map<String, Object> pacientes(@QueryParam("de") String de, @QueryParam("ate") String ate) {
+        return service.pacientes(ator(ACESSO), HospPeriodo.de(de), HospPeriodo.ate(ate));
+    }
+
+    @GET
+    @Path("diarias")
+    public List<Map<String, Object>> diarias() {
+        return service.diariasInformadas(ator(ACESSO));
+    }
+
+    @POST
+    @Path("diarias")
+    public List<Map<String, Object>> salvarDiarias(Map<String, Object> corpo) {
+        Ator a = ator(ACESSO);
+        service.salvarDiarias(a, new Entrada(corpo));
+        return service.diariasInformadas(a);
     }
 }

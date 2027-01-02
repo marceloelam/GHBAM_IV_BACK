@@ -254,6 +254,7 @@ public class Servidor2 extends PanacheEntityBase implements Serializable {
 	private Boolean pcustos;
 	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
 	private Boolean pouvidoria;
+	private Boolean pouvidorianotifica;
 	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
 	private Boolean plavanderia;
 	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
@@ -262,6 +263,7 @@ public class Servidor2 extends PanacheEntityBase implements Serializable {
 	private Boolean pquimioterapia;
 	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
 	private Boolean phemodialise;
+	private Boolean prelatorioshospitalares;
 	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
 	private Boolean psnd;
 	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
@@ -609,10 +611,12 @@ public class Servidor2 extends PanacheEntityBase implements Serializable {
 		pregulacaoexterna = false;
 		pcustos = false;
 		pouvidoria = false;
+		pouvidorianotifica = false;
 		plavanderia = false;
 		presiduos = false;
 		pquimioterapia = false;
 		phemodialise = false;
+		prelatorioshospitalares = false;
 		psnd = false;
 		prnds = false;
 		pnsp = false;

@@ -21,6 +21,18 @@ public abstract class HospControle {
         if (!(contexto.getProperty("ghbam.user") instanceof AuthenticatedUser u) || !u.hasAnyPermission(permissoes)) {
             throw HospErro.proibido("Você não tem acesso a esta função.");
         }
+        return daSessao(u);
+    }
+
+    /** Qualquer pessoa com login, sem permissao especial. */
+    protected Ator atorLogado() {
+        if (!(contexto.getProperty("ghbam.user") instanceof AuthenticatedUser u) || u.matricula() == null || u.matricula().isBlank()) {
+            throw HospErro.proibido("Entre no sistema para usar esta função.");
+        }
+        return daSessao(u);
+    }
+
+    private Ator daSessao(AuthenticatedUser u) {
         String daSessao = seguranca.unidadeDaSessao(contexto);
         String unidade = daSessao == null || daSessao.isBlank() ? u.unidade() : daSessao;
         unidade = unidade == null ? "" : unidade.split("[:,]", 2)[0].trim().toUpperCase(Locale.ROOT);

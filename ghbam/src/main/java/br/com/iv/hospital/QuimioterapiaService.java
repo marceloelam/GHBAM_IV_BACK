@@ -36,7 +36,12 @@ public class QuimioterapiaService {
 
     // ---- Protocolos ----
 
+    /** Entrega a unidade os modelos do catalogo que ela ainda nao tem, sem aprovacao; os desativados nao voltam. */
+    @Transactional
     public List<Map<String, Object>> protocolos(Ator ator) {
+        h.executar("INSERT INTO onco_protocolo (unidade, nome, indicacao, referencia, intervalo_dias, ciclos, cid, finalidade, itens, criado_por) "
+                + "SELECT CAST(:un AS varchar), m.nome, m.indicacao, m.referencia, m.intervalo_dias, m.ciclos, m.cid, m.finalidade, m.itens, 'Catálogo do sistema' FROM onco_protocolo_modelo m "
+                + "WHERE NOT EXISTS (SELECT 1 FROM onco_protocolo p WHERE p.unidade = :un AND p.nome = m.nome) ON CONFLICT (unidade, nome) DO NOTHING", "un", ator.unidade());
         return h.lista("SELECT * FROM onco_protocolo WHERE unidade = :un ORDER BY ativo DESC, nome, id", "un", ator.unidade());
     }
 

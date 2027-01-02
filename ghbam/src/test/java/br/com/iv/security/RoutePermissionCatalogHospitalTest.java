@@ -12,6 +12,20 @@ class RoutePermissionCatalogHospitalTest {
 
     private final RoutePermissionCatalog catalog = new RoutePermissionCatalog();
 
+    @Test
+    void ouvidoriaSeparaFazerDeTratarEDeSerNotificado() {
+        assertEquals(List.of("pouvidoria", "kadm"), de("ouvidoria/1"));
+        assertEquals(List.of("pouvidorianotifica"), de("ouvidoria-alerta/1/ciencia"));
+        org.junit.jupiter.api.Assertions.assertTrue(RbacRequestFilter.requiresOnlyAuthenticatedUser("ouvidoria-funcionario/minhas", "GET"));
+        org.junit.jupiter.api.Assertions.assertFalse(RbacRequestFilter.requiresOnlyAuthenticatedUser("ouvidoria/1", "GET"));
+    }
+
+    @Test
+    void relatoriosReunidosSoComAChavePropria() {
+        assertEquals(List.of("prelatorioshospitalares"), de("relatorios-hospitalares"));
+        assertEquals(List.of("prelatorioshospitalares"), de("relatorios-hospitalares/ouvidoria"));
+    }
+
     private List<String> de(String rota) {
         return catalog.requiredPermissionsFor(rota).orElseThrow();
     }

@@ -220,10 +220,12 @@ public class Servidor2Service implements Serializable {
 		Servidor2.setPregulacaoexterna(dto.getPregulacaoexterna() != null ? dto.getPregulacaoexterna() : false);
 		Servidor2.setPcustos(dto.getPcustos() != null ? dto.getPcustos() : false);
 		Servidor2.setPouvidoria(dto.getPouvidoria() != null ? dto.getPouvidoria() : false);
+		Servidor2.setPouvidorianotifica(dto.getPouvidorianotifica() != null ? dto.getPouvidorianotifica() : false);
 		Servidor2.setPlavanderia(dto.getPlavanderia() != null ? dto.getPlavanderia() : false);
 		Servidor2.setPresiduos(dto.getPresiduos() != null ? dto.getPresiduos() : false);
 		Servidor2.setPquimioterapia(dto.getPquimioterapia() != null ? dto.getPquimioterapia() : false);
 		Servidor2.setPhemodialise(dto.getPhemodialise() != null ? dto.getPhemodialise() : false);
+		Servidor2.setPrelatorioshospitalares(dto.getPrelatorioshospitalares() != null ? dto.getPrelatorioshospitalares() : false);
 		Servidor2.setPsnd(dto.getPsnd() != null ? dto.getPsnd() : false);
 		Servidor2.setPrnds(dto.getPrnds() != null ? dto.getPrnds() : false);
 		Servidor2.setPnsp(dto.getPnsp() != null ? dto.getPnsp() : false);
@@ -474,10 +476,12 @@ public class Servidor2Service implements Serializable {
 		Servidor2.setPregulacaoexterna(dto.getPregulacaoexterna() != null ? dto.getPregulacaoexterna() : Servidor2.getPregulacaoexterna());
 		Servidor2.setPcustos(dto.getPcustos() != null ? dto.getPcustos() : Servidor2.getPcustos());
 		Servidor2.setPouvidoria(dto.getPouvidoria() != null ? dto.getPouvidoria() : Servidor2.getPouvidoria());
+		Servidor2.setPouvidorianotifica(dto.getPouvidorianotifica() != null ? dto.getPouvidorianotifica() : Servidor2.getPouvidorianotifica());
 		Servidor2.setPlavanderia(dto.getPlavanderia() != null ? dto.getPlavanderia() : Servidor2.getPlavanderia());
 		Servidor2.setPresiduos(dto.getPresiduos() != null ? dto.getPresiduos() : Servidor2.getPresiduos());
 		Servidor2.setPquimioterapia(dto.getPquimioterapia() != null ? dto.getPquimioterapia() : Servidor2.getPquimioterapia());
 		Servidor2.setPhemodialise(dto.getPhemodialise() != null ? dto.getPhemodialise() : Servidor2.getPhemodialise());
+		Servidor2.setPrelatorioshospitalares(dto.getPrelatorioshospitalares() != null ? dto.getPrelatorioshospitalares() : Servidor2.getPrelatorioshospitalares());
 		Servidor2.setPsnd(dto.getPsnd() != null ? dto.getPsnd() : Servidor2.getPsnd());
 		Servidor2.setPrnds(dto.getPrnds() != null ? dto.getPrnds() : Servidor2.getPrnds());
 		Servidor2.setPnsp(dto.getPnsp() != null ? dto.getPnsp() : Servidor2.getPnsp());
