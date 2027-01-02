@@ -121,6 +121,24 @@ public class OdontologiaController {
         }
     }
 
+    @POST
+    @Path("/{id}/cancelar")
+    public Response cancelar(@PathParam("id") Integer id, CancelamentoDto dto) {
+        if (!podeAcessar()) return proibido();
+        try {
+            var cancelamento = service.cancelar(id, dto == null ? null : dto.motivo(), currentUser());
+            return cancelamento == null ? Response.status(Response.Status.NOT_FOUND).build()
+                    : Response.ok(cancelamento).build();
+        } catch (IllegalArgumentException e) {
+            return erro(Response.Status.BAD_REQUEST, e);
+        } catch (IllegalStateException e) {
+            return erro(Response.Status.CONFLICT, e);
+        }
+    }
+
+    public record CancelamentoDto(String motivo) {
+    }
+
     public record AdendoDto(String texto) {
     }
 

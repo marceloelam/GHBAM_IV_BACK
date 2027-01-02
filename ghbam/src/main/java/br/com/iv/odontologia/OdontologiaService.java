@@ -11,9 +11,13 @@ import java.io.StringReader;
 
 import br.com.iv.dto.AssinaturaClinicaDto;
 import br.com.iv.dto.OdontologiaFilaDto;
+import br.com.iv.entity.Afaturar;
+import br.com.iv.entity.FaturamentoCompetencia;
 import br.com.iv.entity.ProntuarioClinicoItem;
+import br.com.iv.enums.InstrumentoRegistro;
 import br.com.iv.security.AuthenticatedUser;
 import br.com.iv.service.AssinaturaClinicaService;
+import br.com.iv.service.FaturamentoProducaoService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
@@ -21,11 +25,15 @@ import jakarta.json.Json;
 import jakarta.json.JsonArray;
 import jakarta.json.JsonObject;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 
 @ApplicationScoped
 public class OdontologiaService {
     @Inject
     AssinaturaClinicaService assinaturaClinicaService;
+
+    @Inject
+    FaturamentoProducaoService faturamentoProducaoService;
 
     @Inject
     EntityManager entityManager;
@@ -261,10 +269,12 @@ public class OdontologiaService {
     }
 
     private void sincronizarHistoricoGeral(OdontologiaAtendimento atendimento, AuthenticatedUser user) {
+        boolean cancelada = OdontologiaRules.CANCELADO.equalsIgnoreCase(atendimento.getStatus());
         upsertHistorico("ODONTO-FICHA-" + atendimento.getIdatendimento(), atendimento,
                 atendimento.getIdbam(), "Ficha de tratamento odontologico",
                 limpar(atendimento.getQueixaPrincipal()),
-                "ASSINADO".equalsIgnoreCase(atendimento.getStatus()) ? "FINALIZADO" : "EM_TRATAMENTO",
+                cancelada ? OdontologiaRules.CANCELADO
+                        : "ASSINADO".equalsIgnoreCase(atendimento.getStatus()) ? "FINALIZADO" : "EM_TRATAMENTO",
                 "", user);
         sincronizarRegistrosJson(atendimento.getEvolucoesJson(), "ODONTO-EV-", atendimento, user,
                 "Procedimento odontologico");
@@ -286,7 +296,9 @@ public class OdontologiaService {
                 Integer idbam = item.containsKey("idbam") && !item.isNull("idbam")
                         ? item.getInt("idbam") : atendimento.getIdbam();
                 upsertHistorico(codigo, atendimento, idbam, titulo,
-                        item.getString("descricao", ""), "ATIVO",
+                        item.getString("descricao", ""),
+                        OdontologiaRules.CANCELADO.equalsIgnoreCase(atendimento.getStatus())
+                                ? OdontologiaRules.CANCELADO : "ATIVO",
                         item.getString("observacao", ""), user);
             }
         } catch (RuntimeException ignored) {
@@ -357,6 +369,51 @@ public class OdontologiaService {
         return localizar(id);
     }
 
+    /** procedimentosEstornados: quantos lancamentos sairam do faturamento junto com a ficha. */
+    public record Cancelamento(OdontologiaAtendimentoView ficha, int procedimentosEstornados) {
+    }
+
+    /**
+     * Cancela a ficha aberta por engano e tira do faturamento o que ela lancou. Nada e apagado: a
+     * ficha continua consultavel e a producao vira descarte auditado, que o motor nao revive. E
+     * tudo ou nada: se algum procedimento ja foi enviado, nem a ficha nem o faturamento mudam.
+     */
+    @Transactional
+    public Cancelamento cancelar(Integer id, String motivo, AuthenticatedUser user) {
+        validarUsuario(user);
+        OdontologiaAtendimento atendimento = OdontologiaAtendimento.findById(id, LockModeType.PESSIMISTIC_WRITE);
+        if (atendimento == null) return null;
+        exigirMesmaUnidade(atendimento, user);
+        OdontologiaRules.exigirCancelavel(atendimento.getStatus(), atendimento.getCriadoPorMatricula(),
+                user.matricula(), user.hasPermission("kadm"), motivo);
+        String texto = motivo.trim();
+
+        List<Afaturar> producoes = Afaturar.list("origemModulo", "ODONTO-" + id);
+        for (Afaturar producao : producoes) {
+            FaturamentoCompetencia competencia = producao.getIdcompetencia() == null ? null
+                    : FaturamentoCompetencia.findById(producao.getIdcompetencia());
+            if (!OdontologiaRules.estornoPermitido(producao.getExportado(), producao.getFaturado(),
+                    producao.getNumeroRemessa(), competencia == null ? null : competencia.getStatus())) {
+                throw new IllegalStateException("O procedimento " + limpar(producao.getProcedimento())
+                        + " desta ficha ja foi enviado ou esta em competencia fechada no faturamento."
+                        + " A ficha nao foi cancelada; fale com o setor de faturamento.");
+            }
+        }
+        String motivoEstorno = "Ficha odontologica " + id + " cancelada: " + texto;
+        for (Afaturar producao : producoes) {
+            faturamentoProducaoService.classificarManualmente(producao.getIdafaturar(),
+                    InstrumentoRegistro.NAO_FATURAVEL, motivoEstorno, user);
+        }
+
+        atendimento.setStatus(OdontologiaRules.CANCELADO);
+        sincronizarHistoricoGeral(atendimento, user);
+        // mesmo prefixo dos adendos: o motivo aparece na tela e na impressao da ficha cancelada
+        upsertHistorico(prefixoAdendo(id) + "CANC", atendimento, atendimento.getIdbam(),
+                "Cancelamento da ficha odontologica " + id, "Ficha cancelada. Motivo: " + texto,
+                "ATIVO", "", user);
+        return new Cancelamento(localizar(id), producoes.size());
+    }
+
     /** Adendos da ficha, do mais antigo ao mais novo. */
     public List<ProntuarioClinicoItem> adendos(Integer id) {
         return ProntuarioClinicoItem.find("codigo like ?1 order by iditem", prefixoAdendo(id) + "%").list();
@@ -369,6 +426,9 @@ public class OdontologiaService {
         if (vazio(texto)) throw new IllegalArgumentException("Escreva o texto do adendo.");
         OdontologiaAtendimento atendimento = OdontologiaAtendimento.findById(id);
         if (atendimento == null) return null;
+        if (OdontologiaRules.CANCELADO.equalsIgnoreCase(atendimento.getStatus())) {
+            throw new IllegalStateException("Ficha odontologica cancelada nao recebe adendo.");
+        }
         if (!"ASSINADO".equalsIgnoreCase(atendimento.getStatus())) {
             throw new IllegalStateException("A ficha ainda esta aberta: altere a propria ficha, sem adendo.");
         }

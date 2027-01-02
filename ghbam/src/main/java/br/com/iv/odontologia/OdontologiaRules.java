@@ -11,7 +11,40 @@ public final class OdontologiaRules {
             "FRATURA", "COROA", "IMPLANTE", "ENDODONTIA", "MOBILIDADE", "CALCULO", "OUTRO",
             "MANCHA_BRANCA", "SELANTE", "RESTAURACAO_CARIADA", "RESTO_RADICULAR", "INCLUSO", "PROTESE");
 
+    public static final String CANCELADO = "CANCELADO";
+    private static final int MOTIVO_MINIMO = 10;
+    // Competencia que ja saiu da mao do operador: tirar producao dela muda total ja fechado.
+    private static final Set<String> COMPETENCIAS_ENCERRADAS = Set.of(
+            "FECHADA", "EXPORTADA", "TRANSMITIDA", "RETORNO_RECEBIDO");
+
     private OdontologiaRules() {
+    }
+
+    /** So a ficha em aberto pode ser cancelada, por quem a abriu ou pela administracao, com motivo. */
+    public static void exigirCancelavel(String status, String matriculaAutor, String matriculaUsuario,
+            boolean administrador, String motivo) {
+        if (CANCELADO.equalsIgnoreCase(status)) {
+            throw new IllegalStateException("Esta ficha odontologica ja esta cancelada.");
+        }
+        if (!"RASCUNHO".equalsIgnoreCase(status)) {
+            throw new IllegalStateException("Ficha finalizada nao pode ser cancelada; registre um adendo.");
+        }
+        boolean autor = matriculaAutor != null && matriculaUsuario != null && !matriculaAutor.isBlank()
+                && matriculaAutor.trim().equalsIgnoreCase(matriculaUsuario.trim());
+        if (!autor && !administrador) {
+            throw new IllegalStateException("Somente quem abriu a ficha ou a administracao pode cancela-la.");
+        }
+        if (motivo == null || motivo.trim().length() < MOTIVO_MINIMO) {
+            throw new IllegalArgumentException("Informe o motivo do cancelamento (pelo menos "
+                    + MOTIVO_MINIMO + " caracteres).");
+        }
+    }
+
+    public static boolean estornoPermitido(Boolean exportado, Boolean faturado, String numeroRemessa,
+            String statusCompetencia) {
+        return !Boolean.TRUE.equals(exportado) && !Boolean.TRUE.equals(faturado)
+                && (numeroRemessa == null || numeroRemessa.isBlank())
+                && (statusCompetencia == null || !COMPETENCIAS_ENCERRADAS.contains(statusCompetencia));
     }
 
     public static boolean numeroFdiValido(int numero) {
@@ -37,6 +70,9 @@ public final class OdontologiaRules {
     }
 
     public static void exigirEditavel(String status) {
+        if (CANCELADO.equalsIgnoreCase(status)) {
+            throw new IllegalStateException("Ficha odontologica cancelada nao pode ser alterada.");
+        }
         if (!"RASCUNHO".equalsIgnoreCase(status)) {
             throw new IllegalStateException("Atendimento odontologico assinado nao pode ser alterado; registre um adendo.");
         }
