@@ -258,15 +258,11 @@ public class CdssService implements Serializable {
         if (termo.isBlank()) return List.of();
         String semDose = termo.replaceAll("(?i)\\b\\d+[,.]?\\d*\\s*(mg|mcg|g|ml|ui|amp|ampola|comprimido|comp|cp|gota|gotas)\\b", " ").trim();
         String busca = semDose.isBlank() ? termo : semDose;
-        // A busca acha o termo em qualquer campo; BulaCasamento descarta bulas de outros remédios.
-        java.util.Optional<Bulario> bula = BulaCasamento.escolher(busca, bularioRepository.filtarBulario(busca));
-        if (bula.isEmpty()) {
-            String primeiroTermo = busca.split("\\s+")[0];
-            if (!primeiroTermo.isBlank() && !primeiroTermo.equals(busca)) {
-                bula = BulaCasamento.escolher(busca, bularioRepository.filtarBulario(primeiroTermo));
-            }
-        }
-        return bula.map(List::of).orElse(List.of());
+        // Escolhe pelo indice de nome + principio ativo e carrega so a bula escolhida. O LIKE nas colunas de texto
+        // longo levava de 4 a 6 s por medicamento (25 s numa receita com 5 itens, 02/01/2027).
+        return BulaCasamento.escolher(busca, bularioRepository.indiceNomePrincipio())
+                .map(b -> bularioRepository.porId(b.getId()))
+                .map(List::of).orElse(List.of());
     }
 
     private CdssBularioMedicamentoDto toCdssBulario(Bulario bula) {

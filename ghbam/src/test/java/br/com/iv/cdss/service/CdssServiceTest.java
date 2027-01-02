@@ -62,7 +62,7 @@ class CdssServiceTest {
 
     static class BularioRepositoryStub extends BularioRepository {
         @Override
-        public List<Bulario> filtarBulario(String ynome) {
+        public List<Bulario> indiceNomePrincipio() {
             return List.of();
         }
     }
