@@ -94,6 +94,7 @@
       "Dentista",
       "Centro Cirúrgico",
       "Apoio Assistencial",
+      "Serviços Hospitalares",
       "Vigilância",
       "CCIH",
       "Coordenação de setor",
@@ -220,6 +221,7 @@
       "SPA",
       "Centro Cirúrgico",
       "Apoio Assistencial",
+      "Serviços Hospitalares",
       "Vigilância",
       "CCIH",
       "Coordenação de setor",
@@ -329,6 +331,7 @@
       "Dentista",
       "Centro Cirúrgico",
       "Apoio Assistencial",
+      "Serviços Hospitalares",
       "Vigilância",
       "CCIH",
       "Coordenação de setor",
@@ -339,6 +342,9 @@
     ],
     "papac": [
       "Faturamento SUS"
+    ],
+    "papoioassistencial": [
+      "Serviços Hospitalares"
     ],
     "pbpa": [
       "Faturamento"
@@ -368,6 +374,9 @@
     "pcorrigirresultados": [
       "Laboratório"
     ],
+    "pcustos": [
+      "Serviços Hospitalares"
+    ],
     "pdrives": [
       "Recepção",
       "Enfermagem",
@@ -386,6 +395,12 @@
     ],
     "pendenciaassinatura": [
       "Administrativo"
+    ],
+    "pengchamado": [
+      "Serviços Hospitalares"
+    ],
+    "pengclinica": [
+      "Serviços Hospitalares"
     ],
     "personalizacaovisual": [
       "Administrativo"
@@ -416,8 +431,21 @@
       "Nir",
       "Triagem"
     ],
+    "phemoagencia": [
+      "Serviços Hospitalares"
+    ],
+    "phemodialise": [
+      "Serviços Hospitalares"
+    ],
     "phemoterapia": [
-      "Apoio Assistencial"
+      "Apoio Assistencial",
+      "Serviços Hospitalares"
+    ],
+    "phigienizacao": [
+      "Serviços Hospitalares"
+    ],
+    "phigienizacaogestao": [
+      "Serviços Hospitalares"
     ],
     "pimprimiridentificacao": [
       "Enfermagem"
@@ -434,6 +462,12 @@
       "Médico",
       "Nir",
       "Triagem"
+    ],
+    "plabinterface": [
+      "Serviços Hospitalares"
+    ],
+    "plavanderia": [
+      "Serviços Hospitalares"
     ],
     "plimitesdose": [
       "Qualidade e Segurança",
@@ -492,8 +526,14 @@
     "podontologia": [
       "Dentista"
     ],
+    "pouvidoria": [
+      "Serviços Hospitalares"
+    ],
     "ppainelmunicipal": [
       "Faturamento"
+    ],
+    "ppartograma": [
+      "Serviços Hospitalares"
     ],
     "ppendenciaspa": [
       "Faturamento"
@@ -520,6 +560,9 @@
       "Enfermagem",
       "Multidisciplinar"
     ],
+    "pquimioterapia": [
+      "Serviços Hospitalares"
+    ],
     "praas": [
       "Faturamento SUS"
     ],
@@ -528,6 +571,12 @@
     ],
     "preclassificarpaciente": [
       "Triagem"
+    ],
+    "pregulacaoexterna": [
+      "Serviços Hospitalares"
+    ],
+    "presiduos": [
+      "Serviços Hospitalares"
     ],
     "presumodealta": [
       "Médico"
@@ -809,6 +858,10 @@
         "painelpediatria"
       ]
     },
+    "Serviços Hospitalares": {
+      "perfis": [],
+      "acessos": []
+    },
     "Triagem": {
       "perfis": [
         "triagem"
@@ -965,6 +1018,27 @@
       "chatprofissionais",
       "imprimirbam",
       "palmoxpedir"
+    ],
+    "Serviços Hospitalares": [
+      "phigienizacao",
+      "phigienizacaogestao",
+      "plabinterface",
+      "phemoagencia",
+      "ppartograma",
+      "pengclinica",
+      "pengchamado",
+      "pregulacaoexterna",
+      "pcustos",
+      "pouvidoria",
+      "plavanderia",
+      "presiduos",
+      "pquimioterapia",
+      "phemodialise",
+      "chatprofissionais",
+      "imprimirbam",
+      "palmoxpedir",
+      "papoioassistencial",
+      "phemoterapia"
     ],
     "Farmácia": [
       "pfarmaciaatendimento",
@@ -1440,6 +1514,9 @@
       "Apoio Assistencial": [
         "/chat"
       ],
+      "Serviços Hospitalares": [
+        "/chat"
+      ],
       "Vigilância": [
         "/chat"
       ],
@@ -1688,6 +1765,9 @@
       "Apoio Assistencial": [
         "/base2/reimpressaodebam"
       ],
+      "Serviços Hospitalares": [
+        "/base2/reimpressaodebam"
+      ],
       "Vigilância": [
         "/base2/reimpressaodebam"
       ],
@@ -1925,6 +2005,9 @@
       "Apoio Assistencial": [
         "/base2/almoxarifado/pedido"
       ],
+      "Serviços Hospitalares": [
+        "/base2/almoxarifado/pedido"
+      ],
       "Vigilância": [
         "/base2/almoxarifado/pedido"
       ],
@@ -1950,6 +2033,11 @@
     "papac": {
       "Faturamento SUS": [
         "/base2/faturamento-sus/apac"
+      ]
+    },
+    "papoioassistencial": {
+      "Serviços Hospitalares": [
+        "/base2/hemoterapia"
       ]
     },
     "pbpa": {
@@ -2000,6 +2088,11 @@
         "/base2/examesreal"
       ]
     },
+    "pcustos": {
+      "Serviços Hospitalares": [
+        "/base2/custos"
+      ]
+    },
     "pdrives": {
       "Recepção": [
         "/base2/drives/recepcao"
@@ -2043,6 +2136,16 @@
     "pendenciaassinatura": {
       "Administrativo": [
         "/base2/pendencias-assinatura"
+      ]
+    },
+    "pengchamado": {
+      "Serviços Hospitalares": [
+        "/base2/engenharia-clinica"
+      ]
+    },
+    "pengclinica": {
+      "Serviços Hospitalares": [
+        "/base2/engenharia-clinica"
       ]
     },
     "personalizacaovisual": {
@@ -2100,9 +2203,32 @@
         "/base2/fluxo-pacientes"
       ]
     },
+    "phemoagencia": {
+      "Serviços Hospitalares": [
+        "/base2/hemoterapia"
+      ]
+    },
+    "phemodialise": {
+      "Serviços Hospitalares": [
+        "/base2/hemodialise"
+      ]
+    },
     "phemoterapia": {
       "Apoio Assistencial": [
         "/base2/hemoterapia"
+      ],
+      "Serviços Hospitalares": [
+        "/base2/hemoterapia"
+      ]
+    },
+    "phigienizacao": {
+      "Serviços Hospitalares": [
+        "/base2/higienizacao-leitos"
+      ]
+    },
+    "phigienizacaogestao": {
+      "Serviços Hospitalares": [
+        "/base2/higienizacao-leitos"
       ]
     },
     "pimprimiridentificacao": {
@@ -2135,6 +2261,16 @@
       ],
       "Triagem": [
         "/base2/jornada-pa"
+      ]
+    },
+    "plabinterface": {
+      "Serviços Hospitalares": [
+        "/base2/laboratorio/aparelhos"
+      ]
+    },
+    "plavanderia": {
+      "Serviços Hospitalares": [
+        "/base2/lavanderia"
       ]
     },
     "plimitesdose": {
@@ -2243,9 +2379,19 @@
         "/base2/odontologia"
       ]
     },
+    "pouvidoria": {
+      "Serviços Hospitalares": [
+        "/base2/ouvidoria"
+      ]
+    },
     "ppainelmunicipal": {
       "Faturamento": [
         "/base2/painel-municipal"
+      ]
+    },
+    "ppartograma": {
+      "Serviços Hospitalares": [
+        "/base2/partograma"
       ]
     },
     "ppendenciaspa": {
@@ -2295,6 +2441,11 @@
         "/base2/protocolos-fluxograma"
       ]
     },
+    "pquimioterapia": {
+      "Serviços Hospitalares": [
+        "/base2/quimioterapia"
+      ]
+    },
     "praas": {
       "Faturamento SUS": [
         "/base2/faturamento-sus/raas"
@@ -2308,6 +2459,16 @@
     "preclassificarpaciente": {
       "Triagem": [
         "/base2/reclassificar-paciente"
+      ]
+    },
+    "pregulacaoexterna": {
+      "Serviços Hospitalares": [
+        "/base2/regulacao-externa"
+      ]
+    },
+    "presiduos": {
+      "Serviços Hospitalares": [
+        "/base2/residuos-saude"
       ]
     },
     "presumodealta": {

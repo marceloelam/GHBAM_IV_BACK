@@ -142,7 +142,9 @@ public class RbacRequestFilter implements ContainerRequestFilter {
             "setorcenso/titulo");
 
     private static final Set<String> PUBLIC_EXACT_PATHS = Set.of(
-            "ad/verificar");
+            "ad/verificar",
+            // Resultados dos analisadores do laboratorio: sem sessao, protegido pela chave do aparelho (X-API-Key).
+            "lab-interface/receber");
 
     private static final Set<String> PUBLIC_PATH_PREFIXES = Set.of(
             "auth",

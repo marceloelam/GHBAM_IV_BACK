@@ -61,7 +61,18 @@ public class ModuloRequestFilter implements ContainerRequestFilter {
         modulo("NUCLEO", "ccih/assistencia", "ccih/alerta", "ccih/catalogos");
         modulo("CIRURGIA", "centro-cirurgico", "listaanestesica");
         modulo("CME", "cme");
-        modulo("LAB", "pedidoResultadoLaboratorio");
+        modulo("LAB", "pedidoResultadoLaboratorio", "lab-interface");
+        modulo("APOIO", "hemoterapia");
+        modulo("PARTO", "partograma");
+        modulo("REGULACAO", "regulacao-externa");
+        modulo("HOTELARIA", "higienizacao-leito", "lavanderia", "residuos");
+        // Consultado por todo seletor de leito: nunca trava, so fica vazio.
+        modulo("NUCLEO", "higienizacao-leito/situacao", "servicos-hospitalares");
+        modulo("ENGCLINICA", "engenharia-clinica");
+        modulo("CUSTOS", "custos");
+        modulo("OUVIDORIA", "ouvidoria");
+        modulo("ONCOLOGIA", "quimioterapia");
+        modulo("DIALISE", "hemodialise");
         modulo("IMAGEM", "imagens", "api/pacs");
         modulo("FARMACIA", "pharmacia", "estoquecentral", "zamed");
         modulo("ALMOX", "almoxarifado");

@@ -63,6 +63,14 @@ public class UnidadeModuloController {
         CATALOGO.put("PAINEL_MIDIA", List.of("PA"));
         CATALOGO.put("PORTAL", List.of());
         CATALOGO.put("BIOMETRIA", List.of());
+        CATALOGO.put("PARTO", List.of("INTERNACAO"));
+        CATALOGO.put("REGULACAO", List.of("PA"));
+        CATALOGO.put("HOTELARIA", List.of("INTERNACAO"));
+        CATALOGO.put("ENGCLINICA", List.of());
+        CATALOGO.put("CUSTOS", List.of());
+        CATALOGO.put("OUVIDORIA", List.of());
+        CATALOGO.put("ONCOLOGIA", List.of("PA"));
+        CATALOGO.put("DIALISE", List.of("PA"));
     }
 
     private static final Set<String> QUEM_ALTERA = Set.of("pcadunidades", "kadm");

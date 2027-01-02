@@ -235,6 +235,34 @@ public class Servidor2 extends PanacheEntityBase implements Serializable {
 	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
 	private Boolean phemoterapia;
 	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+	private Boolean phigienizacao;
+	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+	private Boolean phigienizacaogestao;
+	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+	private Boolean plabinterface;
+	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+	private Boolean phemoagencia;
+	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+	private Boolean ppartograma;
+	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+	private Boolean pengclinica;
+	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+	private Boolean pengchamado;
+	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+	private Boolean pregulacaoexterna;
+	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+	private Boolean pcustos;
+	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+	private Boolean pouvidoria;
+	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+	private Boolean plavanderia;
+	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+	private Boolean presiduos;
+	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+	private Boolean pquimioterapia;
+	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+	private Boolean phemodialise;
+	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
 	private Boolean psnd;
 	@Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
 	private Boolean prnds;
@@ -571,6 +599,20 @@ public class Servidor2 extends PanacheEntityBase implements Serializable {
 		psumarioobito = false;
 		ptiss = false;
 		phemoterapia = false;
+		phigienizacao = false;
+		phigienizacaogestao = false;
+		plabinterface = false;
+		phemoagencia = false;
+		ppartograma = false;
+		pengclinica = false;
+		pengchamado = false;
+		pregulacaoexterna = false;
+		pcustos = false;
+		pouvidoria = false;
+		plavanderia = false;
+		presiduos = false;
+		pquimioterapia = false;
+		phemodialise = false;
 		psnd = false;
 		prnds = false;
 		pnsp = false;
