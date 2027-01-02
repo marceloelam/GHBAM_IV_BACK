@@ -113,6 +113,9 @@ public class HistoricoPacienteController {
     br.com.iv.service.CirurgiaHistoricoService cirurgiaHistorico;
 
     @Inject
+    br.com.iv.hospital.HospHistoricoService servicosHospitalares;
+
+    @Inject
     br.com.iv.service.ObitoPacienteService obitoPaciente;
 
     @Inject
@@ -275,6 +278,9 @@ public class HistoricoPacienteController {
         }
 
         eventos.addAll(listarBalancoHidrico(bams.stream().map(b -> ((Number) b.get("idbam")).intValue()).toList()));
+
+        // Partograma, hemoterapia, hemodialise, quimioterapia, regulacao externa e coleta do laboratorio.
+        eventos.addAll(servicosHospitalares.eventos(bams.stream().map(b -> ((Number) b.get("idbam")).intValue()).toList()));
 
         // Cirurgia e fila cirurgica sao vinculadas ao paciente, nao ao BAM: entram
         // fora do laco. Sem isto o paciente podia ter sido operado, ou ter tido a
