@@ -70,6 +70,9 @@ public class AlmoxController {
     @Inject
     AlmoxNotaService notas;
 
+    @Inject
+    AlmoxReposicaoService reposicao;
+
     private AuthenticatedUser logado() {
         Object u = context.getProperty("ghbam.user");
         if (!(u instanceof AuthenticatedUser a) || a.matricula() == null || a.matricula().isBlank()) {
@@ -561,6 +564,54 @@ public class AlmoxController {
         AuthenticatedUser u = gestor();
         String un = unidade(u, unidade);
         return executar(Response.Status.CREATED, () -> lotes.perda(un, id, payload, u.matricula()));
+    }
+
+    @POST
+    @Path("lotes/{id}/bloquear")
+    public Response bloquearLote(@PathParam("id") Long id, @QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> lotes.bloquear(un, id, payload, u.matricula()));
+    }
+
+    @POST
+    @Path("lotes/{id}/liberar")
+    public Response liberarLote(@PathParam("id") Long id, @QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> lotes.liberar(un, id, payload, u.matricula()));
+    }
+
+    @GET
+    @Path("lotes/rastrear")
+    public Response rastrearLote(@QueryParam("unidade") String unidade, @QueryParam("lote") String lote) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> lotes.rastrear(un, lote));
+    }
+
+    @GET
+    @Path("reposicao")
+    public Response reposicao(@QueryParam("unidade") String unidade) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> reposicao.consultar(un));
+    }
+
+    @POST
+    @Path("reposicao/parametros")
+    public Response reposicaoParametros(@QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> reposicao.salvarParametros(un, payload, u.matricula()));
+    }
+
+    @POST
+    @Path("reposicao/aplicar")
+    public Response reposicaoAplicar(@QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> reposicao.aplicar(un, payload, u.matricula()));
     }
 
     @GET

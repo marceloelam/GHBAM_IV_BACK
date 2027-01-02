@@ -82,6 +82,9 @@ public class AlmoxTransferenciaService {
         for (Map.Entry<Long, BigDecimal> e : escolha.entrySet()) {
             AlmoxItem item = itens.get(itemDoLote.get(e.getKey()));
             AlmoxLote lote = lotes.debitar(item, e.getValue(), Map.of(e.getKey(), e.getValue())).get(0).lote();
+            if (lote.bloqueio != null) {
+                throw new IllegalStateException(item.descricao + " (" + lote.rotulo() + ") esta bloqueado: " + lote.bloqueio + ".");
+            }
             if (AlmoxRules.vencido(lote.validade, LocalDate.now())) {
                 throw new IllegalStateException(item.descricao + " (" + lote.rotulo() + ") esta vencido: de baixa em Lotes e validade.");
             }

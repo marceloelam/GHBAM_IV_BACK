@@ -31,7 +31,11 @@ public final class AlmoxRules {
 
     public static final Set<String> MOTIVOS_PERDA = Set.of("VENCIDO", "AVARIA", "QUEBRA", "EXTRAVIO", "OUTRO");
 
-    public record SaldoLote(Long id, LocalDate validade, BigDecimal saldo) { }
+    public record SaldoLote(Long id, LocalDate validade, BigDecimal saldo, boolean bloqueado) {
+        public SaldoLote(Long id, LocalDate validade, BigDecimal saldo) {
+            this(id, validade, saldo, false);
+        }
+    }
 
     /** Sugestao inicial de setores que pedem material; a gestao inclui ou remove depois. */
     public static final List<String> SETORES_COMUNS = List.of(
@@ -92,11 +96,12 @@ public final class AlmoxRules {
 
     /**
      * De quais lotes tirar a quantidade: primeiro o que vence antes, depois o que nao tem
-     * validade e, so se nada disso bastar, o que ja venceu. Devolve idlote -> quantidade.
+     * validade e, so se nada disso bastar, o que ja venceu e por fim o bloqueado. Devolve idlote -> quantidade.
      */
     public static Map<Long, BigDecimal> separarPorValidade(List<SaldoLote> lotes, BigDecimal quantidade, LocalDate hoje) {
         List<SaldoLote> ordem = new ArrayList<>(lotes);
-        ordem.sort(Comparator.comparing((SaldoLote l) -> vencido(l.validade(), hoje))
+        ordem.sort(Comparator.comparing(SaldoLote::bloqueado)
+                .thenComparing(l -> vencido(l.validade(), hoje))
                 .thenComparing(SaldoLote::validade, Comparator.nullsLast(Comparator.naturalOrder()))
                 .thenComparing(SaldoLote::id));
         Map<Long, BigDecimal> plano = new LinkedHashMap<>();
@@ -207,6 +212,30 @@ public final class AlmoxRules {
                 : (minimo == null ? BigDecimal.ZERO : minimo.multiply(BigDecimal.valueOf(2)));
         BigDecimal falta = alvo.subtract(saldo == null ? BigDecimal.ZERO : saldo);
         return falta.signum() > 0 ? falta : BigDecimal.ZERO;
+    }
+
+    // ---- Consumo medio e reposicao ----
+
+    /** Com menos historico que isto a media engana: mostra o consumo, mas nao sugere minimo. */
+    public static final int HISTORICO_MINIMO = 30;
+
+    /** Dias considerados na media: a janela toda ou, para item novo, desde a primeira movimentacao. */
+    public static int diasDeHistorico(LocalDate primeira, LocalDate hoje, int janela) {
+        if (primeira == null) return 0;
+        return (int) Math.max(1, Math.min(janela, java.time.temporal.ChronoUnit.DAYS.between(primeira, hoje)));
+    }
+
+    /** Quanto se gasta em "cobrir" dias no ritmo do periodo, arredondado para cima; null = sem base para sugerir. */
+    public static BigDecimal consumoEm(BigDecimal consumo, int dias, int cobrir) {
+        if (consumo == null || consumo.signum() <= 0 || dias < HISTORICO_MINIMO) return null;
+        return consumo.multiply(BigDecimal.valueOf(cobrir)).divide(BigDecimal.valueOf(dias), 0, RoundingMode.CEILING);
+    }
+
+    /** Para quantos dias a quantidade da, no ritmo do periodo; null = nao ha consumo. */
+    public static Integer diasDeEstoque(BigDecimal quantidade, BigDecimal consumo, int dias) {
+        if (consumo == null || consumo.signum() <= 0 || dias <= 0) return null;
+        return quantidade.max(BigDecimal.ZERO).multiply(BigDecimal.valueOf(dias)).divide(consumo, 0, RoundingMode.FLOOR)
+                .min(BigDecimal.valueOf(9999)).intValue();
     }
 
     // ---- Empenho e recebimento ----

@@ -55,7 +55,7 @@ public class AlmoxLoteService {
     }
 
     /**
-     * Tira material dos lotes. Sem escolha: vence antes, sai antes, e vencido so por ultimo.
+     * Tira material dos lotes. Sem escolha: vence antes, sai antes, e vencido ou bloqueado so por ultimo.
      * Com escolha (idlote -> quantidade): exatamente o que o almoxarife separou.
      * Chamar antes de mudar o saldo do item.
      */
@@ -84,7 +84,7 @@ public class AlmoxLoteService {
     private List<Baixa> tirar(List<AlmoxLote> lotes, BigDecimal quantidade) {
         Map<Long, AlmoxLote> porId = lotes.stream().collect(Collectors.toMap(l -> l.idlote, Function.identity()));
         Map<Long, BigDecimal> plano = AlmoxRules.separarPorValidade(
-                lotes.stream().map(l -> new AlmoxRules.SaldoLote(l.idlote, l.validade, l.saldo)).toList(), quantidade, LocalDate.now());
+                lotes.stream().map(l -> new AlmoxRules.SaldoLote(l.idlote, l.validade, l.saldo, l.bloqueio != null)).toList(), quantidade, LocalDate.now());
         List<Baixa> baixas = new ArrayList<>();
         plano.forEach((id, q) -> {
             AlmoxLote l = porId.get(id);
@@ -97,7 +97,8 @@ public class AlmoxLoteService {
     /** Linha do lote/validade do item; cria com saldo zero se nao existir. */
     public AlmoxLote loteDe(AlmoxItem item, String lote, LocalDate validade) {
         String nome = AlmoxRules.loteLimpo(lote);
-        AlmoxLote achado = AlmoxLote.<AlmoxLote>find("iditem = ?1", item.iditem).list().stream()
+        List<AlmoxLote> doItem = AlmoxLote.<AlmoxLote>find("iditem = ?1", item.iditem).list();
+        AlmoxLote achado = doItem.stream()
                 .filter(l -> Objects.equals(l.lote, nome) && Objects.equals(l.validade, validade)).findFirst().orElse(null);
         if (achado != null) return achado;
         AlmoxLote l = new AlmoxLote();
@@ -107,6 +108,14 @@ public class AlmoxLoteService {
         l.validade = validade;
         l.saldo = BigDecimal.ZERO;
         l.conferir = Boolean.FALSE;
+        // Lote bloqueado que chega de novo, mesmo com outra validade, ja entra bloqueado.
+        if (nome != null) {
+            doItem.stream().filter(o -> nome.equals(o.lote) && o.bloqueio != null).findFirst().ifPresent(o -> {
+                l.bloqueio = o.bloqueio;
+                l.bloqueadoEm = o.bloqueadoEm;
+                l.bloqueadoPor = o.bloqueadoPor;
+            });
+        }
         l.persist();
         return l;
     }

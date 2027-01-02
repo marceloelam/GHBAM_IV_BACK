@@ -41,6 +41,16 @@ public class AlmoxLote extends PanacheEntityBase {
     @Column(name = "conferir", nullable = false)
     public Boolean conferir;
 
+    /** Motivo do bloqueio; vazio = liberado. Bloqueado continua no saldo, mas nao sai para uso. */
+    @Column(name = "bloqueio", length = 300)
+    public String bloqueio;
+
+    @Column(name = "bloqueadoem")
+    public LocalDateTime bloqueadoEm;
+
+    @Column(name = "bloqueadopor", length = 80)
+    public String bloqueadoPor;
+
     @Column(name = "dataregistro")
     public LocalDateTime dataRegistro;
 

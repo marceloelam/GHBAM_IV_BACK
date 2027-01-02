@@ -34,7 +34,7 @@ public class AlmoxService {
         List<AlmoxItem> itens = apenasAtivos
                 ? AlmoxItem.<AlmoxItem>find("unidade = ?1 and ativo = true order by descricao", unidade).list()
                 : AlmoxItem.<AlmoxItem>find("unidade = ?1 order by ativo desc, descricao", unidade).list();
-        preencherProximaValidade(itens);
+        preencherLotes(itens);
         Map<Long, BigDecimal> emPedido = emPedidoPorItem(unidade);
         itens.forEach(i -> i.emPedido = emPedido.getOrDefault(i.iditem, BigDecimal.ZERO));
         return itens;
@@ -57,12 +57,16 @@ public class AlmoxService {
                 .withLock(LockModeType.PESSIMISTIC_WRITE).list();
     }
 
-    private void preencherProximaValidade(List<AlmoxItem> itens) {
+    /** Validade mais proxima e quanto do saldo esta vencido, bloqueado ou pode ser entregue. */
+    void preencherLotes(List<AlmoxItem> itens) {
         LocalDate hoje = LocalDate.now();
+        itens.forEach(i -> i.disponivel = i.saldo == null ? BigDecimal.ZERO : i.saldo);
         Map<Long, AlmoxItem> porId = itens.stream().filter(i -> i.saldo != null && i.saldo.signum() > 0)
                 .collect(Collectors.toMap(i -> i.iditem, Function.identity()));
         for (AlmoxLote l : lotes.comSaldo(new ArrayList<>(porId.keySet()))) {
             AlmoxItem item = porId.get(l.iditem);
+            if (l.bloqueio != null) item.saldoBloqueado = (item.saldoBloqueado == null ? BigDecimal.ZERO : item.saldoBloqueado).add(l.saldo);
+            if (l.bloqueio != null || AlmoxRules.vencido(l.validade, hoje)) item.disponivel = item.disponivel.subtract(l.saldo).max(BigDecimal.ZERO);
             if (l.validade == null) continue;
             if (item.proximaValidade == null || l.validade.isBefore(item.proximaValidade)) item.proximaValidade = l.validade;
             if (AlmoxRules.vencido(l.validade, hoje)) {
@@ -73,7 +77,7 @@ public class AlmoxService {
 
     public List<AlmoxItem> abaixoDoMinimo(String unidade) {
         return listarItens(unidade, true).stream()
-                .filter(i -> AlmoxRules.abaixoDoMinimo(i.saldo, i.estoqueMinimo)).toList();
+                .filter(i -> AlmoxRules.abaixoDoMinimo(i.disponivel, i.estoqueMinimo)).toList();
     }
 
     @Transactional
@@ -445,6 +449,10 @@ public class AlmoxService {
                 item.usuarioAtualizacao = usuario;
                 List<String> deLotes = new ArrayList<>();
                 for (AlmoxLoteService.Baixa b : lotes.debitar(item, qtd, escolhas.get(ri.idrequisicaoitem))) {
+                    if (b.lote().bloqueio != null) {
+                        throw new IllegalStateException("BLOQUEADO: " + item.descricao + " (" + b.lote().rotulo() + "): " + b.lote().bloqueio
+                                + ". Entregue outro lote ou libere este na aba Lotes e validade.");
+                    }
                     boolean vencido = AlmoxRules.vencido(b.lote().validade, LocalDate.now());
                     if (vencido && !aceitaVencido) {
                         throw new IllegalStateException("VENCIDO: " + item.descricao + " (" + b.lote().rotulo()
@@ -499,7 +507,7 @@ public class AlmoxService {
     // ---- Relatorio ----
 
     /** Saidas do periodo; a devolucao entra com sinal contrario e abate o consumo. Perda nao e consumo. */
-    private List<AlmoxMovimentacao> consumoDesde(String unidade, int dias) {
+    List<AlmoxMovimentacao> consumoDesde(String unidade, int dias) {
         return AlmoxMovimentacao.<AlmoxMovimentacao>find("unidade = ?1 and tipo in ?2 and dataMovimentacao >= ?3", unidade,
                 List.of(AlmoxRules.MOV_SAIDA, AlmoxRules.MOV_DEVOLUCAO), LocalDate.now().minusDays(Math.max(1, dias)).atStartOfDay()).list();
     }

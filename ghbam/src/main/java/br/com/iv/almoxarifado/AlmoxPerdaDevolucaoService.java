@@ -66,6 +66,9 @@ public class AlmoxPerdaDevolucaoService {
             // Confirmou o que ja estava anotado: so tira a marca de "conferir".
             origem.conferir = Boolean.FALSE;
         } else {
+            if (origem.bloqueio != null && destino.bloqueio == null) {
+                throw new IllegalStateException("Esse lote esta bloqueado: " + origem.bloqueio + ". Libere antes de trocar o numero do lote.");
+            }
             origem.saldo = origem.saldo.subtract(qtd);
             destino.saldo = destino.saldo.add(qtd);
             destino.conferir = Boolean.FALSE;
@@ -102,6 +105,117 @@ public class AlmoxPerdaDevolucaoService {
                 + item.descricao + " (" + lote.rotulo() + ")" + (justificativa == null ? "" : ": " + justificativa)
                 + "; saldo agora " + numero(item.saldo));
         return item;
+    }
+
+    /** Separa o lote do uso (recolhimento, suspeita). Vale para todas as validades desse numero de lote no item. */
+    @Transactional
+    public List<AlmoxLote> bloquear(String unidade, Long idlote, Map<String, Object> p, String usuario) {
+        AlmoxLote lote = loteComItemTravado(unidade, idlote);
+        String motivo = motivoBloqueio(p);
+        if (lote.bloqueio != null) throw new IllegalStateException("Esse lote ja esta bloqueado: " + lote.bloqueio + ".");
+        List<AlmoxLote> mesmos = mesmoNumero(lote);
+        for (AlmoxLote l : mesmos) {
+            l.bloqueio = motivo;
+            l.bloqueadoEm = LocalDateTime.now();
+            l.bloqueadoPor = usuario;
+        }
+        auditoria.registrar(unidade, usuario, "bloqueou " + rotulos(lote, mesmos) + ". Motivo: " + motivo);
+        return mesmos;
+    }
+
+    @Transactional
+    public List<AlmoxLote> liberar(String unidade, Long idlote, Map<String, Object> p, String usuario) {
+        AlmoxLote lote = loteComItemTravado(unidade, idlote);
+        String motivo = motivoBloqueio(p);
+        if (lote.bloqueio == null) throw new IllegalStateException("Esse lote nao esta bloqueado.");
+        List<AlmoxLote> mesmos = mesmoNumero(lote);
+        String era = lote.bloqueio;
+        for (AlmoxLote l : mesmos) {
+            l.bloqueio = null;
+            l.bloqueadoEm = null;
+            l.bloqueadoPor = null;
+        }
+        auditoria.registrar(unidade, usuario, "liberou " + rotulos(lote, mesmos) + " (estava bloqueado: " + era + "). Motivo: " + motivo);
+        return mesmos;
+    }
+
+    /** Onde foi parar um lote: o que resta aqui, quem forneceu e quais setores e unidades receberam. */
+    public List<Map<String, Object>> rastrear(String unidade, String numero) {
+        String nome = AlmoxRules.loteLimpo(numero);
+        if (nome == null) throw new IllegalArgumentException("Informe o numero do lote.");
+        Map<Long, List<AlmoxLote>> porItem = AlmoxLote.<AlmoxLote>find("unidade = ?1 and lote = ?2 order by iditem, idlote", unidade, nome)
+                .list().stream().collect(Collectors.groupingBy(l -> l.iditem, LinkedHashMap::new, Collectors.toList()));
+        List<Map<String, Object>> resposta = new ArrayList<>();
+        porItem.forEach((iditem, lista) -> {
+            AlmoxItem item = AlmoxItem.findById(iditem);
+            List<Long> ids = lista.stream().map(l -> l.idlote).toList();
+            List<AlmoxMovimentacao> movs = AlmoxMovimentacao.<AlmoxMovimentacao>find(
+                    "iditem = ?1 and (idlote in ?2 or lote = ?3) order by idmovimentacao", iditem, ids, nome).list();
+            Map<String, Map<String, Object>> destinos = new LinkedHashMap<>();
+            List<Map<String, Object>> origens = new ArrayList<>();
+            for (AlmoxMovimentacao m : movs) {
+                if (AlmoxRules.MOV_SAIDA.equals(m.tipo) || AlmoxRules.MOV_DEVOLUCAO.equals(m.tipo)) {
+                    somar(destinos, m.setor == null ? "SEM SETOR" : m.setor, false, m.quantidade.negate(), m.dataMovimentacao);
+                } else if (AlmoxRules.MOV_ENTRADA.equals(m.tipo)) {
+                    Map<String, Object> o = new LinkedHashMap<>();
+                    o.put("fornecedor", m.fornecedor);
+                    o.put("documento", m.documento);
+                    o.put("quantidade", m.quantidade);
+                    o.put("data", m.dataMovimentacao);
+                    origens.add(o);
+                }
+            }
+            AlmoxTransferencia.getEntityManager().createQuery(
+                    "select t.destino, coalesce(ti.quantidadeRecebida, ti.quantidade), t.dataEnvio from AlmoxTransferenciaItem ti, AlmoxTransferencia t "
+                            + "where t.idtransferencia = ti.idtransferencia and t.origem = :un and t.status <> :cancelada and ti.iditem = :item and ti.lote = :lote "
+                            + "order by t.idtransferencia", Object[].class)
+                    .setParameter("un", unidade).setParameter("cancelada", AlmoxRules.TR_CANCELADA).setParameter("item", iditem).setParameter("lote", nome)
+                    .getResultList().forEach(l -> somar(destinos, (String) l[0], true, (BigDecimal) l[1], (LocalDateTime) l[2]));
+            Map<String, Object> r = new LinkedHashMap<>();
+            r.put("idlote", lista.get(0).idlote);
+            r.put("lote", nome);
+            r.put("descricao", item.descricao);
+            r.put("unidadeMedida", item.unidadeMedida);
+            r.put("validades", lista.stream().map(l -> l.validade).filter(java.util.Objects::nonNull).distinct().sorted().toList());
+            r.put("saldo", lista.stream().map(l -> l.saldo).reduce(BigDecimal.ZERO, BigDecimal::add));
+            r.put("bloqueio", lista.stream().map(l -> l.bloqueio).filter(java.util.Objects::nonNull).findFirst().orElse(null));
+            r.put("origens", origens);
+            // Devolveu tudo: o setor nao esta mais com o material.
+            r.put("destinos", destinos.values().stream().filter(d -> ((BigDecimal) d.get("quantidade")).signum() > 0).toList());
+            resposta.add(r);
+        });
+        return resposta;
+    }
+
+    private static void somar(Map<String, Map<String, Object>> destinos, String nome, boolean outraUnidade, BigDecimal q, LocalDateTime quando) {
+        Map<String, Object> d = destinos.computeIfAbsent((outraUnidade ? "U:" : "S:") + nome, k -> {
+            Map<String, Object> n = new LinkedHashMap<>();
+            n.put("destino", nome);
+            n.put("outraUnidade", outraUnidade);
+            n.put("quantidade", BigDecimal.ZERO);
+            return n;
+        });
+        d.put("quantidade", ((BigDecimal) d.get("quantidade")).add(q));
+        if (q.signum() > 0) d.put("ultima", quando);
+    }
+
+    private static String motivoBloqueio(Map<String, Object> p) {
+        String motivo = AlmoxService.textoOuNulo(p, "motivo");
+        if (motivo == null) throw new IllegalArgumentException("Informe o motivo.");
+        if (motivo.length() > 300) throw new IllegalArgumentException("Motivo muito longo (ate 300 letras).");
+        return motivo;
+    }
+
+    private static List<AlmoxLote> mesmoNumero(AlmoxLote lote) {
+        return lote.lote == null ? List.of(lote)
+                : AlmoxLote.<AlmoxLote>find("iditem = ?1 and lote = ?2 order by idlote", lote.iditem, lote.lote).list();
+    }
+
+    private static String rotulos(AlmoxLote lote, List<AlmoxLote> mesmos) {
+        AlmoxItem item = AlmoxItem.findById(lote.iditem);
+        BigDecimal saldo = mesmos.stream().map(l -> l.saldo).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return (lote.lote == null ? "o material " + lote.rotulo() : "o lote " + lote.lote) + " de " + item.descricao
+                + " (" + numero(saldo) + " " + item.unidadeMedida + " em estoque)";
     }
 
     /** O setor devolveu material de um pedido ja entregue: volta ao mesmo lote e pelo mesmo custo da saida. */

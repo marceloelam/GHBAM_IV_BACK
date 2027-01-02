@@ -182,4 +182,31 @@ class AlmoxRulesTest {
         // A conta daria valor negativo: mantem o custo atual.
         assertEquals(BigDecimal.ONE, AlmoxRules.custoSemEntrada(BigDecimal.TEN, BigDecimal.ONE, new BigDecimal("5"), new BigDecimal("9")));
     }
+
+    @Test
+    void loteBloqueadoSaiPorUltimo() {
+        LocalDate hoje = LocalDate.of(2027, 1, 1);
+        var plano = AlmoxRules.separarPorValidade(List.of(
+                new AlmoxRules.SaldoLote(1L, LocalDate.of(2027, 2, 1), n("5"), true),
+                new AlmoxRules.SaldoLote(2L, LocalDate.of(2026, 2, 1), n("2")),
+                new AlmoxRules.SaldoLote(3L, LocalDate.of(2028, 2, 1), n("4"))), n("7"), hoje);
+        assertEquals(List.of(3L, 2L, 1L), List.copyOf(plano.keySet()));
+        assertEquals(n("1"), plano.get(1L));
+    }
+
+    @Test
+    void consumoMedioSugereMinimoEDiasDeEstoque() {
+        LocalDate hoje = LocalDate.of(2027, 1, 1);
+        assertEquals(90, AlmoxRules.diasDeHistorico(LocalDate.of(2025, 1, 1), hoje, 90));
+        assertEquals(40, AlmoxRules.diasDeHistorico(hoje.minusDays(40), hoje, 90));
+        assertEquals(1, AlmoxRules.diasDeHistorico(hoje, hoje, 90));
+        assertEquals(0, AlmoxRules.diasDeHistorico(null, hoje, 90));
+        // 100 em 90 dias: 45 dias gastam 50; 46 dias gastam 51,1 e sobe para 52.
+        assertEquals(0, n("50").compareTo(AlmoxRules.consumoEm(n("100"), 90, 45)));
+        assertEquals(0, n("52").compareTo(AlmoxRules.consumoEm(n("100"), 90, 46)));
+        org.junit.jupiter.api.Assertions.assertNull(AlmoxRules.consumoEm(n("100"), 29, 45));
+        org.junit.jupiter.api.Assertions.assertNull(AlmoxRules.consumoEm(n("0"), 90, 45));
+        assertEquals(9, AlmoxRules.diasDeEstoque(n("10.5"), n("100"), 90));
+        org.junit.jupiter.api.Assertions.assertNull(AlmoxRules.diasDeEstoque(n("10"), n("0"), 90));
+    }
 }

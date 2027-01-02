@@ -72,6 +72,14 @@ public class AlmoxItem extends PanacheEntityBase {
     @Transient
     public BigDecimal saldoVencido;
 
+    /** Parte do saldo em lote bloqueado (calculada dos lotes; nao vai para o banco). */
+    @Transient
+    public BigDecimal saldoBloqueado;
+
+    /** Saldo que pode ser entregue: sem vencido e sem bloqueado (calculado; nao vai para o banco). */
+    @Transient
+    public BigDecimal disponivel;
+
     /** Quanto ja foi comprado e ainda nao chegou (calculado dos pedidos de compra; nao vai para o banco). */
     @Transient
     public BigDecimal emPedido;

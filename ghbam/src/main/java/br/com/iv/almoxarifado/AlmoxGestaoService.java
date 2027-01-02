@@ -96,15 +96,17 @@ public class AlmoxGestaoService {
 
     /**
      * Um clique: monta o pedido com todos os itens no ponto de pedido, na quantidade que leva ao maximo.
-     * O que ja foi comprado e ainda nao chegou conta como estoque, para nao comprar duas vezes.
+     * O que ja foi comprado e ainda nao chegou conta como estoque, para nao comprar duas vezes;
+     * vencido e bloqueado nao contam, porque nao podem ser entregues.
      */
     @Transactional
     public Map<String, Object> gerarCompraDoPontoDePedido(String unidade, Map<String, Object> p, String usuario) {
         List<AlmoxItem> itens = almoxService.itensComMinimoTravados(unidade);
         Map<Long, BigDecimal> emPedido = almoxService.emPedidoPorItem(unidade);
+        almoxService.preencherLotes(itens);
         Map<Long, BigDecimal> comprar = new HashMap<>();
         for (AlmoxItem i : itens) {
-            BigDecimal posicao = AlmoxRules.posicaoEstoque(i.saldo, emPedido.get(i.iditem));
+            BigDecimal posicao = AlmoxRules.posicaoEstoque(i.disponivel, emPedido.get(i.iditem));
             if (AlmoxRules.abaixoDoMinimo(posicao, i.estoqueMinimo)) {
                 comprar.put(i.iditem, AlmoxRules.quantidadeSugerida(posicao, i.estoqueMinimo, i.estoqueMaximo));
             }
