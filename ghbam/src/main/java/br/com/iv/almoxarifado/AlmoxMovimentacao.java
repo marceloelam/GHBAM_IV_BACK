@@ -64,6 +64,14 @@ public class AlmoxMovimentacao extends PanacheEntityBase {
     @Column(name = "idrequisicao")
     public Long idrequisicao;
 
+    /** Entrada que veio de um recebimento de compra. */
+    @Column(name = "idrecebimentoitem")
+    public Long idrecebimentoitem;
+
+    /** No ESTORNO: a entrada que ele desfaz. */
+    @Column(name = "idmovestornada")
+    public Long idmovEstornada;
+
     @Column(name = "justificativa", columnDefinition = "text")
     public String justificativa;
 

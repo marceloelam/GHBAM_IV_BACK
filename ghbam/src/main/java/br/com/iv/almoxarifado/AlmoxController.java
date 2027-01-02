@@ -61,6 +61,15 @@ public class AlmoxController {
     @Inject
     AlmoxTransferenciaService transferencia;
 
+    @Inject
+    AlmoxEstornoService estorno;
+
+    @Inject
+    AlmoxCodigoService codigos;
+
+    @Inject
+    AlmoxNotaService notas;
+
     private AuthenticatedUser logado() {
         Object u = context.getProperty("ghbam.user");
         if (!(u instanceof AuthenticatedUser a) || a.matricula() == null || a.matricula().isBlank()) {
@@ -322,6 +331,84 @@ public class AlmoxController {
         AuthenticatedUser u = gestor();
         String un = unidade(u, unidade);
         return executar(Response.Status.OK, () -> recebimento.conferir(un, id, payload, u.matricula()));
+    }
+
+    // ---- Estorno de entrada ----
+
+    @GET
+    @Path("estornos")
+    public Response estornavel(@QueryParam("unidade") String unidade, @QueryParam("idmovimentacao") Long idmovimentacao, @QueryParam("idrecebimento") Long idrecebimento) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> estorno.consultar(un, idmovimentacao, idrecebimento));
+    }
+
+    @POST
+    @Path("estornos")
+    public Response estornar(@QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.CREATED, () -> estorno.estornar(un, payload, u.matricula()));
+    }
+
+    // ---- Codigo de barras ----
+
+    @GET
+    @Path("leitura")
+    public Response lerCodigo(@QueryParam("unidade") String unidade, @QueryParam("codigo") String codigo) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> codigos.ler(un, codigo));
+    }
+
+    @GET
+    @Path("itens/{id}/codigos")
+    public Response codigosDoItem(@PathParam("id") Long id, @QueryParam("unidade") String unidade) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> codigos.listar(un, id));
+    }
+
+    @POST
+    @Path("itens/{id}/codigos")
+    public Response incluirCodigo(@PathParam("id") Long id, @QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.CREATED, () -> codigos.incluir(un, id, payload, u.matricula()));
+    }
+
+    @POST
+    @Path("codigos/{id}/remover")
+    public Response removerCodigo(@PathParam("id") Long id, @QueryParam("unidade") String unidade) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> codigos.remover(un, id, u.matricula()));
+    }
+
+    // ---- Nota fiscal eletronica (XML) ----
+
+    @POST
+    @Path("notas/ler")
+    public Response lerNota(@QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> notas.ler(un, payload));
+    }
+
+    @POST
+    @Path("notas/importar")
+    public Response importarNota(@QueryParam("unidade") String unidade, Map<String, Object> payload) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.CREATED, () -> notas.importar(un, payload, u.matricula()));
+    }
+
+    @GET
+    @Path("recebimentos/{id}/xml")
+    public Response xmlDoRecebimento(@PathParam("id") Long id, @QueryParam("unidade") String unidade) {
+        AuthenticatedUser u = gestor();
+        String un = unidade(u, unidade);
+        return executar(Response.Status.OK, () -> notas.baixar(un, id));
     }
 
     // ---- Transferencia entre unidades ----

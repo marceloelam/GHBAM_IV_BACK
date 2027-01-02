@@ -42,14 +42,12 @@ public class AlmoxRecebimentoService {
         if (!AlmoxRules.compraRecebivel(c.status)) {
             throw new IllegalStateException("Pedido " + c.status.toLowerCase() + " nao pode ser recebido.");
         }
-        Map<Long, Map<String, Object>> linhas = linhas(p, "idcompraitem");
+        Map<Long, List<Map<String, Object>>> linhas = entregas(p);
         List<AlmoxCompraItem> itensCompra = gestao.itensDaCompra(idcompra);
         AlmoxEmpenho empenho = c.idempenho == null ? null : empenhos.travado(unidade, c.idempenho);
         BigDecimal antes = empenho == null ? null : empenhos.saldo(empenho).disponivel();
         Map<Long, AlmoxItem> cadastro = almox.travarItens(unidade, itensCompra.stream().map(i -> i.iditem).toList());
-        List<AlmoxRecebimento> anteriores = AlmoxRecebimento.<AlmoxRecebimento>find("idcompra = ?1 and status = ?2", idcompra, AlmoxRules.REC_PROVISORIO).list();
-        Map<Long, BigDecimal> emConferencia = emConferencia(anteriores, anteriores.isEmpty() ? List.of()
-                : AlmoxRecebimentoItem.<AlmoxRecebimentoItem>find("idrecebimento in ?1", anteriores.stream().map(r -> r.idrecebimento).toList()).list());
+        Map<Long, BigDecimal> faltas = faltas(idcompra, itensCompra);
 
         String nf = AlmoxService.textoOuNulo(p, "notaFiscal");
         if (nf != null && nf.length() > 60) throw new IllegalArgumentException("Nota fiscal muito longa.");
@@ -63,15 +61,15 @@ public class AlmoxRecebimentoService {
         rec.persist();
         AlmoxAuditoria.Diferencas precos = new AlmoxAuditoria.Diferencas();
         List<AlmoxRecebimentoItem> entregues = new ArrayList<>();
-        for (AlmoxCompraItem ci : itensCompra) {
-            Map<String, Object> l = linhas.get(ci.idcompraitem);
-            BigDecimal q = l == null ? BigDecimal.ZERO : AlmoxService.naoNegativo(AlmoxService.decimal(l, "quantidadeRecebida"), "Quantidade recebida");
+        for (AlmoxCompraItem ci : itensCompra) for (Map<String, Object> l : linhas.getOrDefault(ci.idcompraitem, List.of())) {
+            BigDecimal q = AlmoxService.naoNegativo(AlmoxService.decimal(l, "quantidadeRecebida"), "Quantidade recebida");
             if (q.signum() == 0) continue;
             String nome = cadastro.get(ci.iditem).descricao;
-            BigDecimal falta = ci.quantidade.subtract(zero(ci.quantidadeRecebida)).subtract(emConferencia.getOrDefault(ci.idcompraitem, BigDecimal.ZERO));
+            BigDecimal falta = faltas.get(ci.idcompraitem);
             if (q.compareTo(falta) > 0) {
                 throw new IllegalArgumentException("Recebimento acima do pedido: faltavam " + numero(falta) + " de " + nome + ".");
             }
+            faltas.put(ci.idcompraitem, falta.subtract(q));
             // Preco da nota so vale para o que chegou nesta entrega.
             BigDecimal custo = AlmoxService.decimal(l, "custoUnitario");
             if (custo != null) {
@@ -163,17 +161,44 @@ public class AlmoxRecebimentoService {
             entrada.put("fornecedor", fornecedor);
             entrada.put("lote", ri.lote);
             entrada.put("validade", ri.validade);
-            almox.entrada(c.unidade, entrada, usuario);
+            almox.entrada(c.unidade, entrada, ri.idrecebimentoitem, usuario);
         }
         rec.valor = valor.setScale(2, RoundingMode.HALF_UP);
         rec.status = aceitou ? AlmoxRules.REC_DEFINITIVO : AlmoxRules.REC_RECUSADO;
         rec.dataDefinitivo = LocalDateTime.now();
         rec.usuarioDefinitivo = usuario;
-        if (!aceitou) return;
+        if (!aceitou) {
+            AlmoxNota.liberar(rec.idrecebimento, AlmoxRules.NOTA_RECUSADA);
+            return;
+        }
         c.status = AlmoxRules.REQ_ATENDIDA.equals(AlmoxRules.statusAtendimento(itensCompra.stream()
                 .map(i -> new BigDecimal[] {i.quantidade, i.quantidadeRecebida}).toList())) ? AlmoxRules.COMPRA_RECEBIDO : AlmoxRules.COMPRA_PARCIAL;
         c.dataRecebimento = rec.dataDefinitivo;
         c.usuarioRecebimento = usuario;
+    }
+
+    /** idcompraitem -> quanto o pedido ainda espera (fora o que esta em conferencia). */
+    Map<Long, BigDecimal> faltas(Long idcompra, List<AlmoxCompraItem> itensCompra) {
+        List<AlmoxRecebimento> abertos = AlmoxRecebimento.<AlmoxRecebimento>find("idcompra = ?1 and status = ?2", idcompra, AlmoxRules.REC_PROVISORIO).list();
+        Map<Long, BigDecimal> emConferencia = emConferencia(abertos, abertos.isEmpty() ? List.of()
+                : AlmoxRecebimentoItem.<AlmoxRecebimentoItem>find("idrecebimento in ?1", abertos.stream().map(r -> r.idrecebimento).toList()).list());
+        Map<Long, BigDecimal> r = new HashMap<>();
+        itensCompra.forEach(i -> r.put(i.idcompraitem, i.quantidade.subtract(zero(i.quantidadeRecebida)).subtract(emConferencia.getOrDefault(i.idcompraitem, BigDecimal.ZERO))));
+        return r;
+    }
+
+    /** O mesmo item do pedido pode chegar em varios lotes, cada um numa linha. */
+    private static Map<Long, List<Map<String, Object>>> entregas(Map<String, Object> p) {
+        Map<Long, List<Map<String, Object>>> r = new HashMap<>();
+        if (p != null && p.get("itens") instanceof List<?> lista) {
+            for (Object o : lista) {
+                if (!(o instanceof Map<?, ?> m)) continue;
+                @SuppressWarnings("unchecked")
+                Map<String, Object> l = (Map<String, Object>) m;
+                r.computeIfAbsent(AlmoxService.longo(l, "idcompraitem"), k -> new ArrayList<>()).add(l);
+            }
+        }
+        return r;
     }
 
     /** idcompraitem -> quantidade entregue que ainda espera conferencia. */

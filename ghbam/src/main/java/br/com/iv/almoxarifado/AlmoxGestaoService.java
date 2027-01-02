@@ -246,7 +246,7 @@ public class AlmoxGestaoService {
 
     // ---- Apoio ----
 
-    private AlmoxCompra novaCompra(String unidade, Map<String, Object> p, String usuario) {
+    AlmoxCompra novaCompra(String unidade, Map<String, Object> p, String usuario) {
         AlmoxCompra c = new AlmoxCompra();
         c.unidade = unidade;
         String idf = texto(p, "idfornecedor");
@@ -258,7 +258,7 @@ public class AlmoxGestaoService {
         return c;
     }
 
-    private void incluirItem(AlmoxCompra c, AlmoxItem item, BigDecimal quantidade, BigDecimal custo) {
+    void incluirItem(AlmoxCompra c, AlmoxItem item, BigDecimal quantidade, BigDecimal custo) {
         AlmoxCompraItem ci = new AlmoxCompraItem();
         ci.idcompra = c.idcompra;
         ci.iditem = item.iditem;
@@ -303,7 +303,10 @@ public class AlmoxGestaoService {
         r.put("valorEstimado", total);
         r.put("itens", linhas);
         r.put("empenho", c.idempenho == null ? null : AlmoxEmpenho.<AlmoxEmpenho>findByIdOptional(c.idempenho).map(e -> e.numero + "/" + e.ano).orElse(null));
-        r.put("recebimentos", recebimentos.stream().map(rec -> Map.of("recebimento", rec,
+        List<Long> comNota = recebimentos.isEmpty() ? List.of() : AlmoxNota.getEntityManager()
+                .createQuery("select n.idrecebimento from AlmoxNota n where n.idrecebimento in :ids", Long.class)
+                .setParameter("ids", recebimentos.stream().map(x -> x.idrecebimento).toList()).getResultList();
+        r.put("recebimentos", recebimentos.stream().map(rec -> Map.of("recebimento", rec, "temXml", comNota.contains(rec.idrecebimento),
                 "itens", entregues.stream().filter(e -> e.idrecebimento.equals(rec.idrecebimento)).toList())).toList());
         return r;
     }

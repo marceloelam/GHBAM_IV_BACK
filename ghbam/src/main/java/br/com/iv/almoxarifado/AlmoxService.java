@@ -142,6 +142,11 @@ public class AlmoxService {
 
     @Transactional
     public AlmoxItem entrada(String unidade, Map<String, Object> payload, String usuario) {
+        return entrada(unidade, payload, null, usuario);
+    }
+
+    /** Entrada vinda de um recebimento de compra guarda a linha dele, para o estorno desfazer os dois. */
+    AlmoxItem entrada(String unidade, Map<String, Object> payload, Long idrecebimentoitem, String usuario) {
         AlmoxItem item = itemTravado(unidade, longo(payload, "iditem"));
         BigDecimal qtd = positivo(decimal(payload, "quantidade"), "Quantidade");
         BigDecimal custo = decimal(payload, "custoUnitario");
@@ -161,6 +166,7 @@ public class AlmoxService {
         AlmoxMovimentacao m = mov(item, AlmoxRules.MOV_ENTRADA, qtd, custo == null ? item.custoMedio : custo, usuario);
         m.documento = textoOuNulo(payload, "documento");
         m.fornecedor = textoOuNulo(payload, "fornecedor");
+        m.idrecebimentoitem = idrecebimentoitem;
         comLote(m, lote);
         m.persist();
         auditoria.registrar(unidade, usuario, "deu entrada de " + qtd.stripTrailingZeros().toPlainString() + " " + item.unidadeMedida + " de " + item.descricao
@@ -229,6 +235,7 @@ public class AlmoxService {
         List<AlmoxMovimentacao> lista = AlmoxMovimentacao.<AlmoxMovimentacao>find(q.toString(), p)
                 .page(0, de == null && ate == null ? 300 : 5000).list();
         Map<Long, AlmoxItem> itens = itensPorId(lista.stream().map(m -> m.iditem).toList());
+        Map<Long, BigDecimal> estornado = AlmoxEstornoService.estornado(lista.stream().filter(m -> AlmoxRules.MOV_ENTRADA.equals(m.tipo)).map(m -> m.idmovimentacao).toList());
         List<Map<String, Object>> resposta = new ArrayList<>();
         for (AlmoxMovimentacao m : lista) {
             Map<String, Object> linha = new LinkedHashMap<>();
@@ -236,6 +243,7 @@ public class AlmoxService {
             AlmoxItem i = itens.get(m.iditem);
             linha.put("descricao", i == null ? "" : i.descricao);
             linha.put("unidadeMedida", i == null ? "" : i.unidadeMedida);
+            linha.put("estornado", estornado.getOrDefault(m.idmovimentacao, BigDecimal.ZERO));
             resposta.add(linha);
         }
         return resposta;

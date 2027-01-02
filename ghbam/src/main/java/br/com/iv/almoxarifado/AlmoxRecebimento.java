@@ -11,7 +11,7 @@ import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-/** Entrega do fornecedor: PROVISORIO (em conferencia, fora do estoque), DEFINITIVO ou RECUSADO. */
+/** Entrega do fornecedor: PROVISORIO (em conferencia, fora do estoque), DEFINITIVO, RECUSADO ou ESTORNADO. */
 @Entity
 @Table(name = "almox_recebimento")
 public class AlmoxRecebimento extends PanacheEntityBase {

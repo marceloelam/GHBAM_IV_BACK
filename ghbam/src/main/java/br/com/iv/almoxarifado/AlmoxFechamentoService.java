@@ -93,7 +93,8 @@ public class AlmoxFechamentoService {
             BigDecimal q = (BigDecimal) s[2];
             BigDecimal v = centavos(s[3]);
             switch ((String) s[1]) {
-                case AlmoxRules.MOV_ENTRADA -> { l.qtdEntradas = l.qtdEntradas.add(q); l.valorEntradas = l.valorEntradas.add(v); }
+                // Estorno (quantidade negativa) abate a entrada.
+                case AlmoxRules.MOV_ENTRADA, AlmoxRules.MOV_ESTORNO -> { l.qtdEntradas = l.qtdEntradas.add(q); l.valorEntradas = l.valorEntradas.add(v); }
                 // Devolucao do setor abate a saida.
                 case AlmoxRules.MOV_SAIDA, AlmoxRules.MOV_DEVOLUCAO -> { l.qtdSaidas = l.qtdSaidas.subtract(q); l.valorSaidas = l.valorSaidas.subtract(v); }
                 case AlmoxRules.MOV_PERDA -> { l.qtdPerdas = l.qtdPerdas.subtract(q); l.valorPerdas = l.valorPerdas.subtract(v); }

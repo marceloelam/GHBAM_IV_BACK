@@ -13,6 +13,12 @@ public class AlmoxUnidades {
     @Inject
     MunicipioRoteamento municipios;
 
+    /** CNPJ cadastrado da unidade, so letras e numeros; null se nao foi preenchido direito. */
+    public String cnpj(String unidade) {
+        return ConfiguracaoUnidade.<ConfiguracaoUnidade>listAll().stream().filter(c -> AlmoxRules.normalizar(c.getSigla()).equals(unidade))
+                .map(c -> AlmoxRules.cnpjLimpo(c.getCnpjDoHospital())).filter(AlmoxRules::cnpjValido).findFirst().orElse(null);
+    }
+
     public List<String> doMunicipio() {
         String atual = municipios.ativa() ? municipios.atual() : null;
         return ConfiguracaoUnidade.<ConfiguracaoUnidade>listAll().stream().map(ConfiguracaoUnidade::getSigla)

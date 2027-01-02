@@ -160,4 +160,26 @@ class AlmoxRulesTest {
         assertEquals("LIMPEZA", AlmoxRules.grupo(" limpeza "));
         assertThrows(IllegalArgumentException.class, () -> AlmoxRules.grupo("ARMAS"));
     }
+
+    @Test
+    void codigoDeBarras() {
+        assertEquals("07891234567895", AlmoxRules.codigoBarras(" 7891234567895 "));
+        assertEquals("ABC-1", AlmoxRules.codigoBarras("abc-1"));
+        assertFalse(AlmoxRules.gtinValido("7891234567890"));
+        LocalDate fim = LocalDate.of(2028, 2, 29);
+        // Sem separador o lote vai ate o fim; dia 00 e o ultimo do mes.
+        assertEquals(new AlmoxRules.Leitura("07891234567895", "L9", fim), AlmoxRules.lerCodigo("01078912345678951728020010L9"));
+        assertEquals(new AlmoxRules.Leitura("07891234567895", "L9", fim), AlmoxRules.lerCodigo("]C1010789123456789510l9\u001d17280200"));
+        assertEquals(new AlmoxRules.Leitura("07891234567895", "L9", fim), AlmoxRules.lerCodigo("(01)07891234567895(10)L9(17)280200"));
+        assertEquals(new AlmoxRules.Leitura("07891234567895", "L9", null), AlmoxRules.lerCodigo("\u001d0107891234567895713123456\u001d10L9"));
+        assertEquals(new AlmoxRules.Leitura("07891234567895", null, null), AlmoxRules.lerCodigo("7891234567895"));
+        assertEquals(new AlmoxRules.Leitura("ALML12", null, null), AlmoxRules.lerCodigo("alml12"));
+    }
+
+    @Test
+    void custoDepoisDoEstorno() {
+        assertEquals(new BigDecimal("2.0000"), AlmoxRules.custoSemEntrada(new BigDecimal("20"), new BigDecimal("3"), BigDecimal.TEN, new BigDecimal("4")));
+        // A conta daria valor negativo: mantem o custo atual.
+        assertEquals(BigDecimal.ONE, AlmoxRules.custoSemEntrada(BigDecimal.TEN, BigDecimal.ONE, new BigDecimal("5"), new BigDecimal("9")));
+    }
 }
