@@ -337,6 +337,8 @@ public class ApsAtendimentoService {
             LocalTime hf = dados.get("horaFim") != null ? LocalTime.parse(String.valueOf(dados.get("horaFim"))) : hi.plusMinutes(20);
             inicio = ref.atTime(hi);
             fim = ref.atTime(hf);
+        } else {
+            fim = fimDaConsulta(inicio, a.get("atualizado_em") == null ? null : ApsLediBuilder.dataHora(a.get("atualizado_em")), fim);
         }
 
         Lotacao lot = lotUsuario;
@@ -477,6 +479,8 @@ public class ApsAtendimentoService {
         }
 
         dados.put("fichasGeradas", fichasGeradas);
+        // Mesmo valor que foi na ficha: sem ele a consulta fica fora do indicador C1 (Mais acesso).
+        dados.putIfAbsent("tipoAtendimento", tipoAtendimentoLista(a));
         if (lotUsuario.estagiario()) {
             dados.put("estagiario", Map.of("matricula", lotUsuario.matricula(), "nome", lotUsuario.nome(), "cbo", lotUsuario.cbo()));
         }
@@ -498,6 +502,33 @@ public class ApsAtendimentoService {
             }
         }
         return obter(id);
+    }
+
+    /**
+     * Consulta esquecida aberta e concluida em outro dia: a ficha leva a hora em que o profissional parou de
+     * escrever (ou 20 min depois do inicio), e nao uma consulta que "durou" dias.
+     */
+    static LocalDateTime fimDaConsulta(LocalDateTime inicio, LocalDateTime ultimaEscrita, LocalDateTime agora) {
+        if (inicio == null || inicio.toLocalDate().equals(agora.toLocalDate())) {
+            return agora;
+        }
+        boolean mesmoDia = ultimaEscrita != null && ultimaEscrita.isAfter(inicio) && ultimaEscrita.toLocalDate().equals(inicio.toLocalDate());
+        return mesmoDia ? ultimaEscrita.withNano(0) : inicio.plusMinutes(20).withNano(0);
+    }
+
+    /**
+     * Consultas iniciadas antes de hoje e nunca finalizadas: nao geram ficha e nao chegam ao Ministerio.
+     * O profissional ve as suas; a gestao ve as da unidade.
+     */
+    public List<Map<String, Object>> abertasDeOutrosDias(String unidade, String matricula) {
+        return db.list("""
+                SELECT a.id, a.tipo, a.inicio, a.profissional, a.matricula, COALESCE(NULLIF(c.nome_social, ''), c.nome) AS nome
+                FROM aps_atendimento a JOIN aps_cidadao c ON c.id = a.id_cidadao
+                WHERE a.status = 'EM_ANDAMENTO' AND a.unidade = :u AND a.inicio < CURRENT_DATE
+                  AND a.inicio >= CURRENT_DATE - INTERVAL '120 days'
+                  AND (CAST(:m AS varchar) IS NULL OR a.matricula = CAST(:m AS varchar))
+                ORDER BY a.inicio LIMIT 50
+                """, p("u", unidade, "m", matricula));
     }
 
     private int tipoAtendimentoLista(Map<String, Object> a) {

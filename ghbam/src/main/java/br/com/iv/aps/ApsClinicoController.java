@@ -57,6 +57,12 @@ public class ApsClinicoController {
     @Inject
     ApsRelatorioService relatorios;
 
+    @Inject
+    ApsReceitaSegura receitaSegura;
+
+    @Inject
+    br.com.iv.service.AuditoriaAcaoServidor auditoria;
+
     @Context
     ContainerRequestContext ctx;
 
@@ -128,6 +134,17 @@ public class ApsClinicoController {
         return executar(() -> atendimentos.iniciar(body, lot(user)));
     }
 
+    /** Consultas esquecidas abertas (de outros dias): as minhas, ou as da unidade para a gestao. */
+    @GET
+    @Path("/atendimentos-abertos")
+    public Response atendimentosAbertos() {
+        AuthenticatedUser user = u();
+        if (!pode(user, APS, GESTAO)) {
+            return proibido("Atendimento");
+        }
+        return executar(() -> atendimentos.abertasDeOutrosDias(unidade(null), pode(user, GESTAO) ? null : user.matricula()));
+    }
+
     @GET
     @Path("/atendimentos/{id}")
     public Response atendimento(@PathParam("id") Long id) {
@@ -154,7 +171,61 @@ public class ApsClinicoController {
         if (!pode(user, APS)) {
             return proibido("Atendimento");
         }
-        return executar(() -> atendimentos.finalizar(id, body, lot(user)));
+        return executar(() -> {
+            Map<String, Object> r = atendimentos.finalizar(id, body, lot(user));
+            registrarAlertasDaReceita(id, r);
+            return r;
+        });
+    }
+
+    /**
+     * Confere a receita (alergia, interacao, dose, gestacao) enquanto o profissional prescreve. So avisa.
+     * body: { medicamentos:[...], pesoKg, gestante, idAtendimento }
+     */
+    @POST
+    @Path("/cidadaos/{id}/conferir-receita")
+    public Response conferirReceita(@PathParam("id") Long id, Map<String, Object> body) {
+        if (!pode(u(), APS)) {
+            return proibido("Prontuario");
+        }
+        Map<String, Object> b = body == null ? Map.of() : body;
+        return executar(() -> receitaSegura.conferir(id, b.get("idAtendimento") instanceof Number n ? n.longValue() : null,
+                medicamentos(b.get("medicamentos")), ApsDomicilioService.dbl(b.get("pesoKg")), Boolean.TRUE.equals(b.get("gestante"))));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> medicamentos(Object lista) {
+        // Limite: uma receita real nao chega perto disso; evita que uma requisicao prenda o motor.
+        return lista instanceof List<?> l
+                ? l.stream().filter(Map.class::isInstance).limit(40).map(m -> (Map<String, Object>) m).toList()
+                : List.of();
+    }
+
+    /**
+     * O aviso nao trava, entao fica no log que a receita foi concluida com alerta. Recalculado aqui para nao depender
+     * do que a tela mandou; so codigos e contagem, sem nome de paciente nem de medicamento. Nunca derruba a finalizacao.
+     */
+    private void registrarAlertasDaReceita(Long id, Map<String, Object> atendimento) {
+        try {
+            if (atendimento == null || !(atendimento.get("dados") instanceof Map<?, ?> dados)) {
+                return;
+            }
+            List<Map<String, Object>> meds = medicamentos(dados.get("medicamentos"));
+            if (meds.isEmpty()) {
+                return;
+            }
+            Double peso = dados.get("medicoes") instanceof Map<?, ?> m ? ApsDomicilioService.dbl(m.get("peso")) : null;
+            Map<String, Object> r = receitaSegura.conferir(((Number) atendimento.get("id_cidadao")).longValue(), id, meds, peso,
+                    dados.get("dumDaGestante") != null);
+            List<String> graves = ((List<?>) r.get("alertas")).stream().map(a -> (Map<?, ?>) a)
+                    .filter(a -> !"MINOR".equals(a.get("severidade"))).map(a -> String.valueOf(a.get("codigo"))).toList();
+            if (!graves.isEmpty()) {
+                auditoria.registrar("FINALIZOU_RECEITA_COM_ALERTA", "APS", "clinico/atendimentos", 0, id,
+                        "alertas=" + graves.size() + " codigos=" + String.join(",", new java.util.TreeSet<>(graves)), unidade(null));
+            }
+        } catch (RuntimeException e) {
+            org.jboss.logging.Logger.getLogger(ApsClinicoController.class).warn("Alertas da receita nao registrados no log", e);
+        }
     }
 
     @POST
