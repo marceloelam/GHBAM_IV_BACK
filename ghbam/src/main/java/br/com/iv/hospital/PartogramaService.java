@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -203,6 +204,8 @@ public class PartogramaService {
         return t;
     }
 
+    private static final DateTimeFormatter DATA_HORA = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+
     private static LocalDateTime hora(Object v) {
         return v == null ? null : LocalDateTime.parse(texto(v));
     }
@@ -280,8 +283,11 @@ public class PartogramaService {
     @Transactional
     public Map<String, Object> expulsivo(Ator ator, long id, Entrada e) {
         Map<String, Object> t = ativo(ator, id);
-        h.alterar("parto_trabalho", id, p("expulsivo_em", e.momento("expulsivo_em", "Início do expulsivo")));
-        h.log(ator, "PARTOGRAMA", "registrou o início do período expulsivo", t.get("bam"));
+        LocalDateTime novo = e.momento("expulsivo_em", "Início do expulsivo");
+        LocalDateTime anterior = hora(t.get("expulsivo_em"));
+        h.alterar("parto_trabalho", id, p("expulsivo_em", novo));
+        h.log(ator, "PARTOGRAMA", anterior == null ? "registrou o início do período expulsivo"
+                : "corrigiu o início do período expulsivo de " + DATA_HORA.format(anterior) + " para " + DATA_HORA.format(novo), t.get("bam"));
         return detalhe(ator, id);
     }
 
@@ -291,6 +297,11 @@ public class PartogramaService {
         String d = e.opcao("desfecho", "Desfecho", List.of("VAGINAL", "FORCEPS", "VACUO", "CESAREA", "TRANSFERENCIA", "NAO_ERA_TP"));
         boolean nasceu = !List.of("TRANSFERENCIA", "NAO_ERA_TP").contains(d);
         LocalDateTime nascimento = nasceu ? e.momento("nascimento_em", "Hora do nascimento") : null;
+        LocalDateTime expulsivo = hora(t.get("expulsivo_em"));
+        if (PartogramaRules.expulsivoDepoisDoNascimento(expulsivo, nascimento)) {
+            throw HospErro.invalido("O período expulsivo (" + DATA_HORA.format(expulsivo) + ") está depois do nascimento (" + DATA_HORA.format(nascimento)
+                    + "). Confira a hora do nascimento ou use \"Corrigir expulsivo\".");
+        }
         Integer perda = e.inteiro("perda_sanguinea", "Perda sanguínea", 0, 10000);
         h.alterar("parto_trabalho", id, p("status", "ENCERRADO", "desfecho", d, "nascimento_em", nascimento,
                 "sexo_rn", nasceu ? e.opcao("sexo_rn", "Sexo do recém-nascido", List.of("FEMININO", "MASCULINO", "IGNORADO")) : null,

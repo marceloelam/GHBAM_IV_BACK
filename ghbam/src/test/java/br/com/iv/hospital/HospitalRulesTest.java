@@ -47,6 +47,17 @@ class HospitalRulesTest {
     }
 
     @Test
+    void expulsivoNaoComecaDepoisDoNascimento() {
+        assertTrue(PartogramaRules.expulsivoDepoisDoNascimento(AGORA, AGORA.minusDays(4)));
+        assertFalse(PartogramaRules.expulsivoDepoisDoNascimento(AGORA.minusMinutes(20), AGORA));
+        // Mesmo minuto vale, e sem uma das horas nao ha o que comparar.
+        LocalDateTime minuto = AGORA.withSecond(0).withNano(0);
+        assertFalse(PartogramaRules.expulsivoDepoisDoNascimento(minuto.plusSeconds(40), minuto));
+        assertFalse(PartogramaRules.expulsivoDepoisDoNascimento(null, AGORA));
+        assertFalse(PartogramaRules.expulsivoDepoisDoNascimento(AGORA, null));
+    }
+
+    @Test
     void ktvDeDaugirdas() {
         // R = 0,3; 4 h; 3 l em 70 kg: -ln(0,268) + 2,95 x 3 / 70.
         assertEquals(1.443, DialiseRules.ktv(100, 30, 4, 73, 70), 0.001);

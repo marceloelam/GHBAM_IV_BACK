@@ -2,6 +2,7 @@ package br.com.iv.hospital;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -74,6 +75,12 @@ public final class PartogramaRules {
         long minutos = Duration.between(inicio, agora).toMinutes();
         int limite = partosAnteriores == 0 ? 180 : 120;
         return minutos >= limite ? "Período expulsivo há " + horas(minutos) + " (limite da OMS: " + horas(limite) + ")." : null;
+    }
+
+    /** O expulsivo termina no nascimento: nao pode comecar depois dele. Compara por minuto, que e o que a tela mostra. */
+    public static boolean expulsivoDepoisDoNascimento(LocalDateTime expulsivo, LocalDateTime nascimento) {
+        return expulsivo != null && nascimento != null
+                && expulsivo.truncatedTo(ChronoUnit.MINUTES).isAfter(nascimento.truncatedTo(ChronoUnit.MINUTES));
     }
 
     private static String horas(long minutos) {
